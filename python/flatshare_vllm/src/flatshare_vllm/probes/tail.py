@@ -12,17 +12,18 @@ tokens per second.
 
 import argparse
 import asyncio
-import json
+import logging
 import math
 import random
 import statistics
 import time
+from dataclasses import dataclass
 
 import aiohttp
 
 import flatshare_stats as stats
 
-from .engine import Engine, connect, read_engine
+from .engine import Engine, chunks, connect, read_engine, token_count
 
 CALL = (
     "the order is late and the customer wants it moved to friday so check the address then confirm"
@@ -49,16 +50,51 @@ def agents_for_pool(engine: Engine) -> int:
     return max(1, round(BOX_AGENTS * engine.pool_tokens / BOX_POOL_TOKENS / prompt_scale(engine)))
 
 
+@dataclass
+class AgentWork:
+    requests: int = 0
+    prompt_tokens: int = 0
+    output_tokens: int = 0
+
+    def report(self, seconds: float) -> str:
+        return (
+            f"agents: {self.requests} requests in {seconds:.0f} s, {self.requests / seconds:.2f} a second, with"
+            f" {self.prompt_tokens / seconds:,.0f} prompt and {self.output_tokens / seconds:,.0f} output tokens a second"
+        )
+
+
+async def before_deadline(delay: float, stop: float) -> bool:
+    """Sleep until the next arrival if it falls inside the run."""
+    if time.monotonic() + delay >= stop:
+        return False
+    await asyncio.sleep(delay)
+    return time.monotonic() < stop
+
+
+def agent_usage(result: dict) -> tuple[int, int]:
+    """Return the engine's usage for one completed fixed-length request."""
+    match result:
+        case {"error": _}:
+            raise ValueError("engine returned an error in the completion")
+        case {"choices": [{"finish_reason": "length" | "stop"}], "usage": usage}:
+            prompt = token_count(usage, "prompt_tokens")
+            output = token_count(usage, "completion_tokens")
+            if output != AGENT_TOKENS:
+                raise ValueError(f"engine returned {output} of {AGENT_TOKENS} requested tokens")
+            return prompt, output
+        case _:
+            raise ValueError("engine returned no finished completion with usage")
+
+
 async def agent(
     session: aiohttp.ClientSession,
     engine: Engine,
     seed: int,
     stop: float,
     fresh: bool,
-    done: list[int] | None = None,
+    work: AgentWork,
 ) -> bool:
-    """Run an agent session until ``stop``; whether it got there, rather than stopping at a failed request. Each
-    request it completes by ``stop`` adds its prompt's tokens to ``done``."""
+    """Accumulate completed, fixed-length requests. A failed request ends the session."""
     rng = random.Random(seed)
     scale = prompt_scale(engine)
 
@@ -80,33 +116,36 @@ async def agent(
         }
         try:
             async with session.post(f"{engine.url}/v1/completions", json=body) as response:
-                await response.read()
-                if response.status != 200:
-                    return False
-        except (aiohttp.ClientError, TimeoutError):
+                response.raise_for_status()
+                prompt, output = agent_usage(await response.json())
+        except (aiohttp.ClientError, TimeoutError, ValueError) as error:
+            if time.monotonic() >= stop:
+                break
+            logging.getLogger(__name__).warning("agent %d stopped: %s", seed, error)
             return False
-        if done is not None and time.monotonic() <= stop:
-            done.append(len(context))
+        if time.monotonic() >= stop:
+            break
+        work.requests += 1
+        work.prompt_tokens += prompt
+        work.output_tokens += output
         if fresh:  # E2's discriminating replay computes about 95% of its prompt tokens
             context = tokens(size(6000, LONGEST_PROMPT))
         else:
             context = context + tokens(size(1000, 4000))
             if len(context) > round(LONGEST_PROMPT * scale):
                 context = tokens(size(6000, 14000))
-        await asyncio.sleep(rng.uniform(*AGENT_THINK_S))
+        if not await before_deadline(rng.uniform(*AGENT_THINK_S), stop):
+            break
     return True
 
 
 async def turn(
     session: aiohttp.ClientSession, url: str, body: dict, marks: tuple[int, ...] = ()
 ) -> tuple[list[float | None], str]:
-    """A call turn: its time in ms to its first token and to each token count in ``marks``, None for each it failed
-    to reach (an error, or no such token within TIMEOUT_MS), and its reply. A chunk's usage counts the tokens so far;
-    without usage, each chunk with content counts one."""
+    """Measure the first visible text and the first reported usage at each token mark, in ms."""
     started = time.monotonic()
     times: list[float | None] = [None] * (1 + len(marks))
     reply: list[str] = []
-    count = 0
     try:
         async with session.post(
             f"{url}/v1/chat/completions",
@@ -114,22 +153,19 @@ async def turn(
             timeout=aiohttp.ClientTimeout(total=TIMEOUT_MS / 1000),
         ) as response:
             if response.status == 200:
-                async for line in response.content:
-                    if not line.startswith(b"data: {"):
-                        continue
-                    chunk = json.loads(line[6:])
-                    delta = (chunk.get("choices") or [{}])[0].get("delta", {}).get("content")
-                    usage = chunk.get("usage")
-                    count = usage.get("completion_tokens", count) if usage else count + bool(delta)
+                async for chunk in chunks(response):
                     now = (time.monotonic() - started) * 1000
-                    if delta:
-                        reply.append(delta)
-                        if times[0] is None:
-                            times[0] = now
+                    match chunk:
+                        case {"choices": [{"delta": {"content": str() as text}}, *_]} if text:
+                            reply.append(text)
+                            if times[0] is None:
+                                times[0] = now
+                    usage = chunk.get("usage")
+                    count = token_count(usage, "completion_tokens") if usage is not None else 0
                     for i, mark in enumerate(marks, 1):
                         if times[i] is None and count >= mark:
                             times[i] = now
-    except (TimeoutError, aiohttp.ClientError):
+    except (TimeoutError, aiohttp.ClientError, ValueError):
         pass
     return times, "".join(reply)
 
@@ -172,13 +208,17 @@ async def call(
             "content": f"You are a phone agent ({seed}). Answer in one short sentence.",
         }
     ]
-    await asyncio.sleep(rng.uniform(*CALL_START_S))
-    while time.monotonic() < stop:
+    delay = rng.uniform(*CALL_START_S)
+    while await before_deadline(delay, stop):
         if hint is not None:
+            if time.monotonic() + hint / 1000 >= stop:
+                break
             task = asyncio.create_task(announce(session, engine, list(messages)))
             hints.add(task)
             task.add_done_callback(hints.discard)
-            await asyncio.sleep(hint / 1000)
+            if not await before_deadline(hint / 1000, stop):
+                print(f"hint: call {seed} reached the run deadline before dispatch", flush=True)
+                break
         messages.append({"role": "user", "content": " ".join(rng.choices(CALL.split(), k=20))})
         body = {
             "model": engine.model,
@@ -199,7 +239,7 @@ async def call(
         at = f"{time.strftime('%H:%M:%S', time.gmtime(started))}.{int(started % 1 * 1000):03d}"
         print(f"{at} call {seed} {timed(marks, times)}", flush=True)
         messages.append({"role": "assistant", "content": text})
-        await asyncio.sleep(rng.uniform(*CALL_GAP_S))
+        delay = rng.uniform(*CALL_GAP_S)
     await asyncio.gather(*hints)
 
 
@@ -256,14 +296,6 @@ def replies(marks: tuple[int, ...], turns: list[list[float | None]]) -> str:
     return f"replies: {len(turns)} turns, " + ", ".join(parts)
 
 
-def throughput(done: list[int], seconds: float) -> str:
-    """The agents' requests completed within the run, and their prompt and output tokens, a second."""
-    return (
-        f"agents: {len(done)} requests in {seconds:.0f} s, {len(done) / seconds:.2f} a second, with"
-        f" {sum(done) / seconds:,.0f} prompt and {AGENT_TOKENS * len(done) / seconds:,.0f} output tokens a second"
-    )
-
-
 async def main(
     address: str,
     seconds: float,
@@ -273,7 +305,7 @@ async def main(
     hint: float | None = None,
 ) -> None:
     turns: list[list[float | None]] = []
-    done: list[int] = []
+    work = AgentWork()
     session, url = connect(address)
     async with session:
         engine = await read_engine(session, url)
@@ -289,13 +321,15 @@ async def main(
         )
         stop = time.monotonic() + seconds
         agents_ran = await asyncio.gather(
-            *(agent(session, engine, 100 + i, stop, fresh, done) for i in range(count)),
+            *(agent(session, engine, 100 + i, stop, fresh, work) for i in range(count)),
             *(call(session, engine, i, stop, turns, reply, hint) for i in (1, 2)),
         )
     marks = marks_for(reply)
     if marks:
+        missed = sum(times[-1] is None for times in turns)
+        print(f"reply outcomes: {missed} of {len(turns)} turns missed {reply} tokens")
         print(replies(marks, turns))
-    print(throughput(done, seconds))
+    print(work.report(seconds))
     print(summary([times[0] for times in turns], list(agents_ran[:count])))
 
 

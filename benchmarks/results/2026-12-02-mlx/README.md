@@ -27,10 +27,11 @@ tokens apiece to be running. In round four on stock vLLM, all three had delivere
 post-reply check in every trial. The logs do not timestamp the last agent's first token relative to voice
 dispatch. The [follow-up measurement](#prefill-at-dispatch) records that state directly.
 
-The tail workload ran two simulated chat sessions and four closed-loop agents for 45 seconds per arm. Its agent prompts were
-fresh, 1,629–8,144 tokens, with 48 generated tokens per completed request. Speech inference was idle during these
-tests. The workstation also ran development builds and CPU tests during the later rounds. Absolute throughput slowed
-in both arms, which is one reason to read the paired rows.
+The tail workload ran two simulated chat sessions and four closed-loop agents for 45 seconds per arm. Each agent
+sent fresh prompts of 1,629–8,144 tokens and requested 48 output tokens with EOS disabled. The client credited
+the submitted prompt length and 48 output tokens for each HTTP 200 completed during the run. The archived logs
+contain aggregate rates and counts. Speech inference was idle. The workstation also ran development builds and
+CPU tests during the later rounds, when absolute throughput slowed in both arms.
 
 ## Results
 

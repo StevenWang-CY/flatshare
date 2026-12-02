@@ -31,6 +31,20 @@ The clients also install from the project's `flatshare-stats` and `flatshare-vll
 for inference and metrics and can run in a separate environment from vLLM. Use `prefill` in the first command to
 time a reply behind concurrent agent prefills. [Qualification procedure](../../deploy/portable/README.md#qualify-a-deployment)
 
+The pressure probe times the first generated token reported in stream usage. The mixed-load probe times the first
+visible text. With `--reply`, both record when the engine first reports 16 tokens and the requested reply length.
+A single streamed update can contain several tokens. A missing mark counts at 30 s in the mixed-load distribution.
+The summary counts turns that missed the full reply separately from turns that produced no text.
+With `--hint`, a caller logs any turn it announced before the run ended but woke too late to dispatch.
+
+Each coding agent requests 48 output tokens with EOS disabled. Its work counts when the engine returns a finished
+completion with all 48 tokens before the run ends. Prompt and output rates use the engine's usage counts over the
+configured run duration. A short reply or failed request stops that agent.
+
+The archived mixed-load runs counted each successful HTTP response at its requested output length. Their logs
+retain request totals and rates. The end-to-end W5 study takes token counts from the AIPerf exports.
+[W5 measurement method](../../docs/REPORT.md#5-evaluation-setup)
+
 ## The build
 
 ```sh
@@ -122,8 +136,9 @@ hit, which takes the bound of v0.33.0's waiting loop.
   left.
 - **What checks it.** `make test-vllm VLLM_REF=v0.33.0` and `make test-make-room-ci VLLM_REF=v0.33.0` run the build,
   the scheduler suites and the trace on 0.33.0, the latter in the environment that `requirements-cpu-v0.33.0.txt`
-  pins with CPU torch 2.14. `make compat-upstream` requires v0.33.0 to take its own patches. CI runs 0.32.0's.
-- **What serves.** The serving profile stays on 0.32.0, which the rounds measured. On Phastform the repository's quick
+  pins with CPU torch 2.14. CI runs the scheduler and trace suites on both minor releases.
+- **What serves.** The CUDA reference profile uses 0.32.0, which the rounds measured. The portable node also runs
+  on 0.33.0. On Phastform the repository's quick
   start on 0.33.0 gave the voice turn's first token in 167–207 ms with make-room, against 1,778–1,788 ms on stock
   0.33.0, and the serving variant's engine ran there
   ([the port's record](../../benchmarks/results/2026-11-02-port-v0.33.0/README.md)).
@@ -143,10 +158,10 @@ make test-make-room-ci                       # both, as CI's make-room job runs 
 ```
 
 In the package's directory, `VLLM_SRC=~/src/vllm-v0.32.0 uv run --extra test pytest` runs the first target's tests on a
-checkout of your own. `TORCH_PYTHON` is an absolute path to a Python with CPU torch 2.13 and vLLM 0.32.0's Python
-dependencies, and both targets fail if it cannot import them. `make test-make-room-ci` builds that environment in
-`build/cpu-env` from `requirements-cpu.txt` (Python 3.12, Linux x86_64), and with `FLATSHARE_NO_SKIPS=1` a skipped test
-fails the session.
+checkout of your own. Set `TORCH_PYTHON` to the absolute path of an interpreter with the dependencies for
+`VLLM_REF`. On x86-64 Linux, `make test-make-room-ci` builds a Python 3.12 environment from the matching CPU
+lock and runs both suites with skips treated as failures. The default is `v0.32.0`. Use `VLLM_REF=v0.33.0`
+for the other release.
 
 On a GPU node the suites run against the engine environment with pytest beside it, kept off the GPU:
 

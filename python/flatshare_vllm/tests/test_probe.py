@@ -1,8 +1,4 @@
-"""The make-room variant's probe (src/flatshare_vllm/make-room/probe.py): its requests sized from the engine's pool
-and context, the frozen box's sizes unchanged, and its result line, against a stand-in engine on a loopback port and
-on a Unix socket, the GPU node's, in the form that the committed probe outputs' check
-(benchmarks/results/2026-10-23-make-room-probes/check.py) and the PR bodies' renderer parse. It needs aiohttp, which
-the test extra and the engine environment have."""
+"""Pressure workloads, stream timing and compatibility with the published probe records."""
 
 import asyncio
 import importlib.util
@@ -140,6 +136,22 @@ def test_a_whole_reply_is_timed_at_its_last_token(probe, capsys):
     assert ttft <= t16 <= t40
     voice = engine.bodies[-1]
     assert voice["max_tokens"] == 40 and voice["ignore_eos"] is True
+
+
+def test_a_short_fixed_length_reply_invalidates_the_pressure_trial(probe):
+    from fake_engine import FakeEngine
+
+    class ShortReply(FakeEngine):
+        async def stream(self, request, request_id, body, chat, prompt, tokens):
+            return await super().stream(
+                request, request_id, body, chat, prompt, 7 if chat else tokens
+            )
+
+    with pytest.raises(ExceptionGroup) as errors:
+        run(probe, ShortReply(), "prefill", reply=40)
+    assert errors.value.subgroup(
+        lambda err: isinstance(err, RuntimeError) and "40 completion tokens" in str(err)
+    )
 
 
 def test_the_probe_reaches_an_engine_on_its_unix_socket(probe, capsys):

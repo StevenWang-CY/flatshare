@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import json
 import string
-from collections.abc import Sequence
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 
 import aiohttp
@@ -27,6 +28,27 @@ class Engine:
     @property
     def pool_tokens(self) -> int:
         return self.num_gpu_blocks * self.block_size
+
+
+async def chunks(response: aiohttp.ClientResponse) -> AsyncIterator[dict]:
+    """Read the JSON events vLLM emits, ending at its stream terminator."""
+    async for line in response.content:
+        if not line.startswith(b"data:"):
+            continue
+        data = line[5:].strip()
+        if data == b"[DONE]":
+            return
+        chunk = json.loads(data)
+        if not isinstance(chunk, dict) or "error" in chunk:
+            raise ValueError(f"engine stream error: {chunk}")
+        yield chunk
+
+
+def token_count(usage: dict, field: str) -> int:
+    value = usage.get(field) if isinstance(usage, dict) else None
+    if type(value) is not int or value < 0:
+        raise ValueError(f"engine usage has no valid {field}")
+    return value
 
 
 async def metrics(session: aiohttp.ClientSession, url: str) -> str:

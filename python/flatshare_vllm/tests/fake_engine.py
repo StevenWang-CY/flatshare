@@ -103,7 +103,10 @@ class FakeEngine:
                 await asyncio.sleep(prompt * self.prefill_s_per_token + tokens * self.token_s)
                 usage = {"prompt_tokens": prompt, "completion_tokens": tokens}
                 return web.json_response(
-                    {"choices": [{"index": 0, "text": " t" * tokens}], "usage": usage}
+                    {
+                        "choices": [{"index": 0, "text": " t" * tokens, "finish_reason": "length"}],
+                        "usage": usage,
+                    }
                 )
             return await self.stream(request, request_id, body, chat, prompt, tokens)
         finally:

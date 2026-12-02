@@ -1,9 +1,4 @@
-"""The make-room variant's load check (src/flatshare_vllm/make-room/tail.py): a failed call turn counts at the
-timeout, as E2's report censors a reply that never came, the percentiles are inclusive, as E2's report computes them,
-and the turns that failed and the agents that stopped early are printed. Its agents keep the frozen box's prompts and
-count there and scale with another engine's pool and context; whole replies are timed to their 16th and last token;
-a run against a stand-in engine prints what the PR bodies' renderer reads. It needs aiohttp, which the test extra and
-the engine environment have; without it, these tests skip."""
+"""Workload, timing and accounting for the mixed-load scheduler probe."""
 
 import asyncio
 import json
@@ -12,6 +7,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 
 import pytest
 
@@ -38,9 +34,14 @@ class Response:
     """An aiohttp response as tail.py reads it: a status, and a stream of server-sent lines."""
 
     def __init__(
-        self, status: int, lines: list[bytes] | None = None, error: Exception | None = None
+        self,
+        status: int,
+        lines: list[bytes] | None = None,
+        error: Exception | None = None,
+        payload=None,
     ):
         self.status, self.lines, self.error = status, lines or [], error
+        self.payload = payload
 
     async def __aenter__(self):
         if self.error is not None:
@@ -52,6 +53,13 @@ class Response:
 
     async def read(self) -> bytes:
         return b""
+
+    async def json(self):
+        return self.payload
+
+    def raise_for_status(self):
+        if self.status >= 400:
+            raise aiohttp.ClientError(f"HTTP {self.status}")
 
     @property
     def content(self):
@@ -153,8 +161,35 @@ def test_the_calls_reach_an_engine_on_its_unix_socket(tail):
 def test_an_agent_stops_at_its_first_failed_request(tail, box):
     for response in (Response(503), Response(200, error=aiohttp.ClientConnectionError())):
         session = Session(response)
-        ran = asyncio.run(tail.agent(session, box, 100, stop=float("inf"), fresh=True))
+        ran = asyncio.run(
+            tail.agent(session, box, 100, stop=float("inf"), fresh=True, work=tail.AgentWork())
+        )
         assert ran is False and not session.responses
+
+
+def completion(prompt, output):
+    return {
+        "choices": [{"finish_reason": "length"}],
+        "usage": {"prompt_tokens": prompt, "completion_tokens": output},
+    }
+
+
+@pytest.mark.parametrize(
+    "incomplete", [completion(91, 7), completion(91, True), {}, {"error": "failed"}]
+)
+def test_agent_work_counts_engine_usage_for_completed_requests(tail, box, monkeypatch, incomplete):
+    monkeypatch.setattr(tail, "AGENT_THINK_S", (0, 0))
+    work = tail.AgentWork()
+    session = Session(Response(200, payload=completion(79, 48)), Response(200, payload=incomplete))
+    assert not asyncio.run(tail.agent(session, box, 100, float("inf"), False, work))
+    assert work == tail.AgentWork(requests=1, prompt_tokens=79, output_tokens=48)
+
+
+def test_a_hint_cannot_schedule_a_turn_past_the_end_of_the_run(tail, box, monkeypatch):
+    monkeypatch.setattr(tail, "CALL_START_S", (0, 0))
+    session = Session()
+    asyncio.run(tail.call(session, box, 1, time.monotonic() + 1, [], hint=60_000))
+    assert not session.bodies
 
 
 def test_the_summary_counts_failed_turns_at_the_timeout_and_stopped_agents(tail):
@@ -172,8 +207,8 @@ def test_the_summary_counts_failed_turns_at_the_timeout_and_stopped_agents(tail)
 def prompts(tail, monkeypatch, engine, seed: int, fresh: bool, requests: int) -> list[int]:
     """The prompt lengths an agent sends, its first ``requests`` requests answered and the next one failed."""
     monkeypatch.setattr(tail, "AGENT_THINK_S", (0, 0))
-    session = Session(*[Response(200)] * requests, Response(503))
-    assert asyncio.run(tail.agent(session, engine, seed, stop=float("inf"), fresh=fresh)) is False
+    session = Session(*[Response(200, payload=completion(91, 48))] * requests, Response(503))
+    assert not asyncio.run(tail.agent(session, engine, seed, float("inf"), fresh, tail.AgentWork()))
     assert {body["model"] for body in session.bodies} == {engine.model}
     return [len(body["prompt"]) for body in session.bodies[:requests]]
 
@@ -242,9 +277,13 @@ def test_a_whole_reply_is_timed_to_its_16th_and_last_token(tail):
     # A reply cut after 20 tokens reached its 16th but not its 40th.
     times, _ = turn(streamed_with_usage(20, done=False), (16, 40))
     assert times[0] is not None and times[1] is not None and times[2] is None
-    # Without usage, each chunk with content counts one token.
+    # Text can arrive without usage. A chunk can represent any number of tokens.
     times, _ = turn(streamed(*[f" w{k}" for k in range(20)]), (16,))
-    assert None not in times
+    assert times[0] is not None and times[1] is None
+    # Retain an observed mark when the next event is truncated or reports an engine error.
+    for bad in (b'data:{"choices":', b'data: {"error":"aborted"}'):
+        times, _ = turn([*streamed_with_usage(18, done=False), bad], (16, 40))
+        assert times[0] is not None and times[1] is not None and times[2] is None
 
 
 def test_the_lines_of_a_run_with_whole_replies(tail):
@@ -263,7 +302,7 @@ def test_the_lines_of_a_run_with_whole_replies(tail):
         "40 tokens p50 910 p90 917 p95 2372 max ≥30000 ms"
     )
     assert tail.replies((16, 40), turns[:1]) == "replies: 1 turns"
-    assert tail.throughput([10_000] * 30 + [20_000] * 18, 240) == (
+    assert tail.AgentWork(48, 660_000, 2_304).report(240) == (
         "agents: 48 requests in 240 s, 0.20 a second, with 2,750 prompt and 10 output tokens a second"
     )
 
@@ -324,6 +363,7 @@ def test_whole_replies_on_a_short_context(tail, monkeypatch, capsys):
         re.search(r"ttft +\d+ ms, 16 tokens +\d+ ms, 40 tokens +\d+ ms$", line) for line in turns
     )
     assert re.match(r"^replies: \d+ turns, 16 tokens p50 \d+ .* 40 tokens p50 \d+ ", lines[-3])
+    assert lines[-4] == f"reply outcomes: 0 of {len(turns)} turns missed 40 tokens"
     assert lines[-1].endswith("; agents: 0 of 13 stopped early") and engine.rejected == 0
     calls = [body for body in engine.bodies if "messages" in body]
     assert all(body["max_tokens"] == 40 and body["ignore_eos"] for body in calls)
@@ -332,27 +372,45 @@ def test_whole_replies_on_a_short_context(tail, monkeypatch, capsys):
 def test_a_hinted_run_announces_each_call_turn_with_the_conversation_so_far(
     tail, monkeypatch, capsys
 ):
-    """With --hint, each call turn is preceded by a priority-0 request of the conversation before the turn's user line,
-    for one token and marked as a hint, which the call does not wait for: as many hints as turns, each one's messages
-    a prefix of a turn's."""
+    """Each dispatched turn has a hint. A caller can reach the deadline between its hint and its last turn."""
     from fake_engine import FakeEngine
 
     engine = FakeEngine()
     run(tail, monkeypatch, engine, 1.0, 1, False, None, 20)
-    assert capsys.readouterr().out.splitlines()[0].endswith("; each turn announced 20 ms ahead")
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[0].endswith("; each turn announced 20 ms ahead")
     calls = [body for body in engine.bodies if "messages" in body]
     hints = [body for body in calls if body.get("vllm_xargs") == {"flatshare": "turn-hint"}]
     turns = [body for body in calls if body not in hints]
-    assert len(hints) == len(turns) >= 4
+    assert len(turns) >= 4
     assert all(
         (body["max_tokens"], body["priority"], "stream" in body) == (1, 0, False) for body in hints
     )
-    for hint in hints:
-        assert any(
-            turn["messages"][: len(hint["messages"])] == hint["messages"]
-            and turn["messages"][len(hint["messages"])]["role"] == "user"
-            for turn in turns
-        )
+    for caller in (1, 2):
+        system = f"You are a phone agent ({caller}). Answer in one short sentence."
+        announced = [h["messages"] for h in hints if h["messages"][0]["content"] == system]
+        sent = [t["messages"] for t in turns if t["messages"][0]["content"] == system]
+        missed = lines.count(f"hint: call {caller} reached the run deadline before dispatch")
+        assert len(announced) == len(sent) + missed and missed <= 1
+        assert announced[: len(sent)] == [messages[:-1] for messages in sent]
+        assert all(messages[-1]["role"] == "user" for messages in sent)
+
+
+def test_a_delayed_wakeup_records_the_hint_and_drops_the_late_turn(tail, box, monkeypatch, capsys):
+    async def before_deadline(delay, stop):
+        await asyncio.sleep(0)
+        return delay == 0
+
+    monkeypatch.setattr(tail, "CALL_START_S", (0, 0))
+    monkeypatch.setattr(tail, "before_deadline", before_deadline)
+    session = Session(Response(200))
+    turns = []
+    asyncio.run(tail.call(session, box, 2, float("inf"), turns, hint=20))
+    [hint] = session.bodies
+    assert hint["vllm_xargs"] == {"flatshare": "turn-hint"} and not turns
+    assert (
+        capsys.readouterr().out.strip() == "hint: call 2 reached the run deadline before dispatch"
+    )
 
 
 @pytest.mark.parametrize("options", [["0"], ["inf"], ["nan"], ["1", "--hint", "-1"]])

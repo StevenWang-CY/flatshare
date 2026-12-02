@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import json
 import os
 import random
 import time
@@ -25,7 +24,7 @@ import aiohttp
 
 import flatshare_stats as stats
 
-from .engine import Engine, connect, metrics, read_engine
+from .engine import Engine, chunks, connect, metrics, read_engine, token_count
 
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
 ENGINE = f"unix:{RUNTIME}/flatshare/engine.sock"  # the GPU node's engine socket
@@ -107,11 +106,11 @@ async def stream(
     async with session.post(f"{url}{path}", json=body) as response:
         if response.status != 200:
             raise RuntimeError(f"{response.status}: {await response.text()}")
-        async for line in response.content:
-            if not line.startswith(b"data: {"):
+        async for chunk in chunks(response):
+            usage = chunk.get("usage")
+            if usage is None:
                 continue
-            chunk = json.loads(line[6:])
-            tokens = (chunk.get("usage") or {}).get("completion_tokens", 0)
+            tokens = token_count(usage, "completion_tokens")
             if times[0] is None and tokens:
                 times[0] = time.perf_counter() - started
                 if first is not None:
@@ -200,6 +199,8 @@ async def main(address: str, case: str, reply: int | None, seed: int | None = No
                 marks, body["max_tokens"], body["ignore_eos"] = (FIRST_TOKENS, reply), reply, True
             decoding_at_dispatch = sum(event.is_set() for event in started)
             ttft, *marked = await stream(session, url, "/v1/chat/completions", body, marks)
+            if reply is not None and marked[-1] is None:
+                raise RuntimeError(f"the stream ended before reporting {reply} completion tokens")
             decoding_at_reply = sum(event.is_set() for event in started)
             after = await engine_state(session, url, num_blocks)
             timed = ", ".join(
