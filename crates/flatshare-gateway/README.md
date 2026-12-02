@@ -43,6 +43,8 @@ stream has begun, a refusal ends it with an error event instead ([Errors](#error
   Unix listener may name a tenant for requests without a known key, since every user of the host reaches loopback.
   Sockets systemd passes (`LISTEN_FDS`) are matched to their `[[listen]]` entries, and one that no entry names stops
   the start. The gateway's own Unix sockets get mode 0600, in a directory that must be closed to other users (mode 700).
+  On restart the gateway can reclaim a socket left by a dead process. Gateways sharing a directory serialize bind
+  and cleanup, so a draining gateway can exit after its replacement starts serving.
 - **Tenants and keys.** `Authorization: Bearer <key>` is hashed with SHA-256 and compared with every digest in constant
   time. A known key selects its tenant on any listener, and otherwise the request is the listener's tenant's or gets
   401.

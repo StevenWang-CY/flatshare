@@ -5,7 +5,6 @@ use std::fmt::Display;
 use std::future::{Future, IntoFuture};
 use std::io;
 use std::os::fd::{AsFd, OwnedFd};
-use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -13,10 +12,13 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::serve::ListenerExt;
-use tokio::net::{TcpListener, UnixListener, UnixStream};
+use tokio::net::{TcpListener, UnixListener};
 use tokio::sync::{Notify, watch};
 use tokio::task::JoinSet;
 
+mod unix;
+
+use self::unix::{SocketFile, bind_unix};
 use crate::auth::Tenants;
 use crate::canary::{self, Health, Watched};
 use crate::config::{Config, Listen, ListenAddr};
@@ -426,105 +428,6 @@ impl MetricsReader {
     }
 }
 
-/// A Unix socket file the server created, removed when dropped.
-#[derive(Debug)]
-struct SocketFile(PathBuf);
-
-impl SocketFile {
-    /// Leaves the file in place: another process serves it.
-    fn keep(self) {
-        std::mem::forget(self);
-    }
-}
-
-impl Drop for SocketFile {
-    fn drop(&mut self) {
-        if let Err(err) = std::fs::remove_file(&self.0) {
-            tracing::warn!(path = %self.0.display(), error = %err, "cannot remove the socket file");
-        }
-    }
-}
-
-/// Binds a Unix socket with mode 0600, in a directory only the gateway's user can enter. A socket file nobody
-/// accepts on is stale (its process died) and is replaced; a live socket, or a file that is not a socket, is an
-/// error.
-async fn bind_unix(path: &Path) -> io::Result<(UnixListener, SocketFile)> {
-    private_directory(path)?;
-    if UnixStream::connect(path).await.is_ok() {
-        return Err(io::Error::new(
-            io::ErrorKind::AddrInUse,
-            format!(
-                "{}: another process is accepting on this socket",
-                path.display()
-            ),
-        ));
-    }
-    if std::fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_socket()) {
-        std::fs::remove_file(path).map_err(|e| context(e, path.display()))?;
-    }
-    let listener = UnixListener::bind(path).map_err(|e| context(e, path.display()))?;
-    let file = SocketFile(path.to_owned());
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
-        .map_err(|e| context(e, path.display()))?;
-    Ok((listener, file))
-}
-
-/// Refuses a socket `path` in a directory that is not the gateway's user's or that others may enter. bind() creates
-/// the socket's file with the process's umask, and only then can its mode be set: meanwhile the directory is what
-/// keeps other users from connecting (pathname sockets honor their directory's permissions, unix(7)), as the units'
-/// %t/flatshare (mode 700) does. A tenant's socket admits its requests without a key.
-fn private_directory(path: &Path) -> io::Result<()> {
-    let dir = match path.parent() {
-        Some(dir) if !dir.as_os_str().is_empty() => dir,
-        _ => Path::new("."),
-    };
-    let meta = std::fs::metadata(dir).map_err(|e| context(e, dir.display()))?;
-    let user = nix::unistd::Uid::effective().as_raw();
-    if meta.uid() == user && meta.mode() & 0o077 == 0 {
-        return Ok(());
-    }
-    Err(io::Error::new(
-        io::ErrorKind::PermissionDenied,
-        format!(
-            "{}: the socket's directory must be the gateway's user's alone (mode 700, as the units' \
-             %t/flatshare), so that no other user can connect before the socket's mode is set; {} is mode \
-             {:o}, owned by uid {}",
-            path.display(),
-            dir.display(),
-            meta.mode() & 0o7777,
-            meta.uid(),
-        ),
-    ))
-}
-
 fn context(err: io::Error, what: impl Display) -> io::Error {
     io::Error::new(err.kind(), format!("{what}: {err}"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn a_socket_is_bound_only_in_a_directory_that_others_cannot_enter() {
-        let dir = std::env::temp_dir().join(format!("flatshare-gw-dir-{}", std::process::id()));
-        std::fs::create_dir(&dir).unwrap();
-        let path = dir.join("gw.sock");
-        let user = nix::unistd::Uid::effective();
-        for mode in [0o755, 0o750, 0o711, 0o701] {
-            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(mode)).unwrap();
-            let err = bind_unix(&path).await.unwrap_err();
-            assert_eq!(err.kind(), io::ErrorKind::PermissionDenied);
-            let says = format!("{} is mode {mode:o}, owned by uid {user}", dir.display());
-            assert!(err.to_string().ends_with(&says), "{err}");
-            assert!(!path.exists(), "refused before binding");
-        }
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
-        let (listener, file) = bind_unix(&path).await.unwrap();
-        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
-        drop((listener, file));
-        assert!(!path.exists(), "removed with the server's socket file");
-        std::fs::remove_dir(&dir).unwrap();
-    }
 }

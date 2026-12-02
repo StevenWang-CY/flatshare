@@ -270,6 +270,68 @@ async fn the_unix_listener_replaces_a_stale_socket_is_private_and_cleans_up() {
     std::fs::remove_file(&path).unwrap();
 }
 
+#[tokio::test]
+async fn a_live_datagram_socket_keeps_its_address_when_the_gateway_cannot_bind() {
+    use std::os::unix::net::UnixDatagram;
+
+    let mock = Mock::start(Script::Json("{}")).await;
+    let path = socket_path();
+    let datagram = UnixDatagram::bind(&path).unwrap();
+    let config = Config::from_toml(&gateway_toml(mock.addr, &path, "")).unwrap();
+    assert!(Server::bind(config, Arc::new(LogSink)).await.is_err());
+    UnixDatagram::unbound()
+        .unwrap()
+        .send_to(b"x", &path)
+        .unwrap();
+    assert_eq!(datagram.recv(&mut [0; 1]).unwrap(), 1);
+    std::fs::remove_file(path).unwrap();
+}
+
+#[tokio::test]
+async fn two_starts_recover_one_stale_socket() {
+    let mock = Mock::start(Script::Json("{}")).await;
+    let path = socket_path();
+    drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
+    let config = Config::from_toml(&gateway_toml(mock.addr, &path, "")).unwrap();
+    let (first, second) = tokio::join!(
+        Server::bind(config.clone(), Arc::new(LogSink)),
+        Server::bind(config, Arc::new(LogSink)),
+    );
+    let (server, error) = match (first, second) {
+        (Ok(server), Err(error)) | (Err(error), Ok(server)) => (server, error),
+        result => panic!("expected one owner: {result:?}"),
+    };
+    assert_eq!(error.kind(), io::ErrorKind::AddrInUse);
+    tokio::net::UnixStream::connect(&path).await.unwrap();
+    drop(server);
+    assert!(!path.exists());
+}
+
+#[tokio::test]
+async fn a_gateway_leaves_the_listener_that_replaced_its_own() {
+    let mock = Mock::start(Script::Json("{}")).await;
+    let path = socket_path();
+    let config = Config::from_toml(&gateway_toml(mock.addr, &path, "")).unwrap();
+    let old = Server::bind(config.clone(), Arc::new(LogSink))
+        .await
+        .unwrap();
+    std::fs::remove_file(&path).unwrap();
+    let mut next = Gateway::from_config(config, Arc::new(LogSink)).await;
+    drop(old);
+    assert!(
+        path.exists(),
+        "dropping the old server removed the new listener"
+    );
+    assert_eq!(
+        call(&next.unix, "POST", "/v1/chat/completions", &[], CHAT)
+            .await
+            .status,
+        200
+    );
+    next.stopped().await;
+    assert!(!path.exists());
+}
+
 /// A response body read to its end: the bytes, and whether it ended with an error rather than cleanly.
 async fn read_to_end(target: &Target, headers: &[(&str, &str)]) -> (Vec<u8>, bool) {
     let (response, _connection) = open(target, "POST", "/v1/chat/completions", headers, CHAT).await;
