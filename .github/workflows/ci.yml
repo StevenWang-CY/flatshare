@@ -65,21 +65,34 @@ jobs:
             "deploy/portable/requirements/${{ matrix.runtime }}.txt"
 
   portable-macos:
-    runs-on: macos-26
+    runs-on: macos-15
+    env:
+      HF_HUB_OFFLINE: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - name: Exercise node initialization and process recovery
         working-directory: python/flatshare_vllm
         run: uv run --locked --extra test pytest -q tests/test_portable.py
-      - name: Build the scheduler against the released Metal wheel
+      - name: Load the configured scheduler from the released Metal wheel
         run: |
           uv venv --python 3.12 build/engine
           uv pip sync --python build/engine/bin/python deploy/portable/requirements/metal.txt
           uv pip check --python build/engine/bin/python
           build/engine/bin/python python/flatshare_vllm/src/flatshare_vllm/build.py make-room build/scheduler
-      - name: Install the MLX speech runtime
+          PYTHONPATH=build/scheduler build/engine/bin/python - <<'PY'
+          from pathlib import Path
+
+          import yaml
+          from vllm.utils.import_utils import resolve_obj_by_qualname
+          from vllm.v1.core.sched.interface import SchedulerInterface
+
+          profile = yaml.safe_load(Path("deploy/portable/engine.yaml").read_text())
+          assert issubclass(resolve_obj_by_qualname(profile["scheduler-cls"]), SchedulerInterface)
+          PY
+      - name: Load the MLX speech service
         run: |
           uv venv --python 3.12 build/audio
           uv pip sync --python build/audio/bin/python deploy/portable/requirements/audio.txt
           uv pip check --python build/audio/bin/python
+          PYTHONPATH=deploy/portable build/audio/bin/python -c 'from speech import app'

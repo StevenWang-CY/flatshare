@@ -11,8 +11,9 @@ You need Rust 1.98 (`rust-toolchain.toml` pins it), [uv](https://docs.astral.sh/
 GPU.
 
 CI checks the probe commands from installed wheels, runs the CPU scheduler suites on vLLM 0.32.0 and 0.33.0,
-and resolves four native x86-64 install plans on Ubuntu. On arm64 macOS it installs both Apple runtime locks and
-builds the scheduler from the Metal wheel. For checks on a physical GPU, follow the
+and resolves four native x86-64 install plans on Ubuntu. On macOS 15, the oldest release supported by the Metal
+wheel, CI installs both arm64 runtime locks. It loads the scheduler named in the engine profile and imports the
+speech service with model downloads disabled. For checks on a physical GPU, follow the
 [portable guide](deploy/portable/README.md#qualify-a-deployment).
 
 | Command | What it runs | What it needs |
