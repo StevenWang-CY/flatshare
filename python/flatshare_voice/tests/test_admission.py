@@ -223,6 +223,10 @@ def test_the_probe_reads_the_gateways_ready_and_falls_back_without_it(
         assert probe.ask()[0]
     said = [r.getMessage() for r in caplog.records if "capacity alone" in r.getMessage()]
     assert said == ["the LLM's socket serves no /ready (404): admitting calls by capacity alone"]
+    # A direct engine must implement /health, even when a legacy gateway may omit /ready.
+    for status in (404, 405):
+        answers["/health"] = (status, "missing")
+        assert EngineProbe(path, "/health").ask() == (False, f"/health answered {status}: missing")
     # Nobody on the socket: no call.
     serving, why = EngineProbe(path + ".none", "/ready").ask()
     assert not serving and why.startswith(f"/ready on {path}.none did not answer:")
@@ -382,6 +386,66 @@ def test_a_placed_call_whose_job_does_not_run_ends_its_placement() -> None:
         "POST voice-RM_full", "DELETE voice-RM_full", "reject RM_full",
         "POST voice-RM_ok", "accept RM_ok",
     ]  # fmt: skip
+
+
+@pytest.mark.parametrize("stop", ["drain", "speech-offline", "assignment-cancelled"])
+def test_interrupted_admission_releases_the_placement_before_the_next_call(tmp_path, stop):
+    async def run():
+        calls, speech, drain = Calls(), Serving(), tmp_path / "drain"
+        speech.service = "speech server"
+        placed = asyncio.Event()
+        finish_placement = asyncio.Event()
+        awaiting_assignment = asyncio.Event()
+        reservations = set()
+        updates = []
+
+        async def place(job):
+            reservations.add(job)
+            placed.set()
+            await finish_placement.wait()
+            return True, "placed"
+
+        async def unplace(job):
+            reservations.remove(job)
+            updates.append("release")
+
+        class PendingJob(Job):
+            async def accept(self):
+                awaiting_assignment.set()
+                await super().accept()
+
+            async def reject(self, *, terminate=True):
+                updates.append("reject")
+                await super().reject(terminate=terminate)
+
+        admission = Admission(
+            1, calls, drain=drain, place=place, unplace=unplace, speech_probes=(speech,)
+        )
+        job = PendingJob(calls, asyncio.Event())
+        pending = asyncio.create_task(admission.request(job))
+        await placed.wait()
+        if stop == "drain":
+            drain.touch()
+        elif stop == "speech-offline":
+            speech.serving = False
+        finish_placement.set()
+        if stop == "assignment-cancelled":
+            await awaiting_assignment.wait()
+            pending.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await pending
+            assert updates == ["release"]
+        else:
+            await pending
+            assert updates == ["release", "reject"]
+        assert not reservations and admission.accepting == 0
+        drain.unlink(missing_ok=True)
+        speech.serving = True
+        next_job = Job(calls)
+        await admission.request(next_job)
+        assert reservations == {next_job} and calls.n == 1
+
+    asyncio.run(run())
 
 
 def test_the_placement_at_admission_reads_the_gateways_answers() -> None:

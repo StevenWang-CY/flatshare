@@ -43,7 +43,7 @@ factors. ``FLATSHARE_TURN_HINTS=true`` (the serving profile's voice ``turn_hints
 announces each turn to the engine when the user stops speaking, a recognition's round trip before
 the turn's request, so that its scheduler holds agent prefill back for it (hints.py).
 
-With node binding (``FLATSHARE_NODE_BINDING``, serve mode's default), a call starts by asking the
+With node binding enabled, a call starts by asking the
 gateway which GPU node it is on, binds its STT and TTS to that node's sockets and its LLM to the
 gateway with the session id, and when its node fails it ends the reply under way and asks again at
 the caller's next speech, the conversation's transcript kept (:mod:`.nodes`); a gateway without
@@ -82,7 +82,7 @@ a Unix socket each. The environment, set by ``flatshare-voice-worker.service``, 
 | ``FLATSHARE_VAD_MIN_SILENCE`` | Seconds of silence that end speech for Silero VAD, above 0 and at most 3, over the audio configuration's (Silero's 0.55 by default) |
 | ``FLATSHARE_VOICE_STATUS`` | Serve mode: the file its state is written to every second |
 | ``FLATSHARE_VOICE_DRAIN`` | Serve mode: while this file exists, the worker takes no new call |
-| ``FLATSHARE_NODE_BINDING`` | ``on`` (serve mode's default): each call asks the gateway for its GPU node and binds its STT and TTS to that node's sockets (:mod:`.nodes`); ``off`` (bench mode's default) |
+| ``FLATSHARE_NODE_BINDING`` | Overrides the profile's ``voice.node_binding``. Use ``on`` for gateway placement (:mod:`.nodes`) or ``off`` for the configured speech sockets. Bench mode defaults to ``off`` |
 
 The worker reads them whenever it is to serve (``start``, which the unit runs, or ``dev``, ``console``
 or ``connect``), before it registers with LiveKit (:class:`Settings`): a socket that is not set, or a
@@ -240,9 +240,11 @@ class Settings:
                 "FLATSHARE_TURN_DETECTION=vad is the synthetic callers' fixed endpointing; the "
                 "microphone configuration ends a turn by the end-of-turn model (unlink vad-turns)"
             )
-        # Serve mode asks the gateway for each call's node, bench mode only when told to.
+        # Existing serving profiles use node placement. The portable node has fixed sockets.
         binding = _choice(
-            env, "FLATSHARE_NODE_BINDING", ("on", "off") if mode == "serve" else ("off", "on")
+            env,
+            "FLATSHARE_NODE_BINDING",
+            ("on", "off") if serving.get("node_binding") else ("off", "on"),
         )
         if binding == "on" and env["FLATSHARE_LLM_UDS"].endswith(ENGINE_TUNNEL):
             raise ValueError(
@@ -364,29 +366,19 @@ def _serving(env: Mapping[str, str]) -> dict[str, Any]:
         voice = profile["voice"]
         max_calls = voice["max_calls"]
         audio = voice["audio"]
-        turn_hints = voice.get("turn_hints", False)
-        check_speech_health = voice.get("check_speech_health", False)
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise ValueError(
             f"FLATSHARE_SERVING_PROFILE {path} is no serving profile's serving.json: {error!r}"
         ) from None
     if isinstance(max_calls, bool) or not isinstance(max_calls, int) or max_calls < 1:
         raise ValueError(f"FLATSHARE_SERVING_PROFILE {path}: voice.max_calls must be 1 or more")
-    if not isinstance(check_speech_health, bool):
-        raise ValueError(
-            f"FLATSHARE_SERVING_PROFILE {path}: voice.check_speech_health must be true or false"
-        )
-    if not isinstance(turn_hints, bool):
-        raise ValueError(
-            f"FLATSHARE_SERVING_PROFILE {path}: voice.turn_hints must be true or false"
-        )
-    return {
-        "max_calls": max_calls,
-        "audio": audio,
-        "turn_hints": turn_hints,
-        "check_speech_health": check_speech_health,
-        "profile": profile.get("profile"),
-    }
+    options = {"turn_hints": False, "check_speech_health": False, "node_binding": True}
+    for key, default in options.items():
+        value = voice.get(key, default)
+        if not isinstance(value, bool):
+            raise ValueError(f"FLATSHARE_SERVING_PROFILE {path}: voice.{key} must be true or false")
+        options[key] = value
+    return {"max_calls": max_calls, "audio": audio, "profile": profile.get("profile"), **options}
 
 
 def _choice(env: Mapping[str, str], name: str, choices: tuple[str, ...]) -> str:

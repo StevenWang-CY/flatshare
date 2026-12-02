@@ -44,7 +44,7 @@ take, stops it before it registers, with a journal line that names the setting.
 | `FLATSHARE_VAD_MIN_SILENCE` | Seconds of silence, above 0 and at most 3, that end speech for Silero VAD (default 0.55) |
 | `FLATSHARE_VOICE_STATUS` | Serve mode: the file the worker writes its state to every second |
 | `FLATSHARE_VOICE_DRAIN` | Serve mode: while this file exists the worker takes no new call |
-| `FLATSHARE_NODE_BINDING` | `on` (serve mode's default): each call binds its STT and TTS to its GPU node ([Nodes](#nodes)), refused with the bypass; `off` (bench mode's) |
+| `FLATSHARE_NODE_BINDING` | Overrides `voice.node_binding`. Use `on` for gateway placement and `off` for fixed speech sockets. The reference profile uses placement. The portable profile and bench mode use fixed sockets. [Nodes](#nodes) |
 
 Experiments end a turn a fixed delay after the end of speech (`FLATSHARE_TURN_DETECTION=vad`, the `vad-turns` variant),
 the same for every arm. LiveKit's end-of-turn model waited its 3 s maximum on about one synthesized turn in six, a mode
@@ -102,9 +102,10 @@ With node binding on ([`nodes.py`](src/flatshare_voice/nodes.py)), each call:
    the gateway names. The KV is only a cache, which the new node prefills again.
 4. **At its end**, whatever ends it, ends its placement, so that its call slot is free at once.
 
-A gateway with one upstream answers 404, and the call keeps its configured sockets. In bench mode nothing is asked. What
-the worker assumes of the gateway, and its tests' fake gateway serves
-([the gateway's side](../../crates/flatshare-gateway/README.md#nodes)):
+The worker reserves a local slot before it asks for placement. If speech becomes unavailable, a drain begins
+during placement, or LiveKit cancels the assignment, the worker releases the reservation. With binding disabled,
+calls use the configured speech sockets directly. With binding enabled, a single-upstream gateway answers 404
+and the worker uses those same sockets. [Gateway placement protocol](../../crates/flatshare-gateway/README.md#nodes)
 
 | Step | The worker sends | It reads the answer as |
 |---|---|---|

@@ -4,7 +4,7 @@
     "mode": "serve",
     "max_calls": 1,
     "audio": "microphone",
-    "turn_hints": false,
+    "node_binding": false,
     "check_speech_health": true
   }
 }

@@ -190,6 +190,18 @@ def test_the_worker_serves_with_its_settings_and_other_commands_need_none(
     assert started[2:] == [worker.server]
 
 
+def test_portable_profile_routes_calls_directly_to_its_sockets():
+    env = {
+        **SOCKETS,
+        "FLATSHARE_VOICE_MODE": "serve",
+        "FLATSHARE_SERVING_PROFILE": str(REPO / "deploy/portable/voice.json"),
+    }
+    config = Settings.from_env(env)
+    assert not config.node_binding and config.check_speech_health
+    assert worker.admission(config).place is None
+    assert Settings.from_env({**env, "FLATSHARE_NODE_BINDING": "on"}).node_binding
+
+
 def test_bench_mode_takes_every_call_with_no_load_as_every_measurement_ran() -> None:
     # The default, and what the unit sets on cyan: LiveKit's load is 0 whatever runs, and every job request is accepted,
     # as LiveKit's default request handler does.

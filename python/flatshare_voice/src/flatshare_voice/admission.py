@@ -12,12 +12,11 @@ while its engine does not serve or while a release drains the worker. ``Admissio
   of the load counts a request it has not launched yet at a guessed share, so two requests that arrive together could
   both pass it; this count is exact, since the event loop runs one request's decision at a time.
 
-``EngineProbe`` asks the LLM's socket whether the engine serves: the gateway's ``/ready``, which answers 200 only while
+``ServiceProbe`` asks the LLM's socket whether the engine serves: the gateway's ``/ready``, which answers 200 only while
 it does (warming, degraded or drained otherwise, and 503 while the engine's ``/health`` fails), or, when the LLM
 bypasses the gateway, the engine's own ``/health``. A gateway without ``/ready`` (404 or 405) leaves admission to
-capacity alone, said once in the log; one that does not answer within a second takes no call. ``Monitor`` asks it
-every second and writes the worker's state to a file, which a release reads to drain the worker
-(deploy/bin/flatshare-release) and deploy/bin/serving-check holds to the profile.
+capacity alone. A timeout closes admission. Profiles can also require a successful health check on each speech
+socket. ``Monitor`` polls the configured services and writes the status used by releases and serving-check.
 """
 
 from __future__ import annotations
@@ -99,8 +98,8 @@ class ServiceProbe:
         else:
             if status == 200:
                 state = (True, f"{self.path} answered 200")
-            elif self.service == "engine" and status in (404, 405):
-                # A server without the route says nothing of the engine: capacity alone admits.
+            elif self.service == "engine" and self.path == "/ready" and status in (404, 405):
+                # Older gateways predate the readiness route.
                 if not self._said_no_route:
                     logger.warning(
                         "the LLM's socket serves no %s (%d): admitting calls by capacity alone",
@@ -188,41 +187,43 @@ class Admission:
         return min(1.0, self.calls() / self.max_calls)
 
     async def request(self, job: JobRequest) -> None:
-        """Accept a job request within capacity, refuse it otherwise. A refused request may go to another worker
-        (``terminate=False``); with none, the room gets no agent. A call whose placement was asked for, and whose
-        job does not run after all (refused, or accepted in vain), has its placement ended (``unplace``)."""
-        admitting, why = self.gate()
+        """Hold a local slot until placement and LiveKit assignment finish."""
+        ready, reason = self.gate()
         calls = self.calls()
-        if not admitting or calls >= self.max_calls:
-            self.refused += 1
-            reason = why if not admitting else f"{calls} of {self.max_calls} calls in progress"
-            logger.warning("refusing a call: %s", reason, extra={"refused": self.refused})
-            await job.reject(terminate=False)
-            return
-        # No await between the count and this: the event loop decides one request at a time, and the call counts as
-        # being accepted while its placement is asked.
-        self.accepting += 1
+        if ready and calls < self.max_calls:
+            # Reserve before the first await so simultaneous requests see this slot.
+            self.accepting += 1
+            try:
+                reason = await self._accept(job)
+                if reason is None:
+                    return
+            finally:
+                self.accepting -= 1
+        elif ready:
+            reason = f"{calls} of {self.max_calls} calls in progress"
+
+        self.refused += 1
+        logger.warning("refusing a call: %s", reason, extra={"refused": self.refused})
+        await job.reject(terminate=False)
+
+    async def _accept(self, job: JobRequest) -> str | None:
+        """Transfer the gateway reservation to the assigned job, or release it before returning."""
+        assigned = False
         try:
             if self.place is not None:
-                placed, why = await self.place(job)
+                placed, reason = await self.place(job)
                 if not placed:
-                    self.refused += 1
-                    logger.warning("refusing a call: %s", why, extra={"refused": self.refused})
-                    # A placement the gateway made after the worker stopped waiting holds a call slot all the
-                    # same; it ends before the job may go to another worker.
-                    if self.unplace is not None:
-                        await self.unplace(job)
-                    await job.reject(terminate=False)
-                    return
+                    return reason
+                # Placement may span a health transition or the start of a release drain.
+                ready, reason = self.gate()
+                if not ready:
+                    return reason
             await job.accept()
-        except Exception:
-            # The job does not run (LiveKit's AssignmentTimeoutError: no assignment within 7.5 s of the accept), so
-            # nothing of it would end its placement.
-            if self.unplace is not None:
-                await self.unplace(job)
-            raise
+            assigned = True
+            return None
         finally:
-            self.accepting -= 1
+            if not assigned and self.unplace is not None:
+                await self.unplace(job)
 
 
 class Monitor:
