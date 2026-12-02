@@ -41,6 +41,20 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: make test-make-room-ci VLLM_REF=${{ matrix.vllm }}
 
+  portable-linux:
+    strategy:
+      matrix:
+        runtime: [cuda, rocm72, rocm100, xpu]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Check the locked install plan
+        run: |
+          uv venv --python 3.12 build/engine
+          uv pip sync --dry-run --python build/engine/bin/python --index-strategy unsafe-best-match \
+            "deploy/portable/requirements/${{ matrix.runtime }}.txt"
+
   portable-macos:
     runs-on: macos-26
     steps:

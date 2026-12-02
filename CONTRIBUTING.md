@@ -10,8 +10,8 @@ You need Rust 1.98 (`rust-toolchain.toml` pins it), [uv](https://docs.astral.sh/
 3.81 or newer. CI runs Ubuntu 24.04's 4.3, and the 3.81 that macOS ships reads the Makefile too. Nothing CI runs needs a
 GPU.
 
-The `portable-macos` CI job installs both Apple runtime locks on arm64 macOS and builds the scheduler from the
-Metal wheel. The [portable guide](deploy/portable/README.md) gives the checks that exercise a physical GPU.
+The `portable-linux` CI job resolves the four native x86-64 install plans on Ubuntu 24.04. The
+`portable-macos` job installs both Apple runtime locks on arm64 macOS and builds the scheduler from the Metal wheel. The [portable guide](deploy/portable/README.md) gives the checks that exercise a physical GPU.
 
 | Command | What it runs | What it needs |
 |---|---|---|

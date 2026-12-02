@@ -7,6 +7,8 @@ headline in rounds, and [BENCHMARKS.md](docs/BENCHMARKS.md) has every run.
 
 ## Unreleased
 
+- The voice worker locks OpenTelemetry 1.45.3, which includes the fix for the tracing header parser.
+  [Upstream advisory](https://github.com/advisories/GHSA-mf5v-w3w3-f6cg)
 - A single-node gateway and vLLM configuration can serve the two priority rules on native devices, including MLX on
   Apple Silicon. The voice worker accepts `FLATSHARE_STT_MODEL`, `FLATSHARE_TTS_MODEL` and `FLATSHARE_TTS_VOICE`.
   A single-node voice profile can set `voice.check_speech_health` to hold calls until both speech models are ready. [Deployment guide](deploy/portable/README.md)

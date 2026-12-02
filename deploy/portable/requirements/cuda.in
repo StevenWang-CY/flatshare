@@ -1,0 +1,2 @@
+# Linux x86-64, the vLLM release's default CUDA build on PyPI.
+vllm==0.33.0

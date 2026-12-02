@@ -1,0 +1,5 @@
+# Linux x86-64, Intel XPU driver and Level Zero runtime.
+--extra-index-url https://wheels.vllm.ai/0.33.0/xpu
+--extra-index-url https://download.pytorch.org/whl/xpu
+--extra-index-url https://wheels.vllm.ai/xpu
+vllm==0.33.0+xpu

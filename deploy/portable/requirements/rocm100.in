@@ -1,0 +1,4 @@
+# Linux x86-64, the ROCm 10 SDK and PyTorch wheels selected by vLLM.
+--extra-index-url https://wheels.vllm.ai/rocm/0.33.0/rocm100
+--extra-index-url https://stable.repo.amd.com/rocm/whl-next/
+vllm==0.33.0+rocm100

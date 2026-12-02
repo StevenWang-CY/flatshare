@@ -1,0 +1,3 @@
+# Linux x86-64 with a system ROCm 7.2 installation.
+--extra-index-url https://wheels.vllm.ai/rocm/0.33.0/rocm72
+vllm==0.33.0+rocm72
