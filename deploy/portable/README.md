@@ -1,37 +1,41 @@
-# A single GPU node
+# Serve voice and coding clients on one GPU
 
-The gateway assigns priority and tenant identity. One vLLM V1 engine owns the KV pool. At each scheduling step,
-make-room can preempt up to two lower-priority requests to admit a waiting call and can hold agent prefill during
-the first 48 tokens of its reply. The installed vLLM platform runs the resulting batch. The voice worker reaches Whisper
-and Kokoro through their HTTP speech endpoints. One MLX Audio service can host both models on the Mac.
+Coding clients send requests directly to the gateway. A caller speaks through LiveKit to a worker that
+transcribes the audio, requests a reply from the same gateway, and synthesizes speech. Both clients share one
+vLLM engine. The gateway sets their priorities. The engine decides which requests get KV blocks and which
+tokens run in the next batch.
 
 ```mermaid
-flowchart LR
-    C[Caller] <--> L[LiveKit room]
-    L <--> W[Voice worker]
+---
+config:
+  flowchart:
+    nodeSpacing: 24
+    rankSpacing: 32
+    padding: 10
+---
+flowchart TD
+    L[LiveKit caller] <--> W[Voice worker]
+    W <--> S[Speech models]
     W -->|realtime| G[Gateway]
-    A[Coding clients] -->|background| G
-    G --> V[vLLM priority scheduler]
-    V --> R[Native model runner]
-    W <--> S[Whisper and Kokoro]
-    R --> D[GPU]
-    S --> D
+    A[Coding client] -->|background| G
+    G --> V[vLLM scheduler]
+    V -->|token batch| R[Model runner]
+    classDef default fill:#f6f8fa,stroke:#a9b0ba,color:#1f2328
+    classDef realtime fill:#ecf5f0,stroke:#5fa583,color:#1f2328
+    classDef scheduler fill:#eaf2ff,stroke:#2669cd,color:#1f2328
+    class W realtime
+    class V scheduler
 ```
 
-The LLM scheduler controls its own token batches and KV pool. Speech has its own execution queue on the same
-physical device. Call admission and the caller-side audio measurements account for that shared compute.
+The portable engine can preempt up to two background requests per step and hold agent prefill during the first
+48 tokens of a realtime reply. Speech runs outside that scheduler. On the measured Mac, MLX Audio shares the GPU
+with the language model. Size the call limit and KV pool with all three models resident.
 
-| Runtime | Installation | Evidence |
+| Host | Engine | Available evidence |
 |---|---|---|
-| NVIDIA CUDA | Native vLLM 0.32.0 or 0.33.0 for the driver and card | The RTX 5060 Ti and A100 SXM4 have end-to-end records in the [hardware guide](../../docs/HARDWARE.md). They used the configurations recorded there. |
-| Apple Metal / MLX | CPython 3.12 on macOS 15+ arm64, vLLM-Metal 0.33.0 | [M5 Max comparison and voice calls](../../benchmarks/results/2026-12-02-mlx/README.md). |
-| AMD ROCm, Intel XPU | A release-matched vLLM build for a device supported by that backend | The 0.33.0 ROCm 7.2, ROCm 10.0 and XPU wheels build the identical scheduler module as Metal. Device execution is unmeasured. |
-
-The runtime determines which cards, checkpoints, precision and attention kernels it supports. The portable settings
-use device KV, chunked prefill and synchronous scheduling. The reference profile also uses CPU offload, a copy kernel
-and a fitted step-time model for its particular PCIe link. A port can enable features as measurements justify them.
-See the [vLLM 0.33 hardware installation guide](https://docs.vllm.ai/en/v0.33.0/getting_started/installation/gpu/)
-and the [vLLM-Metal release](https://github.com/vllm-project/vllm-metal/releases/tag/v0.33.0).
+| Apple Silicon | vLLM-Metal 0.33.0 on macOS 15+ arm64 | Matched scheduler runs and LiveKit voice calls on an M5 Max. [Measurements](../../benchmarks/results/2026-12-02-mlx/README.md) |
+| NVIDIA | Native CUDA vLLM 0.32.0 or 0.33.0 | RTX 5060 Ti and A100 SXM4 records for the CUDA reference configurations. [Hardware guide](../../docs/HARDWARE.md) |
+| AMD or Intel | Native ROCm or XPU vLLM 0.33.0 | Linux install plans resolve and the released wheels produce the same scheduler module. Hardware qualification remains open. [Wheel checks](../../benchmarks/results/2026-12-02-mlx/README.md#wheel-compatibility) |
 
 ## Install the engine
 
@@ -44,9 +48,11 @@ python3 deploy/portable/init.py "$node"
 cargo build --release --locked -p flatshare-gateway
 ```
 
-On Apple Silicon the two wheel versions and their dependencies are pinned together. The core wheel's
-`+cpu` suffix is its build label. The Metal plugin supplies the MLX model runner. On Linux, install the device's
-vLLM build in the engine environment. For the measured Apple configuration, stage the pinned checkpoint.
+### Apple Silicon
+
+The lock pairs the vLLM core with its Metal plugin. The core wheel carries a `+cpu` build label. The plugin
+runs the model on the GPU through MLX. Install the pair and stage the checkpoint used in the M5 Max runs.
+[vLLM-Metal release](https://github.com/vllm-project/vllm-metal/releases/tag/v0.33.0)
 
 ```sh
 uv venv --python 3.12 build/engine
@@ -96,10 +102,9 @@ checkpoint selection with the operator. The reported FlashAttention issue concer
 
 ## Start and check the node
 
-These commands run the engine and gateway in separate foreground shells with the same `node` value. The
-supervised setup below restarts a failed service. The example allocates 1 GiB of KV for an 8,192-token context on the
-1.7B model. The model weights, workspaces and both speech services need additional memory. Size those together on
-unified-memory systems.
+For a foreground run, start the engine and gateway in separate terminals. Set `node` to the same directory
+in both. For a persistent deployment, use the [Supervisor configuration](#supervise-the-node) with the same
+model and memory settings. The example reserves 1 GiB of device KV for an 8,192-token context on the 1.7B model.
 
 ```sh
 HF_HUB_OFFLINE=1 build/engine/bin/python deploy/portable/serve.py "$node" "$model" \
@@ -111,12 +116,12 @@ HF_HUB_OFFLINE=1 build/engine/bin/python deploy/portable/serve.py "$node" "$mode
 target/release/flatshare-gateway --config "$node/gateway.toml"
 ```
 
-`serve.py` rebuilds the scheduler with the serving interpreter, reclaims its stale socket on restart and starts vLLM
-in a private process group. SIGINT or SIGTERM gives vLLM up to 50 seconds to drain. A child supervisor holds
-the node lock and terminates remaining GPU workers when the launcher or frontend exits. The gateway supports
-SIGTERM to drain and SIGHUP to reload. Its readiness canary issues an inference when idle. The engine socket is reserved for the gateway and operator probes. Coding
-clients use the loopback listener and the key in `agents-key`. To change its port, initialize with `--port PORT`,
-or edit `gateway.toml` and restart the gateway.
+`serve.py` builds the scheduler against the engine's interpreter and reclaims the socket on restart. SIGINT
+or SIGTERM gives vLLM up to 50 seconds to drain. Its supervisor owns the node lock and shuts down the GPU
+workers if the launcher or frontend exits.
+
+Check readiness, list models through the private socket, then send a streaming request as a coding client.
+The loopback port defaults to 18080. Set it with `init.py --port` when creating the node.
 
 ```sh
 curl --fail http://127.0.0.1:18080/ready
@@ -178,11 +183,9 @@ livekit-server --config deploy/cyan/livekit.yaml
 ```
 
 An existing LiveKit deployment can supply `LIVEKIT_URL`, `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` instead.
-Start the worker in another shell with the same model variables as above. One admitted call is the starting capacity.
-The worker's default models and voice are
-documented in [flatshare-voice](../../python/flatshare_voice/README.md). The
-[MLX Audio server guide](https://github.com/Blaizzy/mlx-audio/blob/main/docs/guides/web-ui-api-server.md) describes
-the speech endpoints.
+Start the worker in another terminal with the same LiveKit credentials, speech model names, and socket
+paths. The portable profile admits one call and uses the configured speech sockets directly. The worker opens
+intake when the gateway and both speech endpoints are ready. [Worker settings](../../python/flatshare_voice/README.md)
 
 ```sh
 export FLATSHARE_LLM_UDS="$node/gateway.sock" FLATSHARE_LLM_MODEL="$model"
@@ -227,11 +230,19 @@ cp deploy/portable/voice.conf "$node/services/"
 build/supervision/bin/supervisord -c "$PWD/deploy/portable/supervisord.conf"
 ```
 
-With the same environment, `build/supervision/bin/supervisorctl -c deploy/portable/supervisord.conf status`
-lists each process. `/ready` and the voice worker's `FLATSHARE_VOICE_STATUS` report whether the node can
-take work. A supervisor can have a running process while the model is warming. To deploy another revision,
-drain active calls using `FLATSHARE_VOICE_DRAIN`, stop the services, and start the pinned checkout, environments
-and checkpoint together. Restoring that set and the existing node configuration rolls the service back.
+Run `build/supervision/bin/supervisorctl -c deploy/portable/supervisord.conf status` in the same environment
+to inspect the processes. The gateway's `/ready` and the worker's status file report application readiness after
+the models warm up.
+
+To upgrade a voice node:
+
+1. Create the drain file with `touch "$FLATSHARE_VOICE_DRAIN"`. In the worker status file, wait for
+   `admitting` to be false, the reason to say `draining`, and `active_calls` to reach zero. Coding requests
+   continue through the gateway during this wait.
+2. Stop the supervisor and start the new checkout with its matching environments and checkpoint. Keep the
+   node directory, including the drain file, keys and cache salt. To roll back, restart the previous set.
+3. Check gateway readiness and both speech health endpoints, then reopen intake with
+   `rm "$FLATSHARE_VOICE_DRAIN"`. Confirm that a fresh worker status shows `admitting` true before sending a call.
 
 ## Qualify a deployment
 
@@ -246,12 +257,12 @@ cap when the model, host or client mix changes. [Step-cap measurements](../../be
 2. Measure voice alone. Fix the checkpoint revision, context, KV bytes, precision, step cap, scheduler mode and
    offered load for a comparison. Run the same engine with
    `--scheduler-cls vllm.v1.core.sched.scheduler.Scheduler` as the stock arm. Alternate arm order across rounds.
-   `probe.py ENGINE kv --reply 48 --seed N` and `probe.py ENGINE prefill --reply 48 --seed N` submit matched prompts.
-   Use a new seed per trial to keep prefix hits from a previous trial out of the comparison.
-3. Use `tail.py ENGINE 240 pool fresh --reply 48` to check call latency, failed turns and completed agent work.
-   Both probes live in [make-room](../../python/flatshare_vllm/src/flatshare_vllm/make-room). On the target speech
-   stack measure voice-to-voice p95 beside the intended number of sessions, using the
-   [measurement callers](../../python/flatshare_voice/README.md). Evaluate that tail and agent throughput together.
+   Run `flatshare-vllm-probe ENGINE kv --reply 48 --seed N` and repeat with `prefill`. Use the same seed
+   for both arms of a pair and a new seed for the next pair.
+3. Run `flatshare-vllm-tail ENGINE 240 pool fresh --reply 48` for reply latency, failed turns and completed
+   agent work. `ENGINE` can be `unix:$node/engine.sock`. Then measure voice-to-voice p95 at the intended load
+   with the LiveKit callers. [Probe installation](../../python/flatshare_vllm/README.md#run-the-probes) ·
+   [Measurement callers](../../python/flatshare_voice/README.md#measurement-callers)
 4. Change one of the step cap, protected window or admitted concurrency at a time. A shorter step can reduce the
    wait for a newly arrived turn and can also reduce prompt throughput. A longer protected window delays agent
    prefill. Check both effects and repeat against the same baseline before adopting the setting.

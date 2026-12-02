@@ -29,7 +29,7 @@ vLLM's scheduler. A waiting voice turn cannot take KV cache from running agent r
 prefill shares every step of its reply.
 
 Two scheduler rules, proposed to vLLM as pull requests [#65282](https://github.com/vllm-project/vllm/pull/65282) and
-[#65283](https://github.com/vllm-project/vllm/pull/65283) (open, with no maintainer review as of 2026-11-09), bring that
+[#65283](https://github.com/vllm-project/vllm/pull/65283), bring that
 p95 to 2.24 s against an SLO of 2.03 s. The replies over the SLO fall from 90% to 32% (286 of 885), and the agents keep
 97% of their token rate.
 
@@ -59,7 +59,8 @@ voice alone's p95 plus 250 ms
 ([the report's Figure 8](docs/REPORT.md#61-the-two-rules-bring-the-voice-tail-to-224-s-while-the-agents-keep-97-of-their-throughput)).*
 
 The KV preemption's row runs the first pull request alone and the change's rows run both; the measurements name them by
-their first numbers, #63350 and #63351. Each row is the median of five runs, or 10 for tuned vLLM and 15 for the last
+their first numbers, #63350 and #63351. The report dates their upstream status
+(open, with no maintainer review as of 2026-11-09). Each row is the median of five runs, or 10 for tuned vLLM and 15 for the last
 ([the runs](docs/BENCHMARKS.md#how-close-does-each-configuration-bring-the-voice-tail-to-its-slo)). Tuned vLLM runs priority scheduling, a
 512-token step cap and a CPU KV tier. The SLO allows 5% of the replies over it. The configuration's agents waited 72 s
 for their first token at the median, against tuned vLLM's 63 s ([every
@@ -121,7 +122,8 @@ The deployment's serving profile adds to the two rules, measured in rounds on ne
 - **The two rules alone leave 32% of the replies over the SLO**, whose allowance is 5%, and meeting it takes the
   serving profile's additions.
 - **The agents pay in their tail**, with a time to first token of 133 s at p99 beside 24 sessions.
-- **Two GPU models and up to six callers were measured**; the simulator places other cards by a model.
+- **The CUDA report covers two GPU models and up to six callers.** The M5 Max runs use a smaller checkpoint,
+  a one-call limit and a device-only KV pool. [Apple measurements](benchmarks/results/2026-12-02-mlx/README.md)
 
 [The report's limitations](docs/REPORT.md#9-limitations) give each in full.
 
@@ -131,9 +133,8 @@ On Apple Silicon, use the [single-node installation](deploy/portable/README.md) 
 Kokoro and the gateway. The same entry point accepts native CUDA, ROCm and XPU vLLM installations. The
 [hardware guide](docs/HARDWARE.md) records which devices have run each workload.
 
-On a host with a GPU that vLLM 0.32.0 supports, install it and build the make-room variant, vLLM 0.32.0's scheduler
-with the two pull requests backported, without modifying the installation ([uv](https://docs.astral.sh/uv/) fetches
-Python 3.12 where the host's is older):
+To reproduce the CUDA quick start on a Linux NVIDIA host, install vLLM 0.32.0 and build the make-room scheduler
+alongside it. Both arms below use the same vLLM installation and FP8 checkpoint. [CUDA hardware requirements](docs/HARDWARE.md#what-runs-where)
 
 ```sh
 # vLLM 0.32.0 needs Python 3.11 to 3.14

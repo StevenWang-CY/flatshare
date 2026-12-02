@@ -77,10 +77,10 @@ CPU_SUITE_IMPORTS = cd python/flatshare_vllm && VLLM_TARGET_DEVICE=cpu PYTHONPAT
 # The make-room variant's behavior suite on vLLM's real v1 scheduler, on CPU, outside make check, with the serving
 # variant's scheduler (tests/test_serve.py), the waiting queue and the CPU tier's copy it installs (tests/test_queue.py,
 # tests/test_copy.py) and the gateway's reply caps read by vLLM's own request models
-# (tests/test_gateway_caps.py, over the gateway's fixture): it needs an interpreter with CPU torch 2.13 and vLLM
-# 0.32.0's Python dependencies, and runs on the source checkout.
+# (tests/test_gateway_caps.py, over the gateway's fixture). The interpreter needs CPU torch and the dependencies
+# for VLLM_REF. Both suites import the scheduler from its source checkout.
 test-make-room: $(VLLM_SRC)
-	@test -n "$(TORCH_PYTHON)" || { echo "usage: make test-make-room TORCH_PYTHON=<a python with CPU torch 2.13 and vLLM 0.32.0's dependencies>" >&2; exit 2; }
+	@test -n "$(TORCH_PYTHON)" || { echo "usage: make test-make-room TORCH_PYTHON=<absolute Python path with torch and the dependencies for $(VLLM_REF)>" >&2; exit 2; }
 	@$(CPU_SUITE_IMPORTS)
 	cd python/flatshare_vllm && VLLM_TARGET_DEVICE=cpu VLLM_REF=$(VLLM_REF) PYTHONPATH=$(VLLM_SRC) $(TORCH_PYTHON) -m pytest -q \
 	  -p no:cacheprovider tests/test_make_room.py tests/test_perf_schedule.py tests/test_gateway_caps.py tests/test_serve.py \
@@ -91,7 +91,7 @@ test-make-room: $(VLLM_SRC)
 # TRACE_SEEDS sets the random workloads' seeds; TRACE_REFERENCE, a generated module, replaces the PRs' as the other side.
 TRACE_SEEDS ?= 20
 test-trace: $(VLLM_SRC)
-	@test -n "$(TORCH_PYTHON)" || { echo "usage: make test-trace TORCH_PYTHON=<a python with CPU torch 2.13 and vLLM 0.32.0's dependencies> [TRACE_SEEDS=100]" >&2; exit 2; }
+	@test -n "$(TORCH_PYTHON)" || { echo "usage: make test-trace TORCH_PYTHON=<absolute Python path with torch and the dependencies for $(VLLM_REF)> [TRACE_SEEDS=100]" >&2; exit 2; }
 	@$(CPU_SUITE_IMPORTS)
 	cd python/flatshare_vllm && VLLM_TARGET_DEVICE=cpu VLLM_REF=$(VLLM_REF) PYTHONPATH=$(VLLM_SRC) TRACE_SEEDS=$(TRACE_SEEDS) \
 	  $(TORCH_PYTHON) -m pytest -q -p no:cacheprovider tests/test_trace.py
@@ -131,7 +131,7 @@ test-python:
 PERF_BASELINE ?= benchmarks/perf/make-room-schedule.json
 PERF_OUT ?= build/perf-make-room.json
 perf-make-room: $(VLLM_SRC)
-	@test -n "$(TORCH_PYTHON)" || { echo "usage: make perf-make-room TORCH_PYTHON=<a python with CPU torch 2.13 and vLLM 0.32.0's dependencies> [PERF_BASELINE=FILE] [UPDATE=1 PERF_BESIDE=TEXT]" >&2; exit 2; }
+	@test -n "$(TORCH_PYTHON)" || { echo "usage: make perf-make-room TORCH_PYTHON=<absolute Python path with torch and the dependencies for $(VLLM_REF)> [PERF_BASELINE=FILE] [UPDATE=1 PERF_BESIDE=TEXT]" >&2; exit 2; }
 	@if [ "$(filter 1,$(UPDATE))" = 1 ] && [ -z "$(strip $(PERF_BESIDE))" ]; then \
 	  echo "make perf-make-room UPDATE=1 needs PERF_BESIDE=<what else ran on the machine>" >&2; exit 2; fi
 	cd python/flatshare_vllm && VLLM_TARGET_DEVICE=cpu PYTHONPATH=$(VLLM_SRC) $(TORCH_PYTHON) tests/perf_schedule.py \

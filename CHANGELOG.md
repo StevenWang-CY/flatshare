@@ -14,9 +14,11 @@ headline in rounds, and [BENCHMARKS.md](docs/BENCHMARKS.md) has every run.
   [Upstream advisory](https://github.com/advisories/GHSA-mf5v-w3w3-f6cg)
 - A single-node gateway and vLLM configuration can serve the two priority rules on native devices, including MLX on
   Apple Silicon. The voice worker accepts `FLATSHARE_STT_MODEL`, `FLATSHARE_TTS_MODEL` and `FLATSHARE_TTS_VOICE`.
-  A single-node voice profile can set `voice.check_speech_health` to hold calls until both speech models are ready. [Deployment guide](deploy/portable/README.md)
+  The portable worker uses fixed speech sockets and opens intake when both models are ready. In multi-node
+  deployments, a cancelled assignment releases its reserved node slot. [Deployment guide](deploy/portable/README.md)
 - The scheduler probes now size KV headroom in tokens and obtain valid prompt IDs from the served tokenizer for
-  other checkpoints. The KV and prefill probes accept `--seed` for matched trials.
+  other checkpoints. The clients install as `flatshare-vllm-probe` and `flatshare-vllm-tail`. Pressure trials
+  accept matched seeds and check the state of background streams at dispatch. [Probe commands](python/flatshare_vllm/README.md#run-the-probes)
 
 ## [v1.28](https://github.com/StevenWang-CY/flatshare/releases/tag/v1.28) (2026-11-25): every directory mapped, and what nothing read removed
 

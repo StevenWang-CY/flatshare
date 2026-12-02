@@ -1,10 +1,12 @@
 # Running a voice agent beside background work on one GPU
 
-This guide is for an operator who serves a realtime voice agent (speech to text, an LLM, text to speech) with vLLM on
-their own GPU, and wants the same GPU to run background LLM work such as coding agents. It says what the deployment
-promises, whether a deployment is in the regime where the change pays, how to configure it, what to watch and how it
-fails. Its numbers come from an RTX 5060 Ti 16 GB serving Qwen3-4B-Instruct-2507-FP8 beside Whisper and Kokoro, and
-[the technical report](REPORT.md) and [BENCHMARKS.md](BENCHMARKS.md) hold their evidence.
+The reference deployment runs Qwen3-4B-Instruct-2507-FP8, Whisper and Kokoro on an RTX 5060 Ti 16 GB.
+This guide covers its measured call capacity, serving settings, release procedure and failure recovery.
+The capacity figures apply to that checkpoint, hardware and offered load. [Technical report](REPORT.md) ·
+[Benchmarks](BENCHMARKS.md)
+
+For a single node on Metal, CUDA, ROCm or XPU, start with the native installation and qualify its call limit
+and step size on the target hardware. [Single-node guide](../deploy/portable/README.md) · [Hardware guide](HARDWARE.md)
 
 ## What you deploy and what it promises
 
@@ -378,15 +380,11 @@ the drills a reload and a restart failed none of 42 requests, and a kill none
 
 ## Checking it on your hardware
 
-For native vLLM devices, including Apple Silicon through MLX, the [portable node](../deploy/portable/README.md)
-starts the engine and gateway and connects the speech worker. The [CUDA measurement kit](HARDWARE.md) reproduces
-the A100 experiment. Automated releases, rollback and the exact serving check are available on the reference hosts.
-
-- **The probes.** `python/flatshare_vllm/src/flatshare_vllm/make-room/probe.py ENGINE kv` sends a voice-sized request
-  at priority 0 while long priority-2 requests hold the pool, and `probe.py ENGINE prefill` sends it behind three long
-  prefills. ENGINE is `unix:` and the engine's socket, or `http://host:port`.
-- **Agents beside calls.** `tail.py ENGINE SECONDS [AGENTS] [fresh|grow] [--reply TOKENS]` runs closed-loop agents
-  beside two calls and prints the calls' TTFT distribution and the agents' throughput.
+- **KV and prefill pressure.** Run `flatshare-vllm-probe ENGINE kv` to submit a realtime turn when background
+  decodes occupy the cache. Run `flatshare-vllm-probe ENGINE prefill` for concurrent long prompts. Use the
+  engine's Unix socket (`unix:/path/to/engine.sock`) or HTTP address. [Install the clients](../python/flatshare_vllm/README.md#run-the-probes)
+- **Reply latency and agent throughput.** `flatshare-vllm-tail ENGINE 240 pool fresh --reply 48` runs two
+  simulated callers beside closed-loop agents for four minutes. It reports failed turns and completed agent work.
 - **The whole measurement.** An arm file of the end-to-end harness with your traces, and `flatshare-bench e2 run`
   ([benchmarks/e2](../benchmarks/e2/README.md)).
 - **The change's upkeep.** Before changing the engine's code or moving off vLLM 0.32.0, `make perf-make-room` and

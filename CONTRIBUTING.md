@@ -18,7 +18,7 @@ The `portable-linux` CI job resolves the four native x86-64 install plans on Ubu
 | `make check` | `make lint` and `make test` (note 1): CI's `rust` and `python` jobs | The network on first use, to make a sparse vLLM checkout in `~/.cache/flatshare` |
 | `make fmt` | rustfmt and ruff's fixes | — |
 | `make test-make-room-ci` | The make-room variant's behavior suite and its trace against the pull requests' own patches, on vLLM's real scheduler with CPU torch: CI's `make-room` job on 0.32.0 and 0.33.0 | Linux x86-64, for the environment `python/flatshare_vllm/requirements-cpu.txt` pins (uv builds it in `build/cpu-env`) |
-| `make test-make-room TORCH_PYTHON=PY`, `make test-trace TORCH_PYTHON=PY` | The same two suites with an interpreter of your own | An absolute path to a Python with CPU torch 2.13 and vLLM 0.32.0's Python dependencies |
+| `make test-make-room TORCH_PYTHON=PY`, `make test-trace TORCH_PYTHON=PY` | The same two suites with an interpreter of your own | An absolute interpreter path with CPU torch and the dependencies for `VLLM_REF`. Use torch 2.13 for v0.32.0 or 2.14 for v0.33.0 |
 | `make perf-make-room TORCH_PYTHON=PY` | The change's cost per scheduler step against the tracked baseline, measured on peacock | The same interpreter; on another machine, measure its own baseline first ([how](python/flatshare_vllm/README.md#upkeep-the-changes-cost-and-its-fit-upstream)) |
 | `make compat-upstream` | Whether #65282 and #65283 still merge into vLLM's main, and how make-room's patches fit vLLM's newest release, hunk by hunk (note 2) | The network and git 2.38 or newer |
 | `make schema`, `make metrics` | Regenerate the wire types' JSON Schemas and the gateway's metrics exposition; a test fails until a changed type or metric is regenerated | — |

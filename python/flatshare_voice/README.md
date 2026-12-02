@@ -76,7 +76,9 @@ other tenants' CPU load on a shared host cannot drain the worker. Serve mode
 ### Audio configurations
 
 `synthetic`, bench mode's default, is the configuration every E2 point ran: Silero's and LiveKit's defaults,
-interruptions by VAD and no AEC warm-up. `microphone`, serve mode's, is for real callers, and no benchmark measured it:
+interruptions by VAD and no AEC warm-up. Serve mode defaults to `microphone`. The M5 Max caller tests exercised
+that profile with synthesized audio in LiveKit rooms. Room noise, loudspeaker echo and human turn-taking still
+require a physical microphone test. [M5 Max voice measurements](../../benchmarks/results/2026-12-02-mlx/README.md#voice-calls-and-recovery)
 
 - **The end of a turn** is the end-of-turn model's, since people pause inside a sentence, and `vad` is refused with it.
   Endpointing is pinned to 0.5 s at least and 3 s at most, LiveKit's values with VAD turns, which every E2 point ran.

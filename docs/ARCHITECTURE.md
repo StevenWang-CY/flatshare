@@ -1,23 +1,17 @@
 # Architecture
 
-Flatshare runs a realtime voice agent beside background LLM work on one GPU, or on two. This document describes what
-is built, as of v1.28, for a reader who wants to know how the parts work and fit together before reading or changing
-the code. [PRODUCTION.md](PRODUCTION.md) gives the configuration to deploy, [BENCHMARKS.md](BENCHMARKS.md) the numbers,
-[PRIOR-ART.md](PRIOR-ART.md) what is prior work, the [ADRs](README.md#decisions) the decisions, and
-[GLOSSARY.md](GLOSSARY.md) the terms.
-
-Its central part is a change to vLLM's scheduler. With it a waiting realtime request can take KV from running
-background requests, and background prefill sits out the realtime reply's first tokens. The change is proposed to vLLM as pull
-requests [#65282](https://github.com/vllm-project/vllm/pull/65282) and
-[#65283](https://github.com/vllm-project/vllm/pull/65283), open, with no maintainer review as of 2026-11-09. This page
-and its figures name them by their first numbers, #63350 and #63351.
+Flatshare serves realtime voice and background coding requests through one vLLM scheduler. A waiting realtime
+request can reclaim KV blocks from background requests. Once it starts decoding, a token budget can defer
+background prefill for the first part of its reply. The gateway applies the tenant's priority before a request
+enters the engine. [Scheduler proposals #65282](https://github.com/vllm-project/vllm/pull/65282) and
+[#65283](https://github.com/vllm-project/vllm/pull/65283) correspond to #63350 and #63351 in the figures and
+measurement records.
 
 ## At a glance
 
-Flatshare is one change to vLLM's scheduler and three planes around it. In the serving plane (Figure 1) the gateway
-gives each client its class and priority and places it on a GPU node, where vLLM with #63350 and #63351 schedules
-voice and agents over one KV pool. The measurement plane made every number the report gives, and the operations plane
-holds production to the measured configuration. The table under the figure names each plane's parts.
+Figure 1 follows a turn through the reference CUDA deployment. Its engine keeps evicted KV in a CPU tier.
+The portable node uses the same priority rules with device memory only. The table maps the serving code,
+measurement tools and deployment configurations to their directories.
 
 <picture>
   <source media="(max-width: 767px)" srcset="figures/overview-narrow.svg">
@@ -34,7 +28,7 @@ speech servers. Each plane's parts, their homes in the repository and the sectio
 | Serving | The change on vLLM 0.32 and 0.33: the pull requests as patches, the build, probes and tests | [`python/flatshare_vllm`](../python/flatshare_vllm/README.md) | §2 |
 | Serving | The gateway, and the wire types it speaks | [`crates/flatshare-gateway`](../crates/flatshare-gateway/README.md), [`crates/flatshare-proto`](../crates/flatshare-proto) | §3.3 |
 | Serving | The voice worker, and the callers that measure it | [`python/flatshare_voice`](../python/flatshare_voice/README.md) | §3.4 |
-| Serving | A GPU node's units and the engine's variants | [`deploy/phastform`](../deploy/phastform) | §3.2 |
+| Serving | Reference GPU node units and engine variants | [`deploy/phastform`](../deploy/phastform) | §3.2 |
 | Measurement | The E2 harness, trace conversion, probes, drills and figures | [`python/flatshare_bench`](../python/flatshare_bench), [`benchmarks/`](../benchmarks) | §6.3 |
 | Measurement | The statistics the records publish, each defined once | [`python/flatshare_stats`](../python/flatshare_stats) | §6 |
 | Measurement | The cost and step-time models, and the KV cache simulator | [`crates/flatshare-core`](../crates/flatshare-core), [`crates/flatshare-sim`](../crates/flatshare-sim) | §6.4 |
@@ -43,20 +37,16 @@ speech servers. Each plane's parts, their homes in the repository and the sectio
 
 ### Where hardware enters the design
 
-The gateway owns tenant identity, admission and deadlines. The scheduler owns KV admission and the token budget for
-each step. The model runner owns the device allocations and kernels. That boundary lets an MLX runner consume the
-same schedule as a CUDA runner. On Apple Silicon the vLLM-Metal plugin supplies paged Metal attention and uses
-MLX for the model layers. Its core still runs the scheduler built in §2.
-[vLLM-Metal architecture](https://vllm.ai/blog/2026-09-22-vllm-metal-v0-28-0)
+The gateway authenticates clients and sets request deadlines and priorities. The voice worker owns call
+admission. The vLLM scheduler allocates KV blocks and sets the token budget for each step. The device runner
+executes the resulting batch. On the Mac, the vLLM-Metal runner uses MLX for model inference.
+[vLLM-Metal 0.33.0](https://github.com/vllm-project/vllm-metal/releases/tag/v0.33.0)
 
-Two deployment configurations exercise this boundary. The portable configuration selects the two scheduler rules
-and lets the operator size device KV for the checkpoint and context. The reference configuration in §3.1 also
-selects offload, retention, copy and just-in-time scheduling parameters measured on Phastform. Speech is a separate
-capacity decision in both configurations. The worker sends transcription, chat and speech requests over private
-sockets. Its room admission bounds simultaneous calls and, on the portable profile, checks the readiness of
-each speech socket. The MLX speech process synthesizes and transcribes a short utterance at startup so a cold
-model is loaded before a caller can be accepted. Agent requests can continue during a speech restart.
-[Portable deployment and qualification](../deploy/portable/README.md)
+The reference node adds a CPU KV tier, a copy kernel and a step-time model fitted on its PCIe link. The portable
+node uses synchronous scheduling, chunked prefill and a device KV pool sized for its checkpoint. On either node,
+speech has its own queues. An engine latency probe measures the language model. A caller's waveform also captures
+transcription, synthesis and contention between those services. [Portable node](../deploy/portable/README.md) ·
+[Hardware evidence](HARDWARE.md)
 
 ## 1. The problem in the engine
 
@@ -204,11 +194,14 @@ LiveKit server 1.13 and LiveKit Agents 1.8.8, with Silero VAD on CPU, run the vo
 network namespace with no route out (§4) ([`python/flatshare_voice`](../python/flatshare_voice/README.md)). STT and TTS
 reach the GPU node through the tunnels, and the LLM goes through the gateway's socket as the realtime class.
 
-In serve mode, which the deployment runs, the worker admits at most the profile's two calls at once, and none while the
-gateway's `/ready` says the engine does not serve or a release drains it. It places each call on a GPU node with
-`POST /v1/sessions`, binds the call's STT and TTS to that node, and frees the slot with `DELETE /v1/sessions/{id}` when
-the call ends. It hears real callers with LiveKit's end-of-turn model, and writes its state every second, which
-`serving-check` holds to the profile.
+The worker reserves a local slot before accepting a LiveKit assignment. The reference profile admits two calls.
+With multiple gateway nodes, `POST /v1/sessions` reserves a node for the call, and the worker uses that node's
+speech sockets. If assignment fails, the worker releases the placement. After a successful assignment, the call
+owns the placement until it ends.
+
+The portable profile admits one call on fixed speech sockets. It checks the gateway and both speech endpoints
+before opening intake. In both profiles a drain file closes intake while existing calls finish. The worker
+writes its active call count and admission status once a second.
 
 ### 3.5 Two cards
 
@@ -415,5 +408,5 @@ Two mechanisms were built, measured and not adopted, and the rest of the origina
 
 CI runs the Rust and Python unit tests, the engine variants' build tests and make-room's suites on CPU, with rustfmt,
 clippy and ruff. The hermetic LiveKit test (`pytest -m integration`), the promtool tests (`make check-rules`),
-`make reproduce-e1`, `make reproduce-e2` and the GPU probes
-([`probe.py`, `tail.py`](../python/flatshare_vllm/src/flatshare_vllm/make-room)) run outside it.
+`make reproduce-e1`, `make reproduce-e2` and the
+[measurements on a live engine](../python/flatshare_vllm/README.md#run-the-probes) run outside it.

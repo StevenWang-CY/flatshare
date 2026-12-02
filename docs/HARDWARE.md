@@ -1,6 +1,6 @@
 # Running Flatshare on other hardware
 
-Choose the deployment by what you want to run.
+The portable node, the managed service and the CUDA measurement kit share a scheduler. They have different installation and qualification requirements.
 
 | Deployment | Hardware and evidence | Entry point |
 |---|---|---|
@@ -10,8 +10,8 @@ Choose the deployment by what you want to run.
 
 ## What runs where
 
-What vLLM 0.32.0 runs for the box's checkpoint, Qwen3-4B-Instruct-2507-FP8, on each card, by vLLM's kernel selection
-and its attention backends' priorities:
+The following table covers the CUDA measurement kit. It gives vLLM 0.32.0's kernel choices for
+Qwen3-4B-Instruct-2507-FP8 and identifies which cards ran the experiment.
 
 | Cards (compute capability) | Linear layers | Attention, KV layout | Status |
 |---|---|---|---|

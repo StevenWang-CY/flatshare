@@ -31,7 +31,7 @@ keeps LiveKit's defaults with two settings pinned:
 
 ``microphone``, serve mode's default (the serving profile names it), is for real callers: the
 end-of-turn model, LiveKit's AEC warm-up for the echo of a loudspeaker, and a VAD and interruptions
-that a noisy room trips less. No benchmark measured it: the callers E2 measures are synthetic.
+that a noisy room trips less. The M5 Max caller tests used this profile with synthesized audio.
 
 Experiments use ``FLATSHARE_TURN_DETECTION=vad`` instead: the end of a turn is then a fixed delay after
 the end of speech, the same for every arm, so voice-to-voice latency moves only with serving. The
@@ -157,7 +157,7 @@ AUDIO: dict[str, dict[str, Any]] = {
         "interruption": {"mode": "vad"},
         "aec_warmup_s": None,
     },
-    # Real callers' microphones, not measured by any benchmark. The end-of-turn model decides the end of a turn, as
+    # Real callers' microphones. The end-of-turn model decides the end of a turn, as
     # people pause inside a sentence (FLATSHARE_TURN_DETECTION=vad is refused with it). The VAD needs a clearer
     # and longer onset to count speech (0.6 against 0.5, 0.1 s against 0.05), so that a click or a door is no
     # barge-in, and so does an interruption (0.6 s against 0.5); one that no transcript follows within 2 s is taken

@@ -15,10 +15,10 @@ The [repository's README](../README.md) gives the result on one page.
 
 ## Deploy and operate
 
-- [PRODUCTION.md](PRODUCTION.md): How do I deploy the change beside a voice agent, is my deployment in the regime
-  where it pays, what should I watch, and how does it fail?
-- [HARDWARE.md](HARDWARE.md): What does the deployment need from another GPU or a single host?
-- [Portable node](../deploy/portable/README.md) gives the native engine, gateway and MLX voice startup commands.
+- For a single node, install the native GPU runtime, connect the voice worker and measure its call capacity.
+  [Portable node](../deploy/portable/README.md)
+- For device requirements and the evidence on each card, see the [hardware guide](HARDWARE.md).
+- For the measured RTX 5060 Ti service, see the [reference deployment](PRODUCTION.md).
 - [SLO.md](SLO.md): Which service classes share the GPU, and what is each one's objective?
 - [PROTOCOL.md](PROTOCOL.md): What does the gateway accept from callers, and what does it send to the engine?
 - [ops/RUNBOOK.md](../ops/RUNBOOK.md): How are the hosts deployed, checked, operated and recovered?
