@@ -3,7 +3,12 @@
 import fcntl
 import hashlib
 import importlib.util
+import os
+import signal
 import socket
+import subprocess
+import sys
+import time
 import tomllib
 from pathlib import Path
 
@@ -66,3 +71,55 @@ def test_another_supervisor_cannot_replace_the_running_engine(tmp_path):
         with pytest.raises(ValueError, match="already owns"):
             load("serve").serve(tmp_path, "unused", [])
     assert not (tmp_path / "scheduler").exists()
+
+
+@pytest.mark.parametrize("stop", ["graceful", "frontend-crash", "guardian-crash", "launcher-crash"])
+def test_engine_group_releases_worker_resources(tmp_path, stop):
+    # A child holds a resource independently of the frontend, as MLX does with GPU memory.
+    (tmp_path / "worker.py").write_text(
+        "import fcntl, pathlib, time\n"
+        "with open('resource', 'w') as resource:\n"
+        "    fcntl.flock(resource, fcntl.LOCK_EX)\n"
+        "    pathlib.Path('ready').touch()\n"
+        "    time.sleep(30)\n"
+    )
+    (tmp_path / "frontend.py").write_text(
+        "import os, pathlib, signal, subprocess, sys, time\n"
+        "signal.signal(signal.SIGINT, lambda *_: sys.exit(37))\n"
+        "pathlib.Path('frontend.pid').write_text(str(os.getpid()))\n"
+        "worker = subprocess.Popen([sys.executable, 'worker.py'])\n"
+        "time.sleep(30)\n"
+    )
+    launch = (
+        "import os, sys; sys.path.insert(0, sys.argv[1]); import serve; "
+        "lock = open('engine.lock', 'w'); "
+        "sys.exit(serve.run_engine([sys.executable, 'frontend.py'], os.environ, lock.fileno()))"
+    )
+    with subprocess.Popen([sys.executable, "-c", launch, str(PORTABLE)], cwd=tmp_path) as launcher:
+        try:
+            deadline = time.monotonic() + 10
+            while not (tmp_path / "ready").exists():
+                assert launcher.poll() is None and time.monotonic() < deadline
+                time.sleep(0.025)
+            if stop in {"frontend-crash", "guardian-crash"}:
+                frontend = int((tmp_path / "frontend.pid").read_text())
+                target = frontend if stop == "frontend-crash" else os.getpgid(frontend)
+                os.kill(target, signal.SIGKILL)
+                assert launcher.wait(timeout=10) == 128 + signal.SIGKILL
+            elif stop == "launcher-crash":
+                launcher.kill()
+                assert launcher.wait(timeout=10) == -signal.SIGKILL
+            else:
+                launcher.terminate()
+                assert launcher.wait(timeout=10) == 37
+            with (tmp_path / "resource").open() as resource:
+                deadline = time.monotonic() + 5
+                while True:
+                    try:
+                        fcntl.flock(resource, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        break
+                    except BlockingIOError:
+                        assert time.monotonic() < deadline, "worker still holds its resource"
+                        time.sleep(0.025)
+        finally:
+            launcher.kill()

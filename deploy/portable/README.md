@@ -111,9 +111,10 @@ HF_HUB_OFFLINE=1 build/engine/bin/python deploy/portable/serve.py "$node" "$mode
 target/release/flatshare-gateway --config "$node/gateway.toml"
 ```
 
-`serve.py` rebuilds the scheduler with the serving interpreter, reclaims its stale socket on restart and transfers
-its PID to vLLM. SIGINT stops the engine. The gateway supports SIGTERM to drain and SIGHUP to reload. Its readiness
-canary issues an inference when idle. The engine socket is reserved for the gateway and operator probes. Coding
+`serve.py` rebuilds the scheduler with the serving interpreter, reclaims its stale socket on restart and starts vLLM
+in a private process group. SIGINT or SIGTERM gives vLLM up to 50 seconds to drain. A child supervisor holds
+the node lock and terminates remaining GPU workers when the launcher or frontend exits. The gateway supports
+SIGTERM to drain and SIGHUP to reload. Its readiness canary issues an inference when idle. The engine socket is reserved for the gateway and operator probes. Coding
 clients use the loopback listener and the key in `agents-key`. To change its port, initialize with `--port PORT`,
 or edit `gateway.toml` and restart the gateway.
 

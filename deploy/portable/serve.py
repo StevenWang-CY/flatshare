@@ -4,10 +4,12 @@ import argparse
 import errno
 import fcntl
 import os
+import signal
 import socket
 import stat
 import subprocess
 import sys
+from contextlib import suppress
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -31,13 +33,45 @@ def clear_stale_socket(path: Path) -> None:
     path.unlink()
 
 
-def serve(directory: Path, model: str, flags: list[str]) -> None:
+def run_engine(command: list[str], env: dict[str, str], lock_fd: int) -> int:
+    """Preserve the frontend's exit code and clean up the group even if its leader dies."""
+    control, peer = socket.socketpair()
+    with control, peer:
+
+        def stop(_signum, _frame):
+            with suppress(BrokenPipeError):
+                control.send(b"S")
+
+        previous = {sig: signal.signal(sig, stop) for sig in (signal.SIGTERM, signal.SIGINT)}
+        try:
+            with subprocess.Popen(
+                [sys.executable, HERE / "engine_group.py", *command],
+                stdin=peer,
+                pass_fds=(lock_fd,),
+                start_new_session=True,
+                env=env,
+            ) as group:
+                peer.close()
+                try:
+                    status = control.recv(1)
+                finally:
+                    # The unreaped leader pins the group even if the guardian itself died.
+                    # Darwin can return EPERM when only zombies remain in the group.
+                    with suppress(ProcessLookupError, PermissionError):
+                        os.killpg(group.pid, signal.SIGKILL)
+                    code = group.wait()
+                return status[0] if status else (code if code >= 0 else 128 - code)
+        finally:
+            for sig, handler in previous.items():
+                signal.signal(sig, handler)
+
+
+def serve(directory: Path, model: str, flags: list[str]) -> int:
     directory = directory.resolve()
     if directory.stat().st_uid != os.getuid() or directory.stat().st_mode & 0o077:
         raise ValueError(f"{directory} must be a private directory owned by the serving user")
     os.umask(0o077)
-    # Keep ownership across exec and until vLLM exits. Two supervisors cannot
-    # replace each other's socket or scheduler module during a rolling restart.
+    # The guardian shares this lock until it has stopped the old engine group.
     with (directory / "engine.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -51,9 +85,7 @@ def serve(directory: Path, model: str, flags: list[str]) -> None:
         env["PYTHONPATH"] = os.pathsep.join(filter(None, (str(modules), env.get("PYTHONPATH"))))
         env["VLLM_SERVER_DEV_MODE"] = "0"
         env.setdefault("VLLM_NO_USAGE_STATS", "1")
-        os.set_inheritable(lock.fileno(), True)
-        os.execve(
-            sys.executable,
+        return run_engine(
             [
                 sys.executable,
                 "-m",
@@ -67,6 +99,7 @@ def serve(directory: Path, model: str, flags: list[str]) -> None:
                 str(path),
             ],
             env,
+            lock.fileno(),
         )
 
 
@@ -79,6 +112,6 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
     try:
-        serve(args.directory, args.model, args.vllm_flags)
+        sys.exit(serve(args.directory, args.model, args.vllm_flags))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")

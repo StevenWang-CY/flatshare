@@ -60,6 +60,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+      - name: Exercise node initialization and process recovery
+        working-directory: python/flatshare_vllm
+        run: uv run --locked --extra test pytest -q tests/test_portable.py
       - name: Build the scheduler against the released Metal wheel
         run: |
           uv venv --python 3.12 build/engine
