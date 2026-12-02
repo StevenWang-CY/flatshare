@@ -10,12 +10,14 @@ You need Rust 1.98 (`rust-toolchain.toml` pins it), [uv](https://docs.astral.sh/
 3.81 or newer. CI runs Ubuntu 24.04's 4.3, and the 3.81 that macOS ships reads the Makefile too. Nothing CI runs needs a
 GPU.
 
-The `portable-linux` CI job resolves the four native x86-64 install plans on Ubuntu 24.04. The
-`portable-macos` job installs both Apple runtime locks on arm64 macOS and builds the scheduler from the Metal wheel. The [portable guide](deploy/portable/README.md) gives the checks that exercise a physical GPU.
+CI checks the probe commands from installed wheels, runs the CPU scheduler suites on vLLM 0.32.0 and 0.33.0,
+and resolves four native x86-64 install plans on Ubuntu. On arm64 macOS it installs both Apple runtime locks and
+builds the scheduler from the Metal wheel. For checks on a physical GPU, follow the
+[portable guide](deploy/portable/README.md#qualify-a-deployment).
 
 | Command | What it runs | What it needs |
 |---|---|---|
-| `make check` | `make lint` and `make test` (note 1): CI's `rust` and `python` jobs | The network on first use, to make a sparse vLLM checkout in `~/.cache/flatshare` |
+| `make check` | Rust and Python lint and unit tests (note 1) | The network on first use, to make a sparse vLLM checkout in `~/.cache/flatshare` |
 | `make fmt` | rustfmt and ruff's fixes | — |
 | `make test-make-room-ci` | The make-room variant's behavior suite and its trace against the pull requests' own patches, on vLLM's real scheduler with CPU torch: CI's `make-room` job on 0.32.0 and 0.33.0 | Linux x86-64, for the environment `python/flatshare_vllm/requirements-cpu.txt` pins (uv builds it in `build/cpu-env`) |
 | `make test-make-room TORCH_PYTHON=PY`, `make test-trace TORCH_PYTHON=PY` | The same two suites with an interpreter of your own | An absolute interpreter path with CPU torch and the dependencies for `VLLM_REF`. Use torch 2.13 for v0.32.0 or 2.14 for v0.33.0 |
@@ -68,12 +70,14 @@ Releases are numbered vMAJOR.MINOR, and every package of a release carries its v
 
 ## Commits and pull requests
 
-- One logical change per commit, with an imperative subject ("Bound the budget cap's held tokens by the step's
-  budget") and a body that says why, wrapped at about 100 columns.
+- Keep one logical change per commit. Start the subject with the affected area and an imperative verb, as in
+  `[Gateway] Preserve Unix listener ownership across restarts`. Use the body to explain why the change matters
+  and wrap it at about 100 columns.
 - Sign off every commit (`git commit -s`). The `Signed-off-by` line certifies the
   [Developer Certificate of Origin 1.1](https://developercertificate.org/) for the change.
-- Open pull requests against `main`. CI's jobs must pass, and the pull request says what changed, why, and
-  what you ran.
+- Give the pull request a title that names the change. Describe its effect and report the checks you ran and
+  their results. Open it against `main`. CI's jobs must pass.
+- Omit tool credits, generated-by footers and editing-session links from commit messages and pull requests.
 
 ## Questions
 

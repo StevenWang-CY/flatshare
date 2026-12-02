@@ -39,7 +39,7 @@ A record is frozen once a release carries it ([CONTRIBUTING.md](../../CONTRIBUTI
 
 | Record | What it holds |
 |---|---|
-| [`2026-12-02-mlx`](2026-12-02-mlx/README.md) | Two priority rules on an Apple M5 Max with MLX, and a local WebRTC call |
+| [`2026-12-02-mlx`](2026-12-02-mlx/README.md) | Paired scheduler trials under KV and prefill pressure on an M5 Max, local WebRTC calls and cross-platform wheel checks |
 | [`2026-10-26-a100`](2026-10-26-a100/README.md) | The A100 run: the main comparison like for like on a rented A100 |
 | [`2026-10-25-marlin-dry`](2026-10-25-marlin-dry/README.md) | The A100's code path, dry-run on the box before the rented hours |
 | [`2026-10-25-a100-rehearsal`](2026-10-25-a100-rehearsal/README.md) | The A100 kit rehearsed end to end on the box |

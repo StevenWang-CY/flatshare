@@ -24,7 +24,6 @@ classifiers = [
     # Installed from this repository, never uploaded to PyPI.
     "Private :: Do Not Upload",
 ]
-# The standard library only: the probes load it by path in the engine's environment.
 dependencies = []
 
 [project.urls]

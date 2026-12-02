@@ -245,7 +245,16 @@ def test_the_readmes_opening_and_the_reports_abstract_are_the_records() -> None:
     ]
     readme = passage(REPO / "README.md", "Flatshare runs a self-hosted", "## How it works")
     replies = f"The replies over the SLO fall from {share(*tuned_over)} to {share(*change_over)}"
-    for phrase in [*both, replies, f"to {tuned:.1f} s", caps["Tuned vLLM, 512-token steps"]]:
+    window = data.configuration(data.w5_rows(), "w5-disc-pr-ab48-s24")
+    pooled = statistics.quantiles(window.samples(), n=100, method="inclusive")[94] / 1000
+    for phrase in [
+        *both,
+        replies,
+        f"to {tuned:.1f} s",
+        caps["Tuned vLLM, 512-token steps"],
+        f"{change:.2f} s is the median of {len(window.runs)} run-level p95s",
+        f"Pooling all {len(window.samples())} replies gives a p95 of {pooled:.2f} s",
+    ]:
         assert phrase in readme, phrase
     abstract = passage(REPORT, "## Abstract", "## Contents")
     for phrase in [
@@ -257,14 +266,14 @@ def test_the_readmes_opening_and_the_reports_abstract_are_the_records() -> None:
         f"consolidated at {WORDS[cards.envelopes['stock']]} sessions, does {gains['stock']:.0%} more",
     ]:
         assert phrase in abstract, phrase
-    # The pull requests' state in one wording and under one date: the README's opening, the report's note and its two
-    # references, which name the pull requests that succeeded #63350 and #63351.
-    state = r"open, with no maintainer review as of (\d{4}-\d{2}-\d{2})"
-    [date] = set(re.findall(rf"\({state}[;)]", readme))
+    # The live PRs remain accessible from both accounts. The report dates its historical status.
     text = REPORT.read_text()
-    [noted] = re.findall(rf"(?m)^> .*\b{state}\.", text)
+    for number in (65282, 65283):
+        link = f"https://github.com/vllm-project/vllm/pull/{number}"
+        assert link in readme and link in text
+    state = r"open, with no maintainer review as of (\d{4}-\d{2}-\d{2})"
+    [date] = re.findall(rf"(?m)^> .*\b{state}\.", text)
     listed = re.findall(rf"pull request #6528[23]\. .*?, {state}; it succeeds #6335[01],", text)
-    assert noted == date
     assert listed == [date, date]
 
 

@@ -48,7 +48,7 @@ aiperf = ["aiperf==0.13.0"]
 brand = ["resvg-py==0.5.0"]
 # matplotlib (with numpy and Pillow): the demo video's frames, which tests/test_demo.py draws with demo.py; the
 # script itself brings its own (benchmarks/e2/demo.py), and nothing in the package imports them.
-test = ["pytest>=8,<10", "flatshare-bench[aiperf]", "matplotlib==3.11.2"]
+test = ["pytest>=8,<10", "flatshare-bench[aiperf]", "matplotlib==3.11.2", "markdown-it-py>=4,<5"]
 
 [project.scripts]
 flatshare-bench = "flatshare_bench.cli:main"

@@ -15,9 +15,8 @@ who checks how a published number was computed:
 1. `replies` gives how many ended by the agent's state, their audio's length, those with a pause, one over 500 ms and
    one of `quiet_ms` or more, the longest pause's percentiles and the concealed share.
 
-[flatshare-bench](../flatshare_bench/README.md) and [flatshare-voice](../flatshare_voice/README.md) depend on it. The
-make-room probes, `probe.py` and `tail.py`, and flatshare-sim's `scripts/calibration.py` run without an install, and
-load the module from this directory by path.
+The benchmark tools, voice worker and scheduler probes import this package. The simulator's calibration script
+loads it from the source checkout. [Python package guide](../README.md)
 
 ## Tests
 

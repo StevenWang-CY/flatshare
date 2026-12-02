@@ -1,7 +1,7 @@
 # Third-party software and models
 
-This file lists what Flatshare's serving path runs but does not write, with each item's licence. Flatshare's own code
-is under the Apache License 2.0 ([LICENSE](LICENSE)).
+This inventory covers the CUDA reference service and the principal runtimes and models in the portable deployment.
+Flatshare's own code is under the Apache License 2.0. [Licence](LICENSE)
 
 **Who carries the obligations.** Flatshare redistributes none of these items. Each host installs them from their
 publishers when it is deployed: PyPI and PyTorch's index for the Python environments, Hugging Face for the models,
@@ -14,7 +14,7 @@ obligations are their licence texts and their corresponding source.
 - for the models, the model cards on Hugging Face;
 - for the rest, the projects' own repositories.
 
-The environments are the engine's and TTS server's requirements on the GPU nodes
+The reference environments are the engine's and TTS server's requirements on the GPU nodes
 ([`deploy/phastform/requirements`](deploy/phastform/requirements)) and the voice worker's lock
 ([`python/flatshare_voice/uv.lock`](python/flatshare_voice/uv.lock)). The gateway's crates are in
 [`Cargo.lock`](Cargo.lock).
@@ -49,11 +49,26 @@ refuses the experiments' fixed endpointing (`FLATSHARE_TURN_DETECTION=vad`) with
 | `kokoro` and `misaki` | 0.9.4 | Apache-2.0 |
 | LiveKit server | 1.13.10 | Apache-2.0 |
 | LiveKit Agents and its plugins | 1.8.8 | Apache-2.0 |
-| `flatshare-gateway`'s 130 third-party crates | [`Cargo.lock`](Cargo.lock) | MIT or Apache-2.0, with BSD-3-Clause, Unicode-3.0 (`unicode-ident`) and Unlicense-or-MIT among them. `r-efi`, a UEFI crate that a Linux build does not compile, also offers LGPL-2.1-or-later |
+| Rust workspace dependencies | [`Cargo.lock`](Cargo.lock) | MIT or Apache-2.0, with BSD-3-Clause, Unicode-3.0 (`unicode-ident`) and Unlicense-or-MIT among them. `r-efi`, a UEFI crate that a Linux build does not compile, also offers LGPL-2.1-or-later |
+
+## Portable runtimes and models
+
+The single-node guide uses native vLLM wheels for CUDA, ROCm and XPU. On Apple Silicon it uses vLLM-Metal for
+the engine and MLX Audio for speech. The engine and speech environments have separate dependency locks.
+[Portable requirements](deploy/portable/requirements)
+
+| Apple component | Licence and source |
+|---|---|
+| vLLM-Metal 0.33.0 | Apache-2.0. [Project licence](https://github.com/vllm-project/vllm-metal/blob/v0.33.0/LICENSE) |
+| MLX in the engine and speech environments | MIT. [Project licence](https://github.com/ml-explore/mlx/blob/v0.32.4/LICENSE) |
+| MLX Audio 0.6.9 | MIT. [Project licence](https://github.com/Blaizzy/mlx-audio/blob/v0.6.9/LICENSE) |
+| Qwen3-1.7B, MLX 4-bit weights | Apache-2.0. [Pinned model card](https://huggingface.co/mlx-community/Qwen3-1.7B-4bit/blob/3b1b1768f8f8cf8351c712464f906e86c2b8269e/README.md) |
+| Whisper large-v3-turbo, MLX FP16 weights | OpenAI lists MIT for the original weights. The conversion card gives no separate licence. [Original model](https://huggingface.co/openai/whisper-large-v3-turbo) · [Pinned conversion](https://huggingface.co/mlx-community/whisper-large-v3-turbo-asr-fp16/blob/624c19c9af5603fa73b83bce14d4aeea96156d18/README.md) |
+| Kokoro-82M, MLX BF16 weights | Apache-2.0. [Pinned model card](https://huggingface.co/mlx-community/Kokoro-82M-bf16/blob/a71e4d38b236d968966a2002c4c895dbd12b1c3c/README.md) |
 
 ## Packages whose licences are not permissive
 
-Every other package in the three environments declares a permissive licence (MIT, BSD, Apache-2.0, ISC, PSF and
+Every other package in the three reference environments declares a permissive licence (MIT, BSD, Apache-2.0, ISC, PSF and
 similar), except those below and those that declare none (next section).
 
 Each environment is one kind of process's:

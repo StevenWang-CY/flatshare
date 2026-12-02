@@ -247,7 +247,8 @@ def test_the_overviews_parts_are_the_repositorys() -> None:
     assert {"65282", "65283"} <= set(
         re.findall(r"github\.com/vllm-project/vllm/pull/(\d+)", readme)
     )
-    assert "the measurements name them by their first numbers, #63350 and #63351" in readme
+    for number in re.findall(r"#(\d+)", diagrams.SERVING_PARTS[2][0][0]):
+        assert f"#{number}" in readme
     assert diagrams.SERVING_PARTS[2][0][0] == "vLLM 0.32 + #63350, #63351"
     # The figure is the serving path alone. The three planes' parts are the table under it: every home the table links
     # is in the repository, and every part the figure draws has its row there.

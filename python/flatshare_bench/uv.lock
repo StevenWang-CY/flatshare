@@ -667,6 +667,7 @@ brand = [
 ]
 test = [
     { name = "aiperf" },
+    { name = "markdown-it-py" },
     { name = "matplotlib" },
     { name = "pytest" },
 ]
@@ -679,6 +680,7 @@ requires-dist = [
     { name = "flatshare-stats", editable = "../flatshare_stats" },
     { name = "fonttools", specifier = "==4.67.0" },
     { name = "httpx", specifier = ">=0.28,<0.29" },
+    { name = "markdown-it-py", marker = "extra == 'test'", specifier = ">=4,<5" },
     { name = "matplotlib", marker = "extra == 'test'", specifier = "==3.11.2" },
     { name = "orjson", specifier = ">=3.11,<4" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8,<10" },

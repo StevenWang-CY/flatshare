@@ -101,13 +101,15 @@ The documents and the figures give each concept one name, the figures from
 - **E3**: what make-room takes from the agents, from the engine's counters.
 - **G-sim**: E1's gate, under which no lease-aware policy runs if even the oracle gains under about 10% of resume TTFT
   over LRU in the realistic regime. Read at p50, E1 took this branch ([EXPERIMENTS.md](EXPERIMENTS.md#e1-parking)).
-- **The KV case**: a probe that times the first token of a priority-0 request of about 750 tokens while two 18k-token
-  priority-2 requests fill the KV pool ([BENCHMARKS.md](BENCHMARKS.md#why-does-a-voice-turn-wait-beside-agents)).
+- **The KV case** measures a realtime turn while background decodes leave at most 384 tokens of KV headroom.
+  On the reference box, two agent prompts of 17,999 tokens fill the pool to that point.
+  [Reference measurements](BENCHMARKS.md#why-does-a-voice-turn-wait-beside-agents)
 - **Point**: one arm at one load, as one arm file names it.
 - **Preempt-resubmit** (arm 8c): a gateway policy that aborts the background requests with no first byte and resubmits
   them.
-- **The prefill case**: a probe that times the same request's first and 16th tokens behind three 10,000-token
-  priority-2 prefills, with room in the pool.
+- **The prefill case** measures a realtime turn with the background requests running and at least one still to
+  deliver its first token. The reference workload uses three 10,000-token agent prompts. Both probes size the
+  workload from the engine's context and KV pool. [Probe guide](../python/flatshare_vllm/README.md#run-the-probes)
 - **Round**: one run of each point of a campaign, in rotated order, on the round's sample of the agents.
 - **Run**: one measurement of a point.
 - **Sample of the agents**: where each agent session enters its trace, drawn by AIPerf's seed (`agents-seed`). Samples
@@ -139,8 +141,9 @@ The documents and the figures give each concept one name, the figures from
   flatshare-sim ([BENCHMARKS.md](BENCHMARKS.md#how-often-do-running-agents-leave-two-calls-short-of-kv)).
 - **The SLO**: voice V2V p95 at most 250 ms above voice alone with as many callers, its reference measured per campaign
   ([SLO.md](SLO.md#the-slos-reference-campaign-by-campaign)).
-- **TTFT** (time to first token): from AIPerf's records for the agents, and from sending to the first token back for a
-  probe.
+- **TTFT** (time to first token) comes from AIPerf for replayed agent requests. The pressure probe times the first
+  generated token reported by the engine. The mixed-load probe times the first nonempty text delivered to a caller.
+  Both start the clock when sending the request.
 - **V2V (voice-to-voice)**: the end of the caller's speech to the agent's first audio, from the waveforms at the
   caller. A turn unanswered within 30 s counts at 30 s.
 

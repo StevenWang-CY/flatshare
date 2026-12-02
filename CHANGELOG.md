@@ -18,7 +18,11 @@ headline in rounds, and [BENCHMARKS.md](docs/BENCHMARKS.md) has every run.
   deployments, a cancelled assignment releases its reserved node slot. [Deployment guide](deploy/portable/README.md)
 - The scheduler probes now size KV headroom in tokens and obtain valid prompt IDs from the served tokenizer for
   other checkpoints. The clients install as `flatshare-vllm-probe` and `flatshare-vllm-tail`. Pressure trials
-  accept matched seeds and check the state of background streams at dispatch. [Probe commands](python/flatshare_vllm/README.md#run-the-probes)
+  accept matched seeds and check the state of background streams at dispatch. The mixed-load probe counts
+  completed agent work from engine usage and reports turns that missed their requested reply length.
+  [Probe commands](python/flatshare_vllm/README.md#run-the-probes)
+- A restarting gateway reclaims stale Unix sockets and preserves a live listener at the same path when an older
+  gateway finishes draining. [Gateway listeners](crates/flatshare-gateway/README.md)
 
 ## [v1.28](https://github.com/StevenWang-CY/flatshare/releases/tag/v1.28) (2026-11-25): every directory mapped, and what nothing read removed
 

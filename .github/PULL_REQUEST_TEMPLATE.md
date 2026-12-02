@@ -1,15 +1,15 @@
 ## What changes, and why
 
-<!-- One logical change. What it fixes or adds, and the evidence: a test, a record, a measurement. -->
+<!-- Describe the problem, what this change does and why. Link the relevant record or measurement. -->
 
 ## What you ran
 
-<!-- The commands and their results: make check, make test-make-room-ci, a probe or an E2 point, as the change needs. -->
+<!-- Give the commands you ran and their results. Name the runtime and hardware for measurements. -->
 
 ## Checklist
 
-- [ ] Each commit is signed off (`git commit -s`, the Developer Certificate of Origin) and has an imperative subject.
-- [ ] No file under `benchmarks/results` is edited; a new measurement has a dated directory of its own.
+- [ ] Each commit has an `[Area]` prefix, an imperative subject and a `Signed-off-by` line (`git commit -s`).
+- [ ] New measurements have dated records. Edits to released records follow the rules in `CONTRIBUTING.md`.
 - [ ] A changed wire type or metric is regenerated (`make schema`, `make metrics`).
 - [ ] A changed number in a document cites the record, test or script it comes from.
 - [ ] A change to make-room's scheduler patches comes from #65282 or #65283, as `python/flatshare_vllm/README.md` describes.

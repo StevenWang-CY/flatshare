@@ -42,8 +42,8 @@ p95 to 2.24 s against an SLO of 2.03 s. The replies over the SLO fall from 90% t
 
 *The same caller's first measured turn on each engine, beside the same 24 agent sessions on one RTX 5060 Ti, recorded
 2026-10-25. Tuned vLLM answers after 9.6 s, and the configuration to deploy after 1.9 s, its agents at 98% of tuned
-vLLM's token rate in this run. This turn is within the SLO; the 2.24 s above is the p95 of 885 replies, and in
-[the video](https://github.com/StevenWang-CY/flatshare/releases/tag/v1.27) of the whole call the fourth turn is over it.*
+vLLM's token rate in this run. The fourth turn in the same call exceeds the SLO.
+[Watch the call](https://github.com/StevenWang-CY/flatshare/releases/tag/v1.27).*
 
 ## Results
 
@@ -58,11 +58,12 @@ configuration's runs and the capped line their range where it is wide enough to 
 voice alone's p95 plus 250 ms
 ([the report's Figure 8](docs/REPORT.md#61-the-two-rules-bring-the-voice-tail-to-224-s-while-the-agents-keep-97-of-their-throughput)).*
 
-The KV preemption's row runs the first pull request alone and the change's rows run both; the measurements name them by
-their first numbers, #63350 and #63351. The report dates their upstream status
-(open, with no maintainer review as of 2026-11-09). Each row is the median of five runs, or 10 for tuned vLLM and 15 for the last
-([the runs](docs/BENCHMARKS.md#how-close-does-each-configuration-bring-the-voice-tail-to-its-slo)). Tuned vLLM runs priority scheduling, a
-512-token step cap and a CPU KV tier. The SLO allows 5% of the replies over it. The configuration's agents waited 72 s
+The records use the original pull request numbers, #63350 for KV preemption and #63351 for the reply window.
+The 48-token window's 2.24 s is the median of 15 run-level p95s. Pooling all 885 replies gives a p95 of 2.27 s.
+The baseline uses priority scheduling, a 512-token step cap and a CPU KV tier.
+[Runs and ranges](docs/BENCHMARKS.md#how-close-does-each-configuration-bring-the-voice-tail-to-its-slo).
+
+The SLO allows 5% of the replies over it. The configuration's agents waited 72 s
 for their first token at the median, against tuned vLLM's 63 s ([every
 measure](docs/REPORT.md#61-the-two-rules-bring-the-voice-tail-to-224-s-while-the-agents-keep-97-of-their-throughput)).
 

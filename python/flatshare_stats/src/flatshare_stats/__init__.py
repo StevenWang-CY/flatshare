@@ -10,9 +10,7 @@
 - :func:`metric_samples`: the samples of a Prometheus text exposition, as vLLM and the gateway
   export them, or only those of the metrics a reader names.
 
-It needs only the standard library. The bench and voice packages depend on it; the probes, which
-run in the engine's environment (python/flatshare_vllm/src/flatshare_vllm/make-room/), and
-flatshare-sim's calibration script load it from the source tree by path.
+The implementation uses only the Python standard library.
 """
 
 from __future__ import annotations
