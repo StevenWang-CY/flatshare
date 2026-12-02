@@ -2,23 +2,13 @@
 
 from __future__ import annotations
 
-import importlib.util
 import string
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
 
 import aiohttp
 
-# flatshare-stats (python/flatshare_stats), the repository's one definition of the statistics it publishes, from
-# this source tree: the engine's environment, where the probe runs, does not install it.
-_STATS = importlib.util.spec_from_file_location(
-    "flatshare_stats",
-    Path(__file__).resolve().parents[4] / "flatshare_stats/src/flatshare_stats/__init__.py",
-)
-stats = importlib.util.module_from_spec(_STATS)
-_STATS.loader.exec_module(stats)
-
+import flatshare_stats as stats
 
 BOX_MODEL = "Qwen/Qwen3-4B-Instruct-2507-FP8"
 BOX_TOKEN_IDS = range(1000, 100_000)

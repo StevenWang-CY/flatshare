@@ -6,28 +6,24 @@ a run against a stand-in engine prints what the PR bodies' renderer reads. It ne
 the engine environment have; without it, these tests skip."""
 
 import asyncio
-import importlib.util
 import json
 import random
 import re
 import shutil
+import sys
 import tempfile
-from pathlib import Path
 
 import pytest
 
 aiohttp = pytest.importorskip("aiohttp")
 web = pytest.importorskip("aiohttp.web")
 
-TAIL = Path(__file__).resolve().parents[1] / "src/flatshare_vllm/make-room/tail.py"
-
 
 @pytest.fixture(scope="module")
 def tail():
-    spec = importlib.util.spec_from_file_location("flatshare_tail", TAIL)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+    from flatshare_vllm.probes import tail
+
+    return tail
 
 
 @pytest.fixture
@@ -357,3 +353,12 @@ def test_a_hinted_run_announces_each_call_turn_with_the_conversation_so_far(
             and turn["messages"][len(hint["messages"])]["role"] == "user"
             for turn in turns
         )
+
+
+@pytest.mark.parametrize("options", [["0"], ["inf"], ["nan"], ["1", "--hint", "-1"]])
+def test_cli_requires_a_finite_run(tail, monkeypatch, capsys, options):
+    monkeypatch.setattr(sys, "argv", ["flatshare-vllm-tail", "unix:/unused.sock", *options])
+    with pytest.raises(SystemExit) as error:
+        tail.cli()
+    assert error.value.code == 2
+    assert "must be a finite" in capsys.readouterr().err

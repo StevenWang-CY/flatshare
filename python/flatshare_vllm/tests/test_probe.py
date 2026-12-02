@@ -27,9 +27,9 @@ def load(name: str, path: Path):
 
 @pytest.fixture(scope="module")
 def probe():
-    return load(
-        "flatshare_probe", ROOT / "python/flatshare_vllm/src/flatshare_vllm/make-room/probe.py"
-    )
+    from flatshare_vllm.probes import pressure
+
+    return pressure
 
 
 @pytest.fixture(scope="module")
@@ -104,7 +104,12 @@ def test_the_result_line_still_parses(probe, check, capsys, case):
 
     engine = FakeEngine()
     run(probe, engine, case)
-    [line] = capsys.readouterr().out.splitlines()
+    line, *details = capsys.readouterr().out.splitlines()
+    assert details == (
+        ["probe: background streams with a first token: 0/3 at dispatch, 0/3 at reply end"]
+        if case == "prefill"
+        else []
+    )
     match = LINE.match(line)
     assert match, line
     background = {"kv": ("2", "17999"), "prefill": ("3", "10000")}[case]
@@ -125,7 +130,7 @@ def test_a_whole_reply_is_timed_at_its_last_token(probe, capsys):
 
     engine = FakeEngine()
     run(probe, engine, "prefill", reply=40)
-    [line] = capsys.readouterr().out.splitlines()
+    line = capsys.readouterr().out.splitlines()[0]
     match = re.match(
         r"^prefill: priority-0 TTFT (\d+) ms, 16 tokens (\d+) ms, 40 tokens (\d+) ms, for \d+ ",
         line,
@@ -184,3 +189,27 @@ def test_another_block_size_and_tokenizer_exercise_the_same_kv_pressure(probe, c
 def test_pressure_requires_one_engine_sample(probe, metrics):
     with pytest.raises(ValueError, match="expected one sample"):
         probe.sample(metrics, "g")
+
+
+@pytest.mark.parametrize("case", ["prefill", "kv"])
+def test_pressure_uses_the_streams_alongside_the_metrics(probe, monkeypatch, case):
+    async def go():
+        # Both streams have produced a token, but the first scrape still predates admission.
+        observations = iter([{"running": 0, "free": 100}, {"running": 2, "free": 24}])
+
+        async def state(*_):
+            return next(observations)
+
+        monkeypatch.setattr(probe, "engine_state", state)
+        engine = probe.Engine("http://engine", "model", 8192, 585, 16, range(100))
+        first = [asyncio.Event(), asyncio.Event()]
+        for event in first:
+            event.set()
+        streams = [asyncio.get_running_loop().create_future() for _ in first]
+        if case == "prefill":
+            with pytest.raises(RuntimeError, match="began decoding"):
+                await probe.wait_for_pressure(None, engine, case, streams, first)
+        else:
+            assert (await probe.wait_for_pressure(None, engine, case, streams, first))["free"] == 24
+
+    asyncio.run(go())

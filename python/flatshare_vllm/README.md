@@ -3,7 +3,7 @@
 The change inside vLLM, for a developer who builds, tests or maintains it. The engine variant `make-room` runs the
 scheduler diff of pull requests [#65282](https://github.com/vllm-project/vllm/pull/65282) and
 [#65283](https://github.com/vllm-project/vllm/pull/65283), stacked on #65282, on vLLM 0.32.0, which the rounds measured,
-and on 0.33.0. Both are proposed to vLLM, open and rebased, with no maintainer review as of 2026-11-09. The serving
+and on 0.33.0, used for the Metal measurements. The serving
 engine's agent queue and CPU-tier copy are proposed in vLLM's own terms as the drafts
 [#66558](https://github.com/vllm-project/vllm/pull/66558) and [#66527](https://github.com/vllm-project/vllm/pull/66527).
 The variant `pr54530`, vLLM [#54530](https://github.com/vllm-project/vllm/pull/54530) ported to 0.32.0, is a baseline.
@@ -12,10 +12,24 @@ The variant `pr54530`, vLLM [#54530](https://github.com/vllm-project/vllm/pull/5
 
 ```text
 src/flatshare_vllm/build.py      writes a variant's module at each engine start
-src/flatshare_vllm/make-room/    the patches, 0.33.0's in v0.33.0/, and probe.py, tail.py and knee.sh
+src/flatshare_vllm/make-room/    versioned scheduler patches and the checkout scripts used by the campaigns
+src/flatshare_vllm/probes/       pressure and mixed-load clients, engine discovery and transport
 src/flatshare_vllm/pr54530/      the port of #54530 and its probe
 src/flatshare_vllm/serve/        the serving variant's scheduler class and the parts it installs
 ```
+
+## Run the probes
+
+Run the clients on a host with access to the engine's socket or HTTP listener. From the checkout:
+
+```sh
+uv run --locked --project python/flatshare_vllm --extra probes flatshare-vllm-probe "unix:$node/engine.sock" kv
+uv run --locked --project python/flatshare_vllm --extra probes flatshare-vllm-tail "unix:$node/engine.sock" 240 pool fresh --reply 48
+```
+
+The clients also install from the project's `flatshare-stats` and `flatshare-vllm[probes]` wheels. They use HTTP
+for inference and metrics and can run in a separate environment from vLLM. Use `prefill` in the first command to
+time a reply behind concurrent agent prefills. [Qualification procedure](../../deploy/portable/README.md#qualify-a-deployment)
 
 ## The build
 

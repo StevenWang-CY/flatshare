@@ -185,22 +185,38 @@ wheels = [
 ]
 
 [[package]]
+name = "flatshare-stats"
+version = "1.28.0"
+source = { editable = "../flatshare_stats" }
+
+[package.metadata]
+requires-dist = [{ name = "pytest", marker = "extra == 'test'", specifier = ">=8,<10" }]
+provides-extras = ["test"]
+
+[[package]]
 name = "flatshare-vllm"
 version = "1.28.0"
 source = { editable = "." }
 
 [package.optional-dependencies]
+probes = [
+    { name = "aiohttp" },
+    { name = "flatshare-stats" },
+]
 test = [
     { name = "aiohttp" },
+    { name = "flatshare-stats" },
     { name = "pytest" },
 ]
 
 [package.metadata]
 requires-dist = [
-    { name = "aiohttp", marker = "extra == 'test'", specifier = ">=3.14,<4" },
+    { name = "aiohttp", marker = "extra == 'probes'", specifier = ">=3.14,<4" },
+    { name = "flatshare-stats", marker = "extra == 'probes'", editable = "../flatshare_stats" },
+    { name = "flatshare-vllm", extras = ["probes"], marker = "extra == 'test'" },
     { name = "pytest", marker = "extra == 'test'", specifier = ">=8,<10" },
 ]
-provides-extras = ["test"]
+provides-extras = ["probes", "test"]
 
 [[package]]
 name = "frozenlist"

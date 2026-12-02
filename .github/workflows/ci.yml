@@ -30,6 +30,15 @@ jobs:
       - run: make lint-python
       - run: make test-vllm
       - run: make test-python
+      - name: Run the probe commands from installed wheels
+        run: |
+          uv build --wheel --out-dir "$RUNNER_TEMP/wheels" python/flatshare_stats
+          uv build --wheel --out-dir "$RUNNER_TEMP/wheels" python/flatshare_vllm
+          cd "$RUNNER_TEMP"
+          uv venv --python 3.12 client
+          uv pip install --python client/bin/python 'flatshare-vllm[probes]' wheels/*.whl
+          client/bin/flatshare-vllm-probe --help
+          client/bin/flatshare-vllm-tail --help
 
   make-room:
     strategy:

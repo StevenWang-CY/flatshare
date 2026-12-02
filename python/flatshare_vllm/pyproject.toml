@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "flatshare-vllm"
 version = "1.28.0"
-description = "Flatshare's patches to vLLM 0.32's scheduler: the make-room variant (vLLM PRs #65282 and #65283, backported) and the pr54530 baseline, their build, GPU probes and tests"
+description = "Priority scheduling patches for vLLM 0.32 and 0.33, with probes for latency and KV pressure"
 readme = "README.md"
 license = "Apache-2.0"
 # The repository's LICENSE, copied here: a wheel built from the sdist cannot reach the root.
@@ -34,10 +34,16 @@ Documentation = "https://github.com/StevenWang-CY/flatshare/blob/main/python/fla
 Issues = "https://github.com/StevenWang-CY/flatshare/issues"
 
 [project.optional-dependencies]
-# aiohttp: probe.py's and tail.py's tests, against a stand-in engine; the engine environment has it too.
-test = ["pytest>=8,<10", "aiohttp>=3.14,<4"]
+probes = ["aiohttp>=3.14,<4", "flatshare-stats"]
+test = ["flatshare-vllm[probes]", "pytest>=8,<10"]
+
+[project.scripts]
+flatshare-vllm-probe = "flatshare_vllm.probes.pressure:cli"
+flatshare-vllm-tail = "flatshare_vllm.probes.tail:cli"
+
+[tool.uv.sources]
+flatshare-stats = { path = "../flatshare_stats", editable = true }
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-pythonpath = ["src/flatshare_vllm/make-room"]
 addopts = "-p no:cacheprovider"
