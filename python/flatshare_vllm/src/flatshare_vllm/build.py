@@ -155,11 +155,16 @@ def sched_dir(variant: str, source_tree: bool) -> tuple[Path, str | None]:
                 "build.py: vllm has no package metadata; --source-tree builds from a source checkout"
             )
     else:
-        if version not in RELEASES[variant]:
+        # CUDA, ROCm and macOS wheels can carry a PEP 440 local build label
+        # (the vLLM-Metal core is 0.33.0+cpu). Its public version selects the
+        # patch set; apply_patch still checks each hunk against this wheel.
+        release = version.partition("+")[0]
+        if release not in RELEASES[variant]:
             sys.exit(
                 f"build.py: {variant} is written against vLLM {' and '.join(RELEASES[variant])}, and vLLM "
                 f"{version} is installed"
             )
+        version = release
     return Path(next(iter(spec.submodule_search_locations))) / "v1" / "core" / "sched", version
 
 

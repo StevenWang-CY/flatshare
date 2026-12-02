@@ -74,14 +74,19 @@ def get(uds: str, path: str, timeout: float = PROBE_TIMEOUT_S) -> tuple[int, str
         connection.close()
 
 
-class EngineProbe:
-    """Whether the engine serves, by the LLM's socket ``uds``: ``path`` is ``/ready`` on the gateway's and ``/health``
-    on an engine's. ``ask`` asks once, and ``state`` is the latest answer (none yet: not serving)."""
+class ServiceProbe:
+    """Readiness of a service on a private HTTP socket. Legacy gateways may omit their readiness
+    route. A speech service named by the profile must answer its health check."""
 
     def __init__(
-        self, uds: str, path: str, fetch: Callable[[str, str], tuple[int, str]] = get
+        self,
+        uds: str,
+        path: str,
+        fetch: Callable[[str, str], tuple[int, str]] = get,
+        *,
+        service: str = "engine",
     ) -> None:
-        self.uds, self.path = uds, path
+        self.uds, self.path, self.service = uds, path, service
         self._fetch = fetch
         self._state = (False, "not asked yet")
         self._said_no_route = False
@@ -94,7 +99,7 @@ class EngineProbe:
         else:
             if status == 200:
                 state = (True, f"{self.path} answered 200")
-            elif status in (404, 405):
+            elif self.service == "engine" and status in (404, 405):
                 # A server without the route says nothing of the engine: capacity alone admits.
                 if not self._said_no_route:
                     logger.warning(
@@ -108,12 +113,15 @@ class EngineProbe:
                 state = (False, f"{self.path} answered {status}" + (f": {line}" if line else ""))
         if state[0] != self._state[0]:
             log = logger.info if state[0] else logger.warning
-            log("the engine %s: %s", "serves" if state[0] else "does not serve", state[1])
+            log("the %s %s: %s", self.service, "serves" if state[0] else "does not serve", state[1])
         self._state = state
         return state
 
     def state(self) -> tuple[bool, str]:
         return self._state
+
+
+EngineProbe = ServiceProbe  # Original single-engine probe API.
 
 
 class JobRequest(Protocol):
@@ -135,16 +143,20 @@ class Admission:
         self,
         max_calls: int,
         active: Callable[[], int],
-        probe: EngineProbe | None = None,
+        probe: ServiceProbe | None = None,
         drain: str | os.PathLike[str] | None = None,
         place: Callable[[JobRequest], Awaitable[tuple[bool, str]]] | None = None,
         unplace: Callable[[JobRequest], Awaitable[None]] | None = None,
+        speech_probes: tuple[ServiceProbe, ...] = (),
     ) -> None:
         if max_calls < 1:
             raise ValueError(f"max_calls must be 1 or more, got {max_calls}")
         self.max_calls = max_calls
         self.active = active
         self.probe = probe
+        self.probes = [(speech.service, speech) for speech in speech_probes]
+        if probe is not None:
+            self.probes.insert(0, ("engine", probe))
         self.drain = Path(drain) if drain else None
         self.place = place
         """With nodes, whether one takes the job's call (:func:`flatshare_voice.nodes.admit`), asked before it is
@@ -163,10 +175,10 @@ class Admission:
         """Whether new calls may come at all, and why."""
         if self.drain is not None and self.drain.exists():
             return False, f"draining: {self.drain} exists"
-        if self.probe is not None:
-            serving, why = self.probe.state()
+        for service, probe in self.probes:
+            serving, why = probe.state()
             if not serving:
-                return False, f"the engine does not serve: {why}"
+                return False, f"the {service} does not serve: {why}"
         return True, "the engine serves"
 
     def load(self) -> float:
@@ -224,11 +236,14 @@ class Monitor:
         path: str | os.PathLike[str] | None,
         describe: Mapping[str, Any],
         interval: float = PROBE_INTERVAL_S,
+        availability_changed: Callable[[], None] | None = None,
     ) -> None:
         self.admission = admission
         self.path = Path(path) if path else None
         self.describe = dict(describe)
         self.interval = interval
+        self._availability_changed = availability_changed
+        self._available = False
         self._stop = threading.Event()
 
     def snapshot(self) -> dict[str, Any]:
@@ -258,8 +273,13 @@ class Monitor:
             logger.warning("cannot write the worker's status to %s: %s", self.path, error)
 
     def tick(self) -> None:
-        if self.admission.probe is not None:
-            self.admission.probe.ask()
+        for _, probe in self.admission.probes:
+            probe.ask()
+        available, _ = self.admission.gate()
+        if self._available != available:
+            self._available = available
+            if self._availability_changed is not None:
+                self._availability_changed()
         self.write()
 
     def start(self) -> None:

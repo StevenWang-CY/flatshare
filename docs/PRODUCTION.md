@@ -378,9 +378,9 @@ the drills a reload and a restart failed none of 42 requests, and a kill none
 
 ## Checking it on your hardware
 
-On another host, [HARDWARE.md](HARDWARE.md) renders the node from a hardware profile and runs the A100 run's kit. The
-kit is not a deployment. Nothing of it starts at boot, and releases, rollback and the serving check reach only this
-lab's hosts.
+For native vLLM devices, including Apple Silicon through MLX, the [portable node](../deploy/portable/README.md)
+starts the engine and gateway and connects the speech worker. The [CUDA measurement kit](HARDWARE.md) reproduces
+the A100 experiment. Automated releases, rollback and the exact serving check are available on the reference hosts.
 
 - **The probes.** `python/flatshare_vllm/src/flatshare_vllm/make-room/probe.py ENGINE kv` sends a voice-sized request
   at priority 0 while long priority-2 requests hold the pool, and `probe.py ENGINE prefill` sends it behind three long

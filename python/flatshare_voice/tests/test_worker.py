@@ -12,6 +12,7 @@ import os
 import re
 import sys
 from pathlib import Path
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from livekit.agents import AgentServer, JobExecutorType, inference, ipc, utils
@@ -397,6 +398,22 @@ def test_serve_mode_tells_livekit_a_line_is_free_as_soon_as_a_calls_process_clos
         0.5,
         1,
     )
+
+
+def test_monitor_thread_publishes_readiness_on_the_livekit_loop() -> None:
+    async def change():
+        server = Mock()
+        server._refresh_worker_load = AsyncMock()
+        server._update_worker_status = AsyncMock()
+        notify = worker.send_status_when_calls_end(server)
+        notify()  # Before the SDK starts, registration will publish the first load.
+        server.on.call_args.args[1]()
+        await asyncio.to_thread(notify)
+        await asyncio.gather(*worker.STATUS_SENDS)
+        server._refresh_worker_load.assert_awaited_once()
+        server._update_worker_status.assert_awaited_once()
+
+    asyncio.run(change())
 
 
 def table_names(text: str) -> set[str]:

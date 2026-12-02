@@ -1,0 +1,10 @@
+{
+  "profile": "portable",
+  "voice": {
+    "mode": "serve",
+    "max_calls": 1,
+    "audio": "microphone",
+    "turn_hints": false,
+    "check_speech_health": true
+  }
+}

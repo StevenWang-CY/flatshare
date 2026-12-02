@@ -18,6 +18,7 @@ The [repository's README](../README.md) gives the result on one page.
 - [PRODUCTION.md](PRODUCTION.md): How do I deploy the change beside a voice agent, is my deployment in the regime
   where it pays, what should I watch, and how does it fail?
 - [HARDWARE.md](HARDWARE.md): What does the deployment need from another GPU or a single host?
+- [Portable node](../deploy/portable/README.md) gives the native engine, gateway and MLX voice startup commands.
 - [SLO.md](SLO.md): Which service classes share the GPU, and what is each one's objective?
 - [PROTOCOL.md](PROTOCOL.md): What does the gateway accept from callers, and what does it send to the engine?
 - [ops/RUNBOOK.md](../ops/RUNBOOK.md): How are the hosts deployed, checked, operated and recovered?

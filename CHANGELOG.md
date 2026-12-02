@@ -5,6 +5,14 @@ records, the demo video). The project was called Leaseholder through v1.1, and t
 keep that name. Numbers are each release's own, with the campaign that measured them: v1.0 re-measured v0.3's
 headline in rounds, and [BENCHMARKS.md](docs/BENCHMARKS.md) has every run.
 
+## Unreleased
+
+- A single-node gateway and vLLM configuration can serve the two priority rules on native devices, including MLX on
+  Apple Silicon. The voice worker accepts `FLATSHARE_STT_MODEL`, `FLATSHARE_TTS_MODEL` and `FLATSHARE_TTS_VOICE`.
+  A single-node voice profile can set `voice.check_speech_health` to hold calls until both speech models are ready. [Deployment guide](deploy/portable/README.md)
+- The scheduler probes now size KV headroom in tokens and obtain valid prompt IDs from the served tokenizer for
+  other checkpoints. The KV and prefill probes accept `--seed` for matched trials.
+
 ## [v1.28](https://github.com/StevenWang-CY/flatshare/releases/tag/v1.28) (2026-11-25): every directory mapped, and what nothing read removed
 
 A housekeeping release: no record, no measurement and nothing the boxes serve changes. Each directory now says what it

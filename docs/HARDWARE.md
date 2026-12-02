@@ -1,10 +1,12 @@
 # Running Flatshare on other hardware
 
-This page is for an operator who moves the deployment to another GPU or to a single host. Off this lab's hosts,
-Phastform, Gray and cyan, the deployment is a measurement kit. Nothing of it starts at boot, and releases, rollback and
-the serving check do not reach it ([PRODUCTION.md](PRODUCTION.md#checking-it-on-your-hardware)). Each number here is
-marked as measured, as modeled by flatshare-sim's forecasts for [the A100 40 GB](../benchmarks/a100/forecast.md) and
-[the 80 GB](../benchmarks/a100/forecast-80gb.md), or as an estimate.
+Choose the deployment by what you want to run.
+
+| Deployment | Hardware and evidence | Entry point |
+|---|---|---|
+| A single engine and gateway, with optional speech | vLLM V1 on one device. Apple M5 Max has an MLX hardware record. ROCm and Intel XPU require qualification on the intended device. | [Portable node](../deploy/portable/README.md) |
+| A managed voice and agent service | The RTX 5060 Ti profile includes the measured step model, CPU KV tier, speech budgets and release checks. | [Production](PRODUCTION.md) |
+| A like-for-like reproduction of the CUDA experiments | The supplied kit ran on an A100 SXM4 80 GB. Other card estimates are labeled below. | [Reproduce on another host](#running-on-another-gpu-step-by-step) |
 
 ## What runs where
 
@@ -18,7 +20,7 @@ and its attention backends' priorities:
 | A10 (sm86), L4, L40S, RTX 4090 (sm89) | Marlin W8A16, as on the A100 (vLLM 0.32.0 sends this checkpoint to Marlin on sm89 too) | FlashAttention 2 | **Modeled** (`flatshare-sim hardware`) |
 | H100, H200 (sm90), B200 (sm100) | FP8 W8A8 | FlashAttention 3 (sm90), FlashInfer (sm100) | **Modeled** |
 | T4 (sm75) | Marlin with FP16 activations | Triton attention | **Modeled**; the preflight labels both |
-| Older than sm75, CPU only, ROCm | — | — | Not supported: vLLM 0.32.0 needs sm75, and the CPU tier's platform differs off CUDA |
+| Older than sm75, CPU only, ROCm | — | — | Outside the CUDA reproduction kit, which depends on this checkpoint and its CPU connector |
 
 The KV layout is LBHNC on every card with the CPU tier, whose `OffloadingConnector` requires it. Within one card, tuned
 vLLM and make-room compare as on the box, and across cards only in the regime's coordinates and each card's distance to

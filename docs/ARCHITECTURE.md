@@ -41,6 +41,23 @@ speech servers. Each plane's parts, their homes in the repository and the sectio
 | Operations | The serving profile, releases, two cards and the container | [`deploy/`](../deploy) | §3.1, §3.5, §3.6 |
 | Operations | The runbook, the failure drills, alert rules and a dashboard | [`ops/`](../ops) | §8 |
 
+### Where hardware enters the design
+
+The gateway owns tenant identity, admission and deadlines. The scheduler owns KV admission and the token budget for
+each step. The model runner owns the device allocations and kernels. That boundary lets an MLX runner consume the
+same schedule as a CUDA runner. On Apple Silicon the vLLM-Metal plugin supplies paged Metal attention and uses
+MLX for the model layers. Its core still runs the scheduler built in §2.
+[vLLM-Metal architecture](https://vllm.ai/blog/2026-09-22-vllm-metal-v0-28-0)
+
+Two deployment configurations exercise this boundary. The portable configuration selects the two scheduler rules
+and lets the operator size device KV for the checkpoint and context. The reference configuration in §3.1 also
+selects offload, retention, copy and just-in-time scheduling parameters measured on Phastform. Speech is a separate
+capacity decision in both configurations. The worker sends transcription, chat and speech requests over private
+sockets. Its room admission bounds simultaneous calls and, on the portable profile, checks the readiness of
+each speech socket. The MLX speech process synthesizes and transcribes a short utterance at startup so a cold
+model is loaded before a caller can be accepted. Agent requests can continue during a speech restart.
+[Portable deployment and qualification](../deploy/portable/README.md)
+
 ## 1. The problem in the engine
 
 A voice turn on a GPU shared with coding agents loses its time in the LLM's first sentence. Beside 24 agent sessions

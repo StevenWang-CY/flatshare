@@ -34,6 +34,8 @@ take, stops it before it registers, with a journal line that names the setting.
 | `FLATSHARE_PREEMPTIVE_GENERATION` | `true` (default) or `false` |
 | `FLATSHARE_TURN_HINTS` | `true` announces each turn to the engine when the user stops speaking, so that its scheduler holds agent prefill back ([`hints.py`](src/flatshare_voice/hints.py)). Serve mode's default is the serving profile's, bench mode's `false` |
 | `FLATSHARE_EVENTS` | `on` (default): lifecycle events through `FLATSHARE_LLM_UDS`, every one in bench mode and `session_closed` alone in serve mode; `off` |
+| `FLATSHARE_STT_MODEL` | Transcription model served on the STT socket (default `openai/whisper-large-v3-turbo`) |
+| `FLATSHARE_TTS_MODEL`, `FLATSHARE_TTS_VOICE` | Synthesis model and voice (defaults `kokoro` and `af_heart`). The server returns mono 24 kHz PCM |
 | `FLATSHARE_LLM_MODEL` | The model the agent's requests name (default `Qwen/Qwen3-4B-Instruct-2507-FP8`) |
 | `FLATSHARE_VOICE_MODE` | `bench` (default): every call taken; or `serve`: calls admitted by capacity |
 | `FLATSHARE_SERVING_PROFILE` | Serve mode: a serving profile's `serving.json`, whose `voice` table names the calls admitted at once and the audio configuration |
@@ -60,6 +62,10 @@ other tenants' CPU load on a shared host cannot drain the worker. Serve mode
   request handler also refuses a job at the limit, since LiveKit's own count of a request not yet launched is a guess.
 - **The status** goes to the server as soon as a call's process closes, not only every 2.5 s. At the SDK's pace the
   24-hour soak found a full worker held full for up to 3 s after a call ended.
+- **Local speech.** A single-node serving profile can set `voice.check_speech_health` to true. The worker
+  requires HTTP 200 on `/health` from each distinct configured speech socket before it admits calls. The
+  portable MLX service warms synthesis and transcription before that route answers. When a service recovers
+  or a drain changes, the worker refreshes its load and sends the availability change to LiveKit.
 - **The engine.** Every second the worker asks the gateway's `/ready`, or on the bypass the engine's `/health`, and
   takes no call while the engine does not serve. A gateway without `/ready` leaves admission to capacity alone.
 - **A drain.** While the drain file exists, which a release makes before a switch that would cut calls, the worker takes

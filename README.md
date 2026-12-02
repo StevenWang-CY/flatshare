@@ -127,6 +127,10 @@ The deployment's serving profile adds to the two rules, measured in rounds on ne
 
 ## Quick start
 
+On Apple Silicon, use the [single-node installation](deploy/portable/README.md) for an MLX language model, Whisper,
+Kokoro and the gateway. The same entry point accepts native CUDA, ROCm and XPU vLLM installations. The
+[hardware guide](docs/HARDWARE.md) records which devices have run each workload.
+
 On a host with a GPU that vLLM 0.32.0 supports, install it and build the make-room variant, vLLM 0.32.0's scheduler
 with the two pull requests backported, without modifying the installation ([uv](https://docs.astral.sh/uv/) fetches
 Python 3.12 where the host's is older):

@@ -31,6 +31,7 @@ its scripts and the other variants, is kept by hand.
 | [`deploy.sh`](deploy.sh) | Releases this commit to a host as an immutable release, and rolls one back |
 | [`build-gateway.sh`](build-gateway.sh) | Builds the gateway's binary on a Linux host, for a release to the control host |
 | [`authorize-tunnel.sh`](authorize-tunnel.sh), [`authorize-guard.sh`](authorize-guard.sh) | Give the control host's keys their one forced command on a GPU node |
+| [`portable/`](portable/README.md) | Single-node engine and gateway, native vLLM device selection and an MLX speech configuration |
 | [`container/`](container/README.md) | The serving engine as an image built on vLLM's own |
 | [`bin/`](bin) | The tools a host's units and releases run, listed below |
 

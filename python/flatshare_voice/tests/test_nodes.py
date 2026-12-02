@@ -235,6 +235,9 @@ def test_without_nodes_a_call_keeps_its_configured_sockets_and_nothing_changes(
         "FLATSHARE_STT_UDS": str(sockets / "phastform-stt.sock"),
         "FLATSHARE_TTS_UDS": str(sockets / "phastform-tts.sock"),
         "FLATSHARE_NODE_BINDING": "on",
+        "FLATSHARE_STT_MODEL": "whisper-mlx",
+        "FLATSHARE_TTS_MODEL": "kokoro-mlx",
+        "FLATSHARE_TTS_VOICE": "bm_george",
     }
 
     async def scenario() -> tuple[nodes.CallBinding | None, Gateway]:
@@ -256,6 +259,9 @@ def test_without_nodes_a_call_keeps_its_configured_sockets_and_nothing_changes(
     assert (
         len(mocks["phastform"].transcriptions()) == len(mocks["phastform"].speech_requests()) == 1
     )
+    assert mocks["phastform"].transcriptions()[0].fields["model"] == "whisper-mlx"
+    speech = mocks["phastform"].speech_requests()[0].body
+    assert (speech["model"], speech["voice"]) == ("kokoro-mlx", "bm_george")
     # Node binding off, as bench mode has it: no placement is asked for at all, and none ended.
     off = Settings.from_env(env | {"FLATSHARE_NODE_BINDING": "off"})
     callbacks: list[Any] = []

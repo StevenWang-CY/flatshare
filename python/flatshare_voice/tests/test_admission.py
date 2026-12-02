@@ -24,7 +24,7 @@ from typing import ClassVar
 import pytest
 from livekit.agents import AgentServer
 
-from flatshare_voice.admission import Admission, EngineProbe, Monitor
+from flatshare_voice.admission import Admission, EngineProbe, Monitor, ServiceProbe
 
 from .mocks import gateway_answer
 
@@ -430,3 +430,25 @@ def test_the_placement_at_admission_reads_the_gateways_answers() -> None:
     assert [ok for ok, _ in results] == [True, True, False, False, False, False]
     assert "no_call_slot" in results[2][1] and "placement_full" in results[3][1]
     assert "did not place the call" in results[5][1]
+
+
+def test_required_speech_service_gates_calls_independently_of_the_engine(gateway):
+    path, answers = gateway
+    answers["/ready"] = (200, "ready")
+    speech = ServiceProbe(path, "/health", service="speech server")
+    admission = Admission(1, Calls(), probe=EngineProbe(path, "/ready"), speech_probes=(speech,))
+    transitions = []
+    monitor = Monitor(
+        admission, None, {}, availability_changed=lambda: transitions.append(admission.gate()[0])
+    )
+
+    for reply, expected in ((None, False), ((200, "ready"), True), ((503, "warming"), False)):
+        if reply is not None:
+            answers["/health"] = reply
+        monitor.tick()
+        admitting, reason = admission.gate()
+        assert admitting == expected
+        if not expected:
+            assert reason.startswith("the speech server does not serve: /health answered ")
+    monitor.tick()
+    assert transitions == [True, False]

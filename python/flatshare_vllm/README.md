@@ -33,6 +33,7 @@ runs it from this source tree.
   lines as they are there, and the failure names the hunk.
 - **Patches are per release.** The build reads the installed vLLM's release from its package metadata and refuses one
   that no patches are written against. `make-room` has 0.32.0's and 0.33.0's, and `pr54530` has 0.32.0's.
+  Vendor wheel labels such as `+cpu`, `+xpu` and `+rocm100` select their public release's patches.
   `--source-tree` builds from a source checkout, whose release is the one whose patches apply to it. Exactly one must
   apply, or `--release R` names it.
 

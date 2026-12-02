@@ -1,0 +1,15 @@
+# The two scheduler rules on a single vLLM V1 device. Supply a model and size
+# the context and KV pool for the host. vLLM selects the attention kernels.
+scheduling-policy: priority
+scheduler-cls: flatshare_make_room_scheduler.Scheduler
+async-scheduling: false
+enable-chunked-prefill: true
+enable-prefix-caching: true
+max-num-batched-tokens: 256
+max-num-seqs: 32
+long-prefill-token-threshold: 0
+additional-config:
+  make_room:
+    max_preemptions_per_step: 2
+    budget_cap: true
+    budget_cap_tokens: 48

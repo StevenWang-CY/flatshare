@@ -32,8 +32,28 @@ jobs:
       - run: make test-python
 
   make-room:
+    strategy:
+      matrix:
+        vllm: [v0.32.0, v0.33.0]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
-      - run: make test-make-room-ci
+      - run: make test-make-room-ci VLLM_REF=${{ matrix.vllm }}
+
+  portable-macos:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Build the scheduler against the released Metal wheel
+        run: |
+          uv venv --python 3.12 build/engine
+          uv pip sync --python build/engine/bin/python deploy/portable/requirements/metal.txt
+          uv pip check --python build/engine/bin/python
+          build/engine/bin/python python/flatshare_vllm/src/flatshare_vllm/build.py make-room build/scheduler
+      - name: Install the MLX speech runtime
+        run: |
+          uv venv --python 3.12 build/audio
+          uv pip sync --python build/audio/bin/python deploy/portable/requirements/audio.txt
+          uv pip check --python build/audio/bin/python

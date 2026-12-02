@@ -72,6 +72,8 @@ a Unix socket each. The environment, set by ``flatshare-voice-worker.service``, 
 | ``FLATSHARE_PREEMPTIVE_GENERATION`` | ``true`` (default, LiveKit's) or ``false`` |
 | ``FLATSHARE_TURN_HINTS`` | ``true`` or ``false``: announce each turn when the user stops speaking (default: the serving profile's voice ``turn_hints`` in serve mode, ``false`` in bench mode) |
 | ``FLATSHARE_EVENTS`` | ``on`` (default: lifecycle events to the control plane, ``session_closed`` alone in serve mode) or ``off`` |
+| ``FLATSHARE_STT_MODEL`` | Transcription model served on the speech socket (default ``plugins.STT_MODEL``) |
+| ``FLATSHARE_TTS_MODEL``, ``FLATSHARE_TTS_VOICE`` | Synthesis model and voice (defaults ``plugins.TTS_MODEL``, ``plugins.TTS_VOICE``) |
 | ``FLATSHARE_LLM_MODEL`` | The model the agent's requests name (default the box's, ``plugins.LLM_MODEL``) |
 | ``FLATSHARE_VOICE_MODE`` | ``bench`` (default: every call taken) or ``serve`` (call-capacity admission) |
 | ``FLATSHARE_SERVING_PROFILE`` | Serve mode: the serving profile's serving.json, whose ``voice`` table it runs |
@@ -97,7 +99,7 @@ import logging
 import math
 import os
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -119,7 +121,7 @@ from livekit.agents.voice.agent_session import SessionConnectOptions
 from livekit.plugins import silero
 
 from . import events, hints, nodes, plugins
-from .admission import Admission, EngineProbe, Monitor
+from .admission import Admission, Monitor, ServiceProbe
 from .protocol import AGENT_NAME, room_session_id
 
 logger = logging.getLogger(__name__)
@@ -209,6 +211,11 @@ class Settings:
     vad_min_silence: float | None = None
     """Over the audio configuration's VAD, as the endpointing sweep sets it; None keeps the configuration's."""
 
+    stt_model: str = plugins.STT_MODEL
+    tts_model: str = plugins.TTS_MODEL
+    tts_voice: str = plugins.TTS_VOICE
+    check_speech_health: bool = False
+
     @classmethod
     def from_env(cls, env: Mapping[str, str] = os.environ) -> Settings:
         """The settings ``env`` gives; a socket it does not set, or a value that is not one of its
@@ -252,6 +259,10 @@ class Settings:
             preemptive_generation=preemptive == "true",
             turn_hints=hints == "true",
             events=_choice(env, "FLATSHARE_EVENTS", ("on", "off")) == "on",
+            check_speech_health=serving.get("check_speech_health", False),
+            stt_model=env.get("FLATSHARE_STT_MODEL") or plugins.STT_MODEL,
+            tts_model=env.get("FLATSHARE_TTS_MODEL") or plugins.TTS_MODEL,
+            tts_voice=env.get("FLATSHARE_TTS_VOICE") or plugins.TTS_VOICE,
             llm_model=env.get("FLATSHARE_LLM_MODEL") or plugins.LLM_MODEL,
             mode=mode,
             audio=audio,
@@ -354,12 +365,17 @@ def _serving(env: Mapping[str, str]) -> dict[str, Any]:
         max_calls = voice["max_calls"]
         audio = voice["audio"]
         turn_hints = voice.get("turn_hints", False)
+        check_speech_health = voice.get("check_speech_health", False)
     except (OSError, ValueError, KeyError, TypeError) as error:
         raise ValueError(
             f"FLATSHARE_SERVING_PROFILE {path} is no serving profile's serving.json: {error!r}"
         ) from None
     if isinstance(max_calls, bool) or not isinstance(max_calls, int) or max_calls < 1:
         raise ValueError(f"FLATSHARE_SERVING_PROFILE {path}: voice.max_calls must be 1 or more")
+    if not isinstance(check_speech_health, bool):
+        raise ValueError(
+            f"FLATSHARE_SERVING_PROFILE {path}: voice.check_speech_health must be true or false"
+        )
     if not isinstance(turn_hints, bool):
         raise ValueError(
             f"FLATSHARE_SERVING_PROFILE {path}: voice.turn_hints must be true or false"
@@ -368,6 +384,7 @@ def _serving(env: Mapping[str, str]) -> dict[str, Any]:
         "max_calls": max_calls,
         "audio": audio,
         "turn_hints": turn_hints,
+        "check_speech_health": check_speech_health,
         "profile": profile.get("profile"),
     }
 
@@ -491,7 +508,9 @@ def call_plugins(
         return None if binding is None else binding.transport(server, plugins.LIMITS)
 
     return (
-        plugins.make_stt(BASE_URL, uds=settings.stt_uds, transport=transport("stt")),
+        plugins.make_stt(
+            BASE_URL, uds=settings.stt_uds, model=settings.stt_model, transport=transport("stt")
+        ),
         plugins.make_llm(
             BASE_URL,
             session_id,
@@ -499,7 +518,13 @@ def call_plugins(
             model=settings.llm_model,
             transport=transport("llm"),
         ),
-        plugins.make_tts(BASE_URL, uds=settings.tts_uds, transport=transport("tts")),
+        plugins.make_tts(
+            BASE_URL,
+            uds=settings.tts_uds,
+            model=settings.tts_model,
+            voice=settings.tts_voice,
+            transport=transport("tts"),
+        ),
     )
 
 
@@ -564,7 +589,7 @@ STATUS_SENDS: set[asyncio.Task[None]] = set()
 its tasks)."""
 
 
-def send_status_when_calls_end(server: AgentServer) -> None:
+def send_status_when_calls_end(server: AgentServer) -> Callable[[], None]:
     """Serve mode: once ``server`` runs, send LiveKit the worker's status, available or full, each
     time one of its processes closes, as a call's does when the call ends. LiveKit Agents 1.8.8
     reads the load every 0.5 s but sends the server the status only every 2.5 s
@@ -574,7 +599,10 @@ def send_status_when_calls_end(server: AgentServer) -> None:
     out of the running jobs (``ProcPool._monitor_process_task``), so the send runs as a task, which
     reads the load after that, with the SDK's own steps: the load read again
     (``_refresh_worker_load``), then the status sent (``_update_worker_status``). One that fails is
-    logged; the SDK's next round sends the status."""
+    logged; the SDK's next round sends the status. The returned callback lets the readiness monitor
+    publish the same update from its thread when a service or drain changes availability."""
+
+    loop: asyncio.AbstractEventLoop | None = None
 
     async def send() -> None:
         try:
@@ -583,16 +611,26 @@ def send_status_when_calls_end(server: AgentServer) -> None:
                 await server._refresh_worker_load()
                 await server._update_worker_status()
         except Exception:
-            logger.warning(
-                "could not send LiveKit the worker's status as a call ended", exc_info=True
-            )
+            logger.warning("could not send LiveKit the worker's availability", exc_info=True)
 
     def closed() -> None:
         task = asyncio.get_running_loop().create_task(send())
         STATUS_SENDS.add(task)
         task.add_done_callback(STATUS_SENDS.discard)
 
-    server.on("worker_started", lambda: server._proc_pool.on("process_closed", closed))
+    def started() -> None:
+        nonlocal loop
+        loop = asyncio.get_running_loop()
+        server._proc_pool.on("process_closed", closed)
+
+    def availability_changed() -> None:
+        if loop is not None:
+            # The monitor can finish its last health poll during loop shutdown.
+            with contextlib.suppress(RuntimeError):
+                loop.call_soon_threadsafe(closed)
+
+    server.on("worker_started", started)
+    return availability_changed
 
 
 def admission(settings: Settings) -> Admission:
@@ -610,7 +648,13 @@ def admission(settings: Settings) -> Admission:
     return Admission(
         settings.max_calls,
         active=active_calls,
-        probe=EngineProbe(settings.llm_uds, settings.probe_path),
+        probe=ServiceProbe(settings.llm_uds, settings.probe_path),
+        speech_probes=tuple(
+            ServiceProbe(uds, "/health", service="speech server")
+            for uds in dict.fromkeys((settings.stt_uds, settings.tts_uds))
+        )
+        if settings.check_speech_health
+        else (),
         drain=settings.drain_file,
         place=place if settings.node_binding else None,
         unplace=unplace if settings.node_binding else None,
@@ -624,8 +668,10 @@ def serve(settings: Settings) -> Admission:
     global ADMISSION
     ADMISSION = admission(settings)
     server.update_options(load_threshold=1.0)
-    send_status_when_calls_end(server)
-    Monitor(ADMISSION, settings.status_file, settings.describe()).start()
+    notify = send_status_when_calls_end(server)
+    Monitor(
+        ADMISSION, settings.status_file, settings.describe(), availability_changed=notify
+    ).start()
     return ADMISSION
 
 

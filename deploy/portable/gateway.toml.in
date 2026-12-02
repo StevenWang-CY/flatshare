@@ -1,0 +1,29 @@
+# Local coding clients authenticate over loopback. The voice worker connects
+# on a private socket and can request the realtime class.
+upstream = {upstream}
+cache_salt_secret_file = {cache_secret}
+metrics_key_file = {metrics_key}
+log_format = "json"
+
+[[listen]]
+tcp = {listen}
+
+[[listen]]
+unix = {voice_socket}
+tenant = "voice"
+
+[tenants.voice]
+trusted = true
+default_class = "realtime"
+max_class = "realtime"
+
+[tenants.agents]
+keys_sha256 = [{agents_digest}]
+default_class = "background"
+max_class = "background"
+
+[classes.realtime]
+max_reply_tokens = 128
+
+[classes.background]
+max_reply_tokens = 2048

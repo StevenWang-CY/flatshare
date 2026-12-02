@@ -216,6 +216,19 @@ def test_build_refuses_another_installed_vllm(tmp_path):
 
 
 @needs_vllm_src
+def test_accelerator_wheels_use_their_public_release(tmp_path):
+    # Upstream ships the vLLM-Metal core with +cpu and CUDA builds with +cuNNN.
+    for label in ("cpu", "cu129", "rocm"):
+        path = installed(tmp_path / label, f"{RELEASE}+{label}")
+        assert build(tmp_path / "out", "make-room", path=(path,)).returncode == 0
+    for version in (f"{RELEASE}rc1+cpu", f"{RELEASE}.dev1+cu129"):
+        result = build(
+            tmp_path / "out", "make-room", path=(installed(tmp_path / version, version),)
+        )
+        assert result.returncode and f"vLLM {version} is installed" in result.stderr
+
+
+@needs_vllm_src
 def test_build_needs_source_tree_for_a_checkout(tmp_path):
     """A source checkout has no package metadata to check: only --source-tree builds from one."""
     result = build(tmp_path / "out", "make-room")
