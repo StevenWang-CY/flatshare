@@ -77,7 +77,7 @@ def test_another_pool_or_context_sizes_the_requests_from_it(
     # Each request fits its context with its decode, and once each has its first token, 24 blocks or fewer are free.
     assert prompt + probe.DECODE_TOKENS <= max_model_len
     free = num_gpu_blocks - 1 - count * ((prompt + 1 + 15) // 16)
-    assert 0 <= free - probe.FREE_BLOCKS < count
+    assert 0 <= free - (probe.FREE_TOKENS // 16) < count
     count, prompt = prefill
     assert prompt + probe.DECODE_TOKENS <= max_model_len
     # The prefills take about three times 625 blocks of every 2,275, whatever the count.
@@ -111,7 +111,7 @@ def test_the_result_line_still_parses(probe, check, capsys, case):
     assert match.group(1) == case and (match.group(5), match.group(6)) == background
     assert match.group(8) == "2274"
     if case == "kv":
-        assert int(match.group(7)) <= probe.FREE_BLOCKS
+        assert int(match.group(7)) <= (probe.FREE_TOKENS // 16)
     # check.py's pattern, which reads the committed outputs, reads it too.
     assert check.RUN.match(line), line
     # The model's name came from the engine, and every request carried it.
@@ -164,5 +164,23 @@ def test_a_large_pool_fills_with_more_requests(probe, capsys):
     match = LINE.match(line)
     assert match, line
     assert (match.group(5), match.group(6), match.group(8)) == ("5", "23375", "7333")
-    assert int(match.group(7)) <= probe.FREE_BLOCKS
+    assert int(match.group(7)) <= (probe.FREE_TOKENS // 16)
     assert sum(body["priority"] == 2 for body in engine.bodies) == 5
+
+
+def test_another_block_size_and_tokenizer_exercise_the_same_kv_pressure(probe, capsys):
+    from fake_engine import FakeEngine
+
+    engine = FakeEngine(model="small-vocabulary", block_size=64, num_gpu_blocks=570)
+    run(probe, engine, "kv")
+    match = LINE.match(capsys.readouterr().out)
+    assert match and int(match.group(7)) * engine.block_size <= probe.FREE_TOKENS
+    for body in engine.bodies:
+        if "prompt" in body:
+            assert set(body["prompt"]) == {7, 13, 19}
+
+
+@pytest.mark.parametrize("metrics", ["", 'g{engine="0"} 1\ng{engine="1"} 2'])
+def test_pressure_requires_one_engine_sample(probe, metrics):
+    with pytest.raises(ValueError, match="expected one sample"):
+        probe.sample(metrics, "g")

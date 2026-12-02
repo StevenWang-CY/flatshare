@@ -81,7 +81,10 @@ class FakeEngine:
         return sum(len(message["content"].split()) for message in body["messages"])
 
     async def tokenize(self, request: web.Request) -> web.Response:
-        return web.json_response({"count": self.words(await request.json())})
+        body = await request.json()
+        if "prompt" in body:
+            return web.json_response({"tokens": [7, 13, 19], "count": 3})
+        return web.json_response({"count": self.words(body)})
 
     async def complete(self, request: web.Request) -> web.StreamResponse:
         body = await request.json()

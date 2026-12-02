@@ -291,7 +291,7 @@ POOL_BLOCKS = 2274
 """The frozen box's KV pool: 2,275 blocks of 16 tokens less vLLM's null block, as probe.py counts them (its lines
 print them)."""
 KV_FREE_BLOCKS = 24
-"""probe.py's FREE_BLOCKS: the KV case sends its voice turn once its agent requests all run with at most this many
+"""The probe's 384-token headroom on the frozen box: it sends the turn once its agents all run with at most this many
 blocks free."""
 POOL_FULL = 0.98
 """The pool counts as full from 98% of its blocks in use: the KV case's two prompts of 17,999 tokens alone take 2,250

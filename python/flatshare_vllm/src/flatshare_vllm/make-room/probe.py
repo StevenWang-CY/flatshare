@@ -1,9 +1,8 @@
 """probe.py [ENGINE] [kv|prefill] [--reply TOKENS]: the make-room variant's two checks, a voice turn behind agent requests.
 
-kv (the default): priority-2 requests fill the engine's KV pool, leaving 24 blocks free, and keep decoding; then a
-priority-0 chat turn of about 750 tokens (47 blocks) arrives. Without make-room it waits until they have grown into the
-free blocks and vLLM preempts one of them so that another can grow (a few seconds); with it, it preempts one at once.
-The probe sends the voice turn once the engine reports them all running and the pool full.
+kv (the default): priority-2 requests fill the KV pool and keep decoding. Once all are running with at most
+384 tokens of free KV, the probe submits a priority-0 chat turn larger than the available space. Stock vLLM
+can leave it waiting until a decode needs a new block. Make-room can preempt a lower-priority request on arrival.
 
 prefill: three priority-2 requests of 625 blocks for every 2,275 of the pool prefill, in chunks beside each other,
 with room in the pool for the voice turn, which arrives once all of them run. Its steps carry their chunks, each slower
@@ -27,29 +26,17 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import contextlib
-import importlib.util
 import json
 import os
 import random
-import sys
 import time
-from pathlib import Path
 
 import aiohttp
-
-# flatshare-stats (python/flatshare_stats), the repository's one definition of the statistics it publishes, from
-# this source tree: the engine's environment, where the probe runs, does not install it.
-_STATS = importlib.util.spec_from_file_location(
-    "flatshare_stats",
-    Path(__file__).resolve().parents[4] / "flatshare_stats/src/flatshare_stats/__init__.py",
-)
-stats = importlib.util.module_from_spec(_STATS)
-_STATS.loader.exec_module(stats)
+from probe_engine import Engine, connect, metrics, read_engine, stats
 
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
 ENGINE = f"unix:{RUNTIME}/flatshare/engine.sock"  # the GPU node's engine socket
-FREE_BLOCKS = 24  # kv: left free by the priority-2 prompts; their decodes grow into them
+FREE_TOKENS = 384  # headroom for the background decodes, 24 blocks on the frozen box
 # prefill: each priority-2 prompt takes 625 blocks for every 2,275 of the pool, 10,000 tokens on the frozen box.
 PREFILL_BLOCKS, BOX_BLOCKS = 625, 2275
 BACKGROUND = {"kv": 2, "prefill": 3}  # the fewest priority-2 requests of each case
@@ -57,7 +44,6 @@ BACKGROUND = {"kv": 2, "prefill": 3}  # the fewest priority-2 requests of each c
 # still prefills, and the voice turn would find half the pool free.
 DECODE_TOKENS = 4096
 FIRST_TOKENS = 16  # the voice turn is timed to its first token and to its 16th
-CACHE_CONFIG = "vllm:cache_config_info"  # the pool's blocks and their size, as labels
 CALL = (
     "the call is about a late order and the customer wants it moved to friday so check the address"
     " then confirm the time window and read back the total with tax before you say goodbye"
@@ -76,36 +62,17 @@ def background(
             f"a context of {max_model_len} tokens leaves no room for {DECODE_TOKENS} decoded tokens"
         )
     if case == "kv":
-        fill = num_gpu_blocks - 1 - FREE_BLOCKS  # less vLLM's null block
+        fill = num_gpu_blocks - 1 - FREE_TOKENS // block_size  # less vLLM's null block
         count = max(BACKGROUND["kv"], -(-fill // longest))
         # A prompt one token short of k blocks fills them with its first decoded token.
+        if fill // count < 1:
+            raise ValueError("the KV pool is too small for the voice turn and background prompts")
         return count, fill // count * block_size - 1
     blocks = BACKGROUND["prefill"] * (num_gpu_blocks * PREFILL_BLOCKS // BOX_BLOCKS)
+    if blocks < BACKGROUND["prefill"]:
+        raise ValueError("the KV pool is too small for the prefill case")
     count = max(BACKGROUND["prefill"], -(-blocks // longest))
     return count, blocks // count * block_size
-
-
-async def metrics(session: aiohttp.ClientSession, url: str) -> str:
-    async with session.get(f"{url}/metrics") as response:
-        return await response.text()
-
-
-async def engine(session: aiohttp.ClientSession, url: str) -> tuple[str, int, int, int]:
-    """The engine's model and context, from /v1/models, and its pool's blocks and block size, from its metrics."""
-    async with session.get(f"{url}/v1/models") as response:
-        card = (await response.json())["data"][0]
-    exposition = await metrics(session, url)
-    labels = next(
-        (labels for _, labels, _ in stats.metric_samples(exposition, (CACHE_CONFIG,))), None
-    )
-    if labels is None:
-        raise RuntimeError(f"{url}/metrics has no {CACHE_CONFIG}")
-    return (
-        card["id"],
-        int(card["max_model_len"]),
-        int(labels["num_gpu_blocks"]),
-        int(labels["block_size"]),
-    )
 
 
 async def engine_state(session: aiohttp.ClientSession, url: str, num_blocks: int) -> dict[str, int]:
@@ -120,8 +87,11 @@ async def engine_state(session: aiohttp.ClientSession, url: str, num_blocks: int
 
 
 def sample(exposition: str, name: str) -> float:
-    """A metric's value in a Prometheus exposition, summed over its label sets."""
-    return sum(value for _, _, value in stats.metric_samples(exposition, (name,)))
+    """The metric from this engine's only KV pool."""
+    values = [value for _, _, value in stats.metric_samples(exposition, (name,))]
+    if len(values) != 1:
+        raise ValueError(f"expected one sample of {name}, got {len(values)}")
+    return values[0]
 
 
 async def stream(
@@ -163,26 +133,37 @@ async def stream(
     return times
 
 
-def connect(address: str) -> tuple[aiohttp.ClientSession, str]:
-    """A session to the engine at ``address``, and the base of its requests' URLs: on the engine's socket, they
-    reach it whatever their host."""
-    socket = address.removeprefix("unix:") if address.startswith("unix:") else None
-    connector = aiohttp.UnixConnector(path=socket) if socket else None
-    session = aiohttp.ClientSession(connector=connector, timeout=aiohttp.ClientTimeout(total=None))
-    return session, "http://localhost" if socket else address
+async def wait_for_pressure(
+    session: aiohttp.ClientSession, url: str, engine: Engine, case: str, tasks: list[asyncio.Task]
+) -> dict[str, int]:
+    """Observe the admissions and KV headroom before sending the timed request."""
+    while True:
+        state = await engine_state(session, url, engine.num_gpu_blocks - 1)
+        if state["running"] == len(tasks) and (
+            case == "prefill" or state["free"] * engine.block_size <= FREE_TOKENS
+        ):
+            return state
+        if case == "kv" and state["running"] < len(tasks):
+            raise RuntimeError(
+                f"a priority-2 request stopped running before the pool filled ({state})"
+            )
+        if any(task.done() for task in tasks):
+            raise RuntimeError(f"background work ended before the {case} condition ({state})")
+        await asyncio.sleep(0.05)
 
 
-async def main(address: str, case: str, reply: int | None) -> None:
-    rng = random.Random()
+async def main(address: str, case: str, reply: int | None, seed: int | None = None) -> None:
+    rng = random.Random(seed)
     session, url = connect(address)
     async with session:
-        model, max_model_len, num_gpu_blocks, block_size = await engine(session, url)
+        engine = await read_engine(session, url)
+        model, num_gpu_blocks, block_size = engine.model, engine.num_gpu_blocks, engine.block_size
         num_blocks = num_gpu_blocks - 1  # less vLLM's null block
-        count, prompt_tokens = background(case, num_gpu_blocks, block_size, max_model_len)
+        count, prompt_tokens = background(case, num_gpu_blocks, block_size, engine.max_model_len)
         bodies = [
             {
                 "model": model,
-                "prompt": [rng.randrange(1000, 100_000) for _ in range(prompt_tokens)],
+                "prompt": [rng.choice(engine.token_ids) for _ in range(prompt_tokens)],
                 "max_tokens": DECODE_TOKENS,
                 "ignore_eos": True,
                 "priority": 2,
@@ -190,16 +171,6 @@ async def main(address: str, case: str, reply: int | None) -> None:
             for _ in range(count)
         ]
         started = [asyncio.Event() for _ in bodies]
-        background_tasks = [
-            asyncio.create_task(stream(session, url, "/v1/completions", body, first=event))
-            for body, event in zip(bodies, started, strict=True)
-        ]
-        if case == "kv":
-            with contextlib.suppress(TimeoutError):
-                await asyncio.wait_for(asyncio.gather(*(event.wait() for event in started)), 120)
-            if not all(event.is_set() for event in started):
-                sys.exit("probe: the priority-2 requests did not start decoding within 120 s")
-
         # A voice session's history that the engine has never seen, so nothing of it is cached,
         # ending on the caller's turn.
         words = CALL.split()
@@ -210,43 +181,45 @@ async def main(address: str, case: str, reply: int | None) -> None:
         ]
         tokenize = {"model": model, "messages": messages}
         async with session.post(f"{url}/tokenize", json=tokenize) as response:
+            response.raise_for_status()
             voice_tokens = (await response.json())["count"]
 
-        # kv: send the voice turn while the priority-2 requests all run and the pool is full: the engine
-        # reports it, so the probe does not rely on timing. Once they have grown into the free
-        # blocks, vLLM moves one of them back to waiting, and a voice turn would find room.
-        # prefill: send it once all of them run, a few chunks into their prompts.
-        while True:
-            state = await engine_state(session, url, num_blocks)
-            if state["running"] == count and (case == "prefill" or state["free"] <= FREE_BLOCKS):
-                break
-            if case == "kv" and state["running"] < count:
-                sys.exit(
-                    f"probe: a priority-2 request stopped running before the pool filled ({state})"
+        if case == "kv" and voice_tokens <= FREE_TOKENS:
+            raise ValueError(
+                f"the voice prompt ({voice_tokens} tokens) fits inside the KV headroom"
+            )
+        async with asyncio.timeout(180), asyncio.TaskGroup() as group:
+            tasks = [
+                group.create_task(stream(session, url, "/v1/completions", body, first=event))
+                for body, event in zip(bodies, started, strict=True)
+            ]
+            if case == "kv":
+                await asyncio.gather(*(event.wait() for event in started))
+
+            state = await wait_for_pressure(session, url, engine, case, tasks)
+            body = {"model": model, "messages": messages, "priority": 0}
+            if reply is None:
+                marks, body["max_tokens"] = (FIRST_TOKENS,), 2 * FIRST_TOKENS
+            else:
+                marks, body["max_tokens"], body["ignore_eos"] = (FIRST_TOKENS, reply), reply, True
+            ttft, *marked = await stream(session, url, "/v1/chat/completions", body, marks)
+            after = await engine_state(session, url, num_blocks)
+            timed = ", ".join(
+                f"{mark} tokens " + ("—" if seconds is None else f"{seconds * 1000:.0f} ms")
+                for mark, seconds in zip(marks, marked, strict=True)
+            )
+            print(
+                f"{case}: priority-0 TTFT {ttft * 1000:.0f} ms, {timed},"
+                f" for {voice_tokens} prompt tokens, sent with {state['running']} priority-2 requests of"
+                f" {prompt_tokens} tokens running and {state['free']} of {num_blocks} blocks free; after"
+                f" it, {after['running']} running and {after['waiting']} waiting"
+            )
+            if case == "prefill" and all(event.is_set() for event in started):
+                print(
+                    "probe: all priority-2 requests had their first token before the voice turn ended"
                 )
-            await asyncio.sleep(0.05)
-        body = {"model": model, "messages": messages, "priority": 0}
-        if reply is None:
-            marks, body["max_tokens"] = (FIRST_TOKENS,), 2 * FIRST_TOKENS
-        else:
-            marks, body["max_tokens"], body["ignore_eos"] = (FIRST_TOKENS, reply), reply, True
-        ttft, *marked = await stream(session, url, "/v1/chat/completions", body, marks)
-        after = await engine_state(session, url, num_blocks)
-        timed = ", ".join(
-            f"{mark} tokens " + ("—" if seconds is None else f"{seconds * 1000:.0f} ms")
-            for mark, seconds in zip(marks, marked, strict=True)
-        )
-        print(
-            f"{case}: priority-0 TTFT {ttft * 1000:.0f} ms, {timed},"
-            f" for {voice_tokens} prompt tokens, sent with {state['running']} priority-2 requests of"
-            f" {prompt_tokens} tokens running and {state['free']} of {num_blocks} blocks free; after"
-            f" it, {after['running']} running and {after['waiting']} waiting"
-        )
-        if case == "prefill" and all(event.is_set() for event in started):
-            print("probe: a priority-2 request had its first token before the voice turn ended")
-        for task in background_tasks:
-            task.cancel()
-        await asyncio.gather(*background_tasks, return_exceptions=True)
+            for task in tasks:
+                task.cancel()
 
 
 def reply_tokens(value: str) -> int:
@@ -268,5 +241,6 @@ if __name__ == "__main__":
     parser.add_argument(
         "--reply", type=reply_tokens, metavar="TOKENS", help="the voice turn's whole reply"
     )
+    parser.add_argument("--seed", type=int, help="draw the same prompts on each comparison arm")
     args = parser.parse_args()
-    asyncio.run(main(args.engine, args.case, args.reply))
+    asyncio.run(main(args.engine, args.case, args.reply, args.seed))

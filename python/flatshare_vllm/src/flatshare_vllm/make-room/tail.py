@@ -25,24 +25,13 @@ unix:$XDG_RUNTIME_DIR/flatshare/engine.sock 240 12 fresh``. ENGINE is the engine
 
 import argparse
 import asyncio
-import importlib.util
 import json
 import random
 import statistics
 import time
-from dataclasses import dataclass
-from pathlib import Path
 
 import aiohttp
-
-# flatshare-stats (python/flatshare_stats), the repository's one definition of the statistics it publishes, from
-# this source tree: the engine's environment, where the probe runs, does not install it.
-_STATS = importlib.util.spec_from_file_location(
-    "flatshare_stats",
-    Path(__file__).resolve().parents[4] / "flatshare_stats/src/flatshare_stats/__init__.py",
-)
-stats = importlib.util.module_from_spec(_STATS)
-_STATS.loader.exec_module(stats)
+from probe_engine import Engine, connect, read_engine, stats
 
 CALL = (
     "the order is late and the customer wants it moved to friday so check the address then confirm"
@@ -56,47 +45,17 @@ LONGEST_PROMPT = 30_000  # an agent's longest prompt
 BOX_AGENTS, BOX_POOL_TOKENS = 12, 36_400
 AGENT_THINK_S = (0, 3)  # an agent's thought after each turn
 CALL_START_S, CALL_GAP_S = (0, 4), (4, 8)  # a call's first turn, then the time between its turns
-CACHE_CONFIG = "vllm:cache_config_info"  # the pool's blocks and their size, as labels
 
 
-@dataclass(frozen=True)
-class Engine:
-    """The engine under the check: its URL, its model and context (/v1/models), and its KV pool in tokens."""
-
-    url: str
-    model: str
-    max_model_len: int
-    pool_tokens: int
-
-    @property
-    def prompt_scale(self) -> float:
-        """The agents' prompt sizes over the frozen box's: 1, unless the context cannot hold the longest and its reply."""
-        return min(1.0, (self.max_model_len - AGENT_TOKENS) / LONGEST_PROMPT)
-
-    @property
-    def agents(self) -> int:
-        """The agents that keep the frozen box's KV pressure: 12 on its pool, in proportion to the pool and inversely
-        to the prompts' scale."""
-        return max(1, round(BOX_AGENTS * self.pool_tokens / BOX_POOL_TOKENS / self.prompt_scale))
+def prompt_scale(engine: Engine) -> float:
+    """Keep the longest agent prompt and its reply inside the context."""
+    if engine.max_model_len <= AGENT_TOKENS:
+        raise ValueError(f"the context is too short for {AGENT_TOKENS} output tokens")
+    return min(1.0, (engine.max_model_len - AGENT_TOKENS) / LONGEST_PROMPT)
 
 
-async def read_engine(session: aiohttp.ClientSession, url: str) -> Engine:
-    """The engine's model and context, from /v1/models, and its pool, from its metrics."""
-    async with session.get(f"{url}/v1/models") as response:
-        card = (await response.json())["data"][0]
-    async with session.get(f"{url}/metrics") as response:
-        exposition = await response.text()
-    labels = next(
-        (labels for _, labels, _ in stats.metric_samples(exposition, (CACHE_CONFIG,))), None
-    )
-    if labels is None:
-        raise RuntimeError(f"{url}/metrics has no {CACHE_CONFIG}")
-    pool = int(labels["num_gpu_blocks"]) * int(labels["block_size"])
-    return Engine(url, card["id"], int(card["max_model_len"]), pool)
-
-
-def tokens(rng: random.Random, n: int) -> list[int]:
-    return [rng.randrange(1000, 100_000) for _ in range(n)]
+def agents_for_pool(engine: Engine) -> int:
+    return max(1, round(BOX_AGENTS * engine.pool_tokens / BOX_POOL_TOKENS / prompt_scale(engine)))
 
 
 async def agent(
@@ -110,13 +69,17 @@ async def agent(
     """Run an agent session until ``stop``; whether it got there, rather than stopping at a failed request. Each
     request it completes by ``stop`` adds its prompt's tokens to ``done``."""
     rng = random.Random(seed)
-    scale = engine.prompt_scale
+    scale = prompt_scale(engine)
 
     def size(low: int, high: int) -> int:
-        return rng.randrange(round(low * scale), round(high * scale))
+        least = max(1, round(low * scale))
+        return rng.randrange(least, max(least + 1, round(high * scale)))
 
-    context = tokens(rng, size(6000, 14000))
-    while time.time() < stop:
+    def tokens(n: int) -> list[int]:
+        return [rng.choice(engine.token_ids) for _ in range(n)]
+
+    context = tokens(size(6000, 14000))
+    while time.monotonic() < stop:
         body = {
             "model": engine.model,
             "prompt": context,
@@ -129,16 +92,16 @@ async def agent(
                 await response.read()
                 if response.status != 200:
                     return False
-        except aiohttp.ClientError:
+        except (aiohttp.ClientError, TimeoutError):
             return False
-        if done is not None and time.time() <= stop:
+        if done is not None and time.monotonic() <= stop:
             done.append(len(context))
         if fresh:  # E2's discriminating replay computes about 95% of its prompt tokens
-            context = tokens(rng, size(6000, LONGEST_PROMPT))
+            context = tokens(size(6000, LONGEST_PROMPT))
         else:
-            context = context + tokens(rng, size(1000, 4000))
+            context = context + tokens(size(1000, 4000))
             if len(context) > round(LONGEST_PROMPT * scale):
-                context = tokens(rng, size(6000, 14000))
+                context = tokens(size(6000, 14000))
         await asyncio.sleep(rng.uniform(*AGENT_THINK_S))
     return True
 
@@ -149,7 +112,7 @@ async def turn(
     """A call turn: its time in ms to its first token and to each token count in ``marks``, None for each it failed
     to reach (an error, or no such token within TIMEOUT_MS), and its reply. A chunk's usage counts the tokens so far;
     without usage, each chunk with content counts one."""
-    started = time.time()
+    started = time.monotonic()
     times: list[float | None] = [None] * (1 + len(marks))
     reply: list[str] = []
     count = 0
@@ -167,7 +130,7 @@ async def turn(
                     delta = (chunk.get("choices") or [{}])[0].get("delta", {}).get("content")
                     usage = chunk.get("usage")
                     count = usage.get("completion_tokens", count) if usage else count + bool(delta)
-                    now = (time.time() - started) * 1000
+                    now = (time.monotonic() - started) * 1000
                     if delta:
                         reply.append(delta)
                         if times[0] is None:
@@ -219,7 +182,7 @@ async def call(
         }
     ]
     await asyncio.sleep(rng.uniform(*CALL_START_S))
-    while time.time() < stop:
+    while time.monotonic() < stop:
         if hint is not None:
             task = asyncio.create_task(announce(session, engine, list(messages)))
             hints.add(task)
@@ -239,7 +202,7 @@ async def call(
                 "ignore_eos": True,
                 "stream_options": {"include_usage": True, "continuous_usage_stats": True},
             }
-        started = time.time()
+        started = time.time()  # UTC for the record; turn() times latency on the monotonic clock
         times, text = await turn(session, engine.url, body, marks)
         turns.append(times)
         at = f"{time.strftime('%H:%M:%S', time.gmtime(started))}.{int(started % 1 * 1000):03d}"
@@ -261,7 +224,7 @@ async def announce(session: aiohttp.ClientSession, engine: Engine, messages: lis
     try:
         async with session.post(f"{engine.url}/v1/chat/completions", json=body) as response:
             await response.read()
-    except aiohttp.ClientError:
+    except (aiohttp.ClientError, TimeoutError):
         pass
 
 
@@ -310,15 +273,6 @@ def throughput(done: list[int], seconds: float) -> str:
     )
 
 
-def connect(engine: str) -> tuple[aiohttp.ClientSession, str]:
-    """A session to the engine at ``engine``, and the base of its requests' URLs: on the engine's socket, they reach
-    it whatever their host."""
-    socket = engine.removeprefix("unix:") if engine.startswith("unix:") else None
-    connector = aiohttp.UnixConnector(path=socket) if socket else None
-    session = aiohttp.ClientSession(connector=connector, timeout=aiohttp.ClientTimeout(total=None))
-    return session, "http://localhost" if socket else engine
-
-
 async def main(
     address: str,
     seconds: float,
@@ -332,8 +286,8 @@ async def main(
     session, url = connect(address)
     async with session:
         engine = await read_engine(session, url)
-        count = engine.agents if agents is None else agents
-        scale = engine.prompt_scale
+        count = agents_for_pool(engine) if agents is None else agents
+        scale = prompt_scale(engine)
         prompts = f"{round(6000 * scale):,}-{round(LONGEST_PROMPT * scale):,}"
         print(
             f"tail: {count} agents with {'fresh' if fresh else 'growing'} prompts of {prompts} tokens beside 2 calls"
@@ -342,7 +296,7 @@ async def main(
             + ("" if hint is None else f"; each turn announced {hint:.0f} ms ahead"),
             flush=True,
         )
-        stop = time.time() + seconds
+        stop = time.monotonic() + seconds
         agents_ran = await asyncio.gather(
             *(agent(session, engine, 100 + i, stop, fresh, done) for i in range(count)),
             *(call(session, engine, i, stop, turns, reply, hint) for i in (1, 2)),

@@ -38,4 +38,5 @@ test = ["pytest>=8,<10", "aiohttp>=3.14,<4"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["src/flatshare_vllm/make-room"]
 addopts = "-p no:cacheprovider"

@@ -33,7 +33,9 @@ def tail():
 @pytest.fixture
 def box(tail):
     """The frozen box's engine: Qwen3-4B's 32,768-token context and a pool of 2,275 blocks of 16 tokens."""
-    return tail.Engine("http://engine", "Qwen/Qwen3-4B-Instruct-2507-FP8", 32768, 36_400)
+    return tail.Engine(
+        "http://engine", "Qwen/Qwen3-4B-Instruct-2507-FP8", 32768, 2275, 16, range(1000, 100_000)
+    )
 
 
 class Response:
@@ -206,7 +208,7 @@ def box_prompts(seed: int, fresh: bool, requests: int, scale: float = 1.0) -> li
 
 @pytest.mark.parametrize("fresh", [True, False])
 def test_the_frozen_box_keeps_its_agents_and_their_prompts(tail, box, monkeypatch, fresh):
-    assert (box.agents, box.prompt_scale) == (12, 1.0)
+    assert (tail.agents_for_pool(box), tail.prompt_scale(box)) == (12, 1.0)
     for seed in (100, 111):
         assert prompts(tail, monkeypatch, box, seed, fresh, 30) == box_prompts(seed, fresh, 30)
 
@@ -214,9 +216,11 @@ def test_the_frozen_box_keeps_its_agents_and_their_prompts(tail, box, monkeypatc
 @pytest.mark.parametrize("fresh", [True, False])
 def test_a_short_context_shrinks_the_prompts_and_adds_agents(tail, monkeypatch, fresh):
     # A 3 GiB pool of Qwen3-4B's KV (1,365 blocks), its context cut to 16,384 tokens to fit it.
-    engine = tail.Engine("http://engine", "m", 16384, 1365 * 16)
-    assert engine.prompt_scale == pytest.approx(16336 / 30000)
-    assert engine.agents == 13  # 12 x 0.6 of the box's pool, over the prompts' scale of 0.54
+    engine = tail.Engine("http://engine", "m", 16384, 1365, 16, range(1000, 100_000))
+    assert tail.prompt_scale(engine) == pytest.approx(16336 / 30000)
+    assert (
+        tail.agents_for_pool(engine) == 13
+    )  # 12 x 0.6 of the box's pool, over the prompts' scale of 0.54
     lengths = prompts(tail, monkeypatch, engine, 100, fresh, 200)
     assert max(lengths) <= 16384 - tail.AGENT_TOKENS and min(lengths) >= 3267
     assert lengths == box_prompts(100, fresh, 200, 16336 / 30000)
@@ -224,7 +228,12 @@ def test_a_short_context_shrinks_the_prompts_and_adds_agents(tail, monkeypatch, 
 
 def test_a_larger_pool_adds_agents(tail):
     # Qwen3-14B's pool on the A100 40GB (117,344 tokens, the forecast's), at a 32,768-token context.
-    assert tail.Engine("http://engine", "m", 32768, 117_344).agents == 39
+    assert (
+        tail.agents_for_pool(
+            tail.Engine("http://engine", "m", 32768, 7334, 16, range(1000, 100_000))
+        )
+        == 39
+    )
 
 
 def test_a_whole_reply_is_timed_to_its_16th_and_last_token(tail):
