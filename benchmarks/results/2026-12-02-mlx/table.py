@@ -61,6 +61,38 @@ def scheduler_table():
         print(row(arm, [median(col) for col in columns[:5]] + [sum(col) for col in columns[5:]]))
 
 
+def prefill_table():
+    raw = (HERE / "runs/prefill-dispatch.txt").read_text()
+    trials = {}
+    for record in raw.split("# round ")[1:]:
+        header, result, counts = record.splitlines()
+        number, arm, _, trial, _, seed = header.split()
+        assert int(seed) == 100 * int(number) + int(trial)
+        probe = parse_probe(result)
+        streams = re.fullmatch(
+            r"probe: background streams with a first token: (\d+)/3 at dispatch, (\d+)/3 at reply end",
+            counts,
+        )
+        assert streams and probe.running == 3 and probe.marks[48] is not None
+        before, after = map(int, streams.groups())
+        assert 0 <= before < 3 and before <= after <= 3
+        key = (int(number), arm, int(trial))
+        assert key not in trials
+        trials[key] = before, probe.marks[48]
+    assert len(trials) == 32
+    measured = [before for (_, _, trial), (before, _) in trials.items() if trial > 0]
+    print(
+        f"In {measured.count(2)} of {len(measured)} measured trials, two of the three background "
+        "streams had delivered a first token at dispatch."
+    )
+    print()
+    print("| Round | Stock 48 tokens (ms) | Make-room 48 tokens (ms) |")
+    print("|---|---:|---:|")
+    for number in range(1, 5):
+        times = [median(trials[number, arm, i][1] for i in (1, 2, 3)) for arm in ("stock", "room")]
+        print(row(str(number), times))
+
+
 def voice_table():
     print(
         "| Restaurant calls | Turns | Interruptions | Audio replies expected | Missing | "
@@ -156,6 +188,7 @@ def step_table():
 if __name__ == "__main__":
     tables = {
         "scheduler": scheduler_table,
+        "prefill": prefill_table,
         "voice": voice_table,
         "steps": step_table,
         "arrivals": arrivals_table,

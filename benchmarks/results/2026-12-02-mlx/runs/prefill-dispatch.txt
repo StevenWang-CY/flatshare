@@ -1,0 +1,96 @@
+# round 1 stock trial 0 seed 100
+prefill: priority-0 TTFT 372 ms, 16 tokens 548 ms, 48 tokens 923 ms, for 747 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 247 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 1/3 at dispatch, 3/3 at reply end
+# round 1 stock trial 1 seed 101
+prefill: priority-0 TTFT 356 ms, 16 tokens 546 ms, 48 tokens 938 ms, for 749 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 3/3 at reply end
+# round 1 stock trial 2 seed 102
+prefill: priority-0 TTFT 355 ms, 16 tokens 532 ms, 48 tokens 916 ms, for 747 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 3/3 at reply end
+# round 1 stock trial 3 seed 103
+prefill: priority-0 TTFT 345 ms, 16 tokens 522 ms, 48 tokens 901 ms, for 749 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 3/3 at reply end
+# round 1 room trial 0 seed 100
+prefill: priority-0 TTFT 119 ms, 16 tokens 281 ms, 48 tokens 626 ms, for 747 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 2/3 at reply end
+# round 1 room trial 1 seed 101
+prefill: priority-0 TTFT 101 ms, 16 tokens 262 ms, 48 tokens 607 ms, for 749 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 2/3 at reply end
+# round 1 room trial 2 seed 102
+prefill: priority-0 TTFT 102 ms, 16 tokens 263 ms, 48 tokens 609 ms, for 747 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 2/3 at reply end
+# round 1 room trial 3 seed 103
+prefill: priority-0 TTFT 105 ms, 16 tokens 266 ms, 48 tokens 626 ms, for 749 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 2/3 at reply end
+# round 2 room trial 0 seed 200
+prefill: priority-0 TTFT 120 ms, 16 tokens 282 ms, 48 tokens 632 ms, for 751 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 247 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 2/3 at reply end
+# round 2 room trial 1 seed 201
+prefill: priority-0 TTFT 103 ms, 16 tokens 266 ms, 48 tokens 613 ms, for 749 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 2/3 at reply end
+# round 2 room trial 2 seed 202
+prefill: priority-0 TTFT 102 ms, 16 tokens 264 ms, 48 tokens 612 ms, for 748 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 2/3 at reply end
+# round 2 room trial 3 seed 203
+prefill: priority-0 TTFT 104 ms, 16 tokens 266 ms, 48 tokens 613 ms, for 747 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 2/3 at reply end
+# round 2 stock trial 0 seed 200
+prefill: priority-0 TTFT 352 ms, 16 tokens 530 ms, 48 tokens 927 ms, for 751 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 3/3 at reply end
+# round 2 stock trial 1 seed 201
+prefill: priority-0 TTFT 353 ms, 16 tokens 533 ms, 48 tokens 911 ms, for 749 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 3/3 at reply end
+# round 2 stock trial 2 seed 202
+prefill: priority-0 TTFT 343 ms, 16 tokens 520 ms, 48 tokens 899 ms, for 748 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 3/3 at reply end
+# round 2 stock trial 3 seed 203
+prefill: priority-0 TTFT 346 ms, 16 tokens 525 ms, 48 tokens 903 ms, for 747 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 3/3 at reply end
+# round 3 stock trial 0 seed 300
+prefill: priority-0 TTFT 369 ms, 16 tokens 547 ms, 48 tokens 926 ms, for 748 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 247 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 1/3 at dispatch, 3/3 at reply end
+# round 3 stock trial 1 seed 301
+prefill: priority-0 TTFT 342 ms, 16 tokens 520 ms, 48 tokens 900 ms, for 747 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 3/3 at reply end
+# round 3 stock trial 2 seed 302
+prefill: priority-0 TTFT 344 ms, 16 tokens 522 ms, 48 tokens 901 ms, for 749 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 3/3 at reply end
+# round 3 stock trial 3 seed 303
+prefill: priority-0 TTFT 340 ms, 16 tokens 518 ms, 48 tokens 897 ms, for 750 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 3/3 at reply end
+# round 3 room trial 0 seed 300
+prefill: priority-0 TTFT 122 ms, 16 tokens 284 ms, 48 tokens 631 ms, for 748 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 247 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 1/3 at dispatch, 2/3 at reply end
+# round 3 room trial 1 seed 301
+prefill: priority-0 TTFT 102 ms, 16 tokens 264 ms, 48 tokens 611 ms, for 747 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 2/3 at reply end
+# round 3 room trial 2 seed 302
+prefill: priority-0 TTFT 100 ms, 16 tokens 263 ms, 48 tokens 610 ms, for 749 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 2/3 at reply end
+# round 3 room trial 3 seed 303
+prefill: priority-0 TTFT 102 ms, 16 tokens 264 ms, 48 tokens 612 ms, for 750 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 2/3 at reply end
+# round 4 room trial 0 seed 400
+prefill: priority-0 TTFT 117 ms, 16 tokens 280 ms, 48 tokens 628 ms, for 747 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 2/3 at reply end
+# round 4 room trial 1 seed 401
+prefill: priority-0 TTFT 101 ms, 16 tokens 264 ms, 48 tokens 611 ms, for 751 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 2/3 at reply end
+# round 4 room trial 2 seed 402
+prefill: priority-0 TTFT 104 ms, 16 tokens 266 ms, 48 tokens 614 ms, for 749 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 2/3 at reply end
+# round 4 room trial 3 seed 403
+prefill: priority-0 TTFT 102 ms, 16 tokens 265 ms, 48 tokens 614 ms, for 747 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 2/3 at reply end
+# round 4 stock trial 0 seed 400
+prefill: priority-0 TTFT 357 ms, 16 tokens 535 ms, 48 tokens 913 ms, for 747 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 3/3 at reply end
+# round 4 stock trial 1 seed 401
+prefill: priority-0 TTFT 349 ms, 16 tokens 528 ms, 48 tokens 911 ms, for 751 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 3/3 at reply end
+# round 4 stock trial 2 seed 402
+prefill: priority-0 TTFT 347 ms, 16 tokens 525 ms, 48 tokens 910 ms, for 749 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 3/3 at reply end
+# round 4 stock trial 3 seed 403
+prefill: priority-0 TTFT 363 ms, 16 tokens 541 ms, 48 tokens 922 ms, for 747 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 247 of 584 blocks free; after it, 3 running and 0 waiting
+probe: background streams with a first token: 2/3 at dispatch, 3/3 at reply end

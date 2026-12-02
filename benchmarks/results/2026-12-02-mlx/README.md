@@ -1,7 +1,7 @@
 # Priority scheduling on an Apple M5 Max
 
 In four paired rounds on one M5 Max, make-room admitted a voice-sized request sooner when coding requests occupied
-the KV cache. It also finished a 48-token reply sooner while the coding requests were prefilling. Background
+the KV cache. It also finished a 48-token reply sooner in the prefill workload. Background
 throughput varied across rounds. The paired results include the cost to the other users of the GPU.
 
 ## What ran
@@ -19,11 +19,15 @@ The stock and make-room order alternated by round. Each arm started a new engine
 probes and closed-loop tail workload, in that order. Both arms saw the same prompt seeds in each pair. Seeded input
 controls the prompts. Autoregressive continuations and the number of turns completed by the closed-loop workload can
 differ between arms. The first trial of each pressure case per arm is the warmup. All eight warmups per case are in
-the raw files. Every scheduled pressure trial reached its firing condition.
+the raw files. Every KV trial reached the free-block threshold.
 
 In the KV case three requests held 2,975 prompt tokens apiece and were decoding. The realtime request arrived with
-at most 24 of 584 usable blocks free. In the prefill case three agents had 2,560 prompt tokens apiece. The tail
-workload ran two simulated chat sessions and four closed-loop agents for 45 seconds per arm. Its agent prompts were
+at most 24 of 584 usable blocks free. In the prefill case the probe waited for three agents with 2,560 prompt
+tokens apiece to be running. In round four on stock vLLM, all three had delivered a first token by the
+post-reply check in every trial. The logs do not timestamp the last agent's first token relative to voice
+dispatch. The [follow-up measurement](#prefill-at-dispatch) records that state directly.
+
+The tail workload ran two simulated chat sessions and four closed-loop agents for 45 seconds per arm. Its agent prompts were
 fresh, 1,629–8,144 tokens, with 48 generated tokens per completed request. Speech inference was idle during these
 tests. The workstation also ran development builds and CPU tests during the later rounds. Absolute throughput slowed
 in both arms, which is one reason to read the paired rows.
@@ -48,10 +52,34 @@ level requires sustained measurements of audio arriving back at the caller.
 | stock | 1851.5 | 1107.5 | 1287 | 2415 | 0.845 | 50 | 0 | 0 |
 | room | 127 | 657.5 | 119.5 | 608.5 | 0.855 | 57 | 0 | 0 |
 
-The KV first token, time to 48 tokens during prefill, and tail p95 all improved in every pair. The agents completed
+The KV first token, time to 48 tokens in the prefill workload, and tail p95 all improved in every pair. The agents completed
 fewer requests in two rounds, more in one, and the same number in one. Across the four equal-length windows they
 completed 155 stock and 153 with make-room. These data support a latency benefit. The throughput difference is
 small relative to its variation across rounds.
+
+### Prefill at dispatch
+
+A second collection ran the prefill case alone with the client from `fb5b282`. The engine settings, prompts
+and seeds match the original four pairs. Each arm started a fresh engine. Trial zero warmed it, and trials one
+through three set the round's median. Stock ran first in odd rounds and make-room first in even rounds. The
+client recorded each background stream's first-token state immediately before submitting the realtime request
+and again when the reply reached 48 tokens.
+
+In 24 of 24 measured trials, two of the three background streams had delivered a first token at dispatch.
+
+| Round | Stock 48 tokens (ms) | Make-room 48 tokens (ms) |
+|---|---:|---:|
+| 1 | 916 | 609 |
+| 2 | 903 | 613 |
+| 3 | 900 | 611 |
+| 4 | 911 | 614 |
+
+With one agent stream still waiting for its first token at dispatch, the median 48-token reply took
+609–614 ms with make-room and 900–916 ms on stock. These counts describe what the client had received.
+The device may already have computed a token in transit. [All 32 trials, including warmups](runs/prefill-dispatch.txt)
+
+To repeat this check, use the arm order and seeds below, run only `prefill`, and restart the engine before each arm.
+Rebuild the table with `python3 benchmarks/results/2026-12-02-mlx/table.py prefill`.
 
 ## Choosing a step cap
 
