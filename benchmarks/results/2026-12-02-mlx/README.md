@@ -211,6 +211,10 @@ Recompute the voice table with `python3 benchmarks/results/2026-12-02-mlx/table.
 `flatshare-voice bots --corpus CORPUS --callers 1 --turns 10 --warmup-turns 1 --barge-in 0.25 --in-order --seed 26
 --out RUN` for each condition. For the loaded room use the coding command above with `--num-prompts 440`.
 
+These calls used the microphone profile's 3.0 s maximum endpointing delay. The
+[follow-up on first audible speech](../2026-12-02-voice-endpointing/README.md) matches the caller's
+two slowest replies to the worker's stage timings and repeats the load with a shorter deadline.
+
 ### Arrivals at the one-call limit
 
 An eight-minute Poisson arrival window exercised the single call slot while four coding requests stayed in flight.

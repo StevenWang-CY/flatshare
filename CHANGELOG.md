@@ -7,6 +7,11 @@ headline in rounds, and [BENCHMARKS.md](docs/BENCHMARKS.md) has every run.
 
 ## Unreleased
 
+- The portable voice profile gives a caller 2.25 s to continue when the turn detector expects more speech.
+  On an M5 Max with four coding requests in flight, first-audio p95 across 48 replies per setting fell from
+  3.062 to 2.899 s. Coding output during calls was 85.70 and 85.39 tokens/s. Set
+  `voice.endpointing_max_delay_s` to 3.0 to use the previous deadline.
+  [Stage timings, paired rooms and pause tests](benchmarks/results/2026-12-02-voice-endpointing/README.md)
 - On an M5 Max, mixed-load first-token p95 fell from 1,287 ms to 119.5 ms across four paired runs. The record
   includes coding throughput, caller-side audio, capacity refusals and recovery after a forced process exit.
   [M5 Max measurements](benchmarks/results/2026-12-02-mlx/README.md)

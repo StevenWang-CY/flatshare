@@ -62,6 +62,7 @@ A record is frozen once a release carries it ([CONTRIBUTING.md](../../CONTRIBUTI
 
 | Record | What it holds |
 |---|---|
+| [`2026-12-02-voice-endpointing`](2026-12-02-voice-endpointing/README.md) | M5 Max first-audio latency by stage, coding throughput under four concurrent requests and pauses inside an utterance |
 | [`2026-10-28-endpointing`](2026-10-28-endpointing/README.md) | The endpointing sweep: shorter silence against lines answered too soon |
 | [`2026-10-27-cpu-audio`](2026-10-27-cpu-audio/README.md) | Speech recognition and synthesis on the CPU, and what that would cost the calls |
 | [`2026-10-27-quality`](2026-10-27-quality/README.md) | The quality gate's screen of the served model on a useful pair of jobs |

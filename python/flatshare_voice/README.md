@@ -46,7 +46,7 @@ take, stops it before it registers, with a journal line that names the setting.
 | `FLATSHARE_VOICE_DRAIN` | Serve mode: while this file exists the worker takes no new call |
 | `FLATSHARE_NODE_BINDING` | Overrides `voice.node_binding`. Use `on` for gateway placement and `off` for fixed speech sockets. The reference profile uses placement. The portable profile and bench mode use fixed sockets. [Nodes](#nodes) |
 
-Experiments end a turn a fixed delay after the end of speech (`FLATSHARE_TURN_DETECTION=vad`, the `vad-turns` variant),
+E2 ended a turn a fixed delay after the end of speech (`FLATSHARE_TURN_DETECTION=vad`, the `vad-turns` variant),
 the same for every arm. LiveKit's end-of-turn model waited its 3 s maximum on about one synthesized turn in six, a mode
 in voice-to-voice latency unrelated to serving. Preemptive generation, which starts the reply from the final transcript
 before the turn's end is confirmed, is one of E2's factors.
@@ -80,8 +80,11 @@ interruptions by VAD and no AEC warm-up. Serve mode defaults to `microphone`. Th
 that profile with synthesized audio in LiveKit rooms. Room noise, loudspeaker echo and human turn-taking still
 require a physical microphone test. [M5 Max voice measurements](../../benchmarks/results/2026-12-02-mlx/README.md#voice-calls-and-recovery)
 
-- **The end of a turn** is the end-of-turn model's, since people pause inside a sentence, and `vad` is refused with it.
-  Endpointing is pinned to 0.5 s at least and 3 s at most, LiveKit's values with VAD turns, which every E2 point ran.
+- **The end of a turn.** The local model listens for whether a speaker has finished. The microphone profile waits
+  at least 0.5 s when it detects a complete turn. When it expects more speech, the portable serving profile
+  allows 2.25 s and profiles that omit `voice.endpointing_max_delay_s` allow 3.0 s. Both timers start at
+  the worker's estimate of the end of speech. The status file records the configured maximum.
+  [Measured latency and pauses inside requests](../../benchmarks/results/2026-12-02-voice-endpointing/README.md)
 - **Speech and interruptions.** Silero needs an activation of 0.6 and 0.1 s of speech to count speech, and an
   interruption 0.6 s of it, so that a click is no barge-in. An interruption no transcript follows within 2 s is taken
   for a false one, and the agent resumes.

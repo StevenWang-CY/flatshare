@@ -7,7 +7,7 @@ on the GPU node.
 
 It runs in one of two modes (``FLATSHARE_VOICE_MODE``):
 
-- ``bench``, the default and what every measurement ran: the worker takes every call LiveKit
+- ``bench``, the default for scheduler experiments: the worker takes every call LiveKit
   dispatches, its load always 0, so that other tenants' CPU load on a shared host cannot drain it.
 - ``serve``: call-capacity admission (:mod:`.admission`). The serving profile
   (``FLATSHARE_SERVING_PROFILE``, a serving profile's serving.json) names the calls the measured
@@ -33,11 +33,11 @@ keeps LiveKit's defaults with two settings pinned:
 end-of-turn model, LiveKit's AEC warm-up for the echo of a loudspeaker, and a VAD and interruptions
 that a noisy room trips less. The M5 Max caller tests used this profile with synthesized audio.
 
-Experiments use ``FLATSHARE_TURN_DETECTION=vad`` instead: the end of a turn is then a fixed delay after
-the end of speech, the same for every arm, so voice-to-voice latency moves only with serving. The
-end-of-turn model waits up to the endpointing maximum (3 s) whenever it judges a line unfinished,
-which on synthesized callers happened on about one turn in six (W1) and would hide serving effects
-in the tail. ``FLATSHARE_PREEMPTIVE_GENERATION=false`` turns off LiveKit's preemptive generation, which
+E2 used ``FLATSHARE_TURN_DETECTION=vad`` to end turns a fixed delay after speech. Each arm used
+the same delay to isolate the effect of serving on voice-to-voice latency. The
+end-of-turn model waits up to the microphone profile's maximum while a line sounds unfinished.
+A serving profile can set this deadline in seconds with ``voice.endpointing_max_delay_s``.
+``FLATSHARE_PREEMPTIVE_GENERATION=false`` turns off LiveKit's preemptive generation, which
 starts the reply from the final transcript before the end of the turn is confirmed: one of E2's
 factors. ``FLATSHARE_TURN_HINTS=true`` (the serving profile's voice ``turn_hints`` in serve mode)
 announces each turn to the engine when the user stops speaking, a recognition's round trip before
@@ -143,9 +143,7 @@ SERVES = frozenset({"start", "dev", "console", "connect"})
 """LiveKit's worker commands that run the agent's sessions, for which :func:`main` reads the settings."""
 
 MAX_DELAY_S = 3.0
-"""The longest endpointing delay, LiveKit's default ``max_delay`` with VAD turns and serve mode's pin (with the
-end-of-turn model LiveKit's own is 2.5): the most a turn's end may wait, and so the most either of the endpointing
-settings may set."""
+"""Upper bound for the minimum-delay and VAD-silence sweep settings, in seconds."""
 
 AUDIO: dict[str, dict[str, Any]] = {
     # The measurement bots' audio, as every E2 point ran: files played into the room, so no echo and no room noise.
@@ -167,7 +165,6 @@ AUDIO: dict[str, dict[str, Any]] = {
     # the namespace cannot reach; the room input's gain control is LiveKit's default.
     "microphone": {
         "vad": {"activation_threshold": 0.6, "min_speech_duration": 0.1},
-        # The measured delays, pinned: LiveKit's defaults for the end-of-turn model (0.3 s, 2.5 s) were never run.
         "endpointing": {"mode": "fixed", "min_delay": 0.5, "max_delay": 3.0},
         "interruption": {
             "mode": "vad",
@@ -251,6 +248,14 @@ class Settings:
                 "FLATSHARE_NODE_BINDING=on asks the gateway for each call's node, and FLATSHARE_LLM_UDS "
                 "bypasses it for an engine's tunnel: set FLATSHARE_NODE_BINDING=off"
             )
+        min_delay = _bounded(env, "FLATSHARE_ENDPOINTING_MIN_DELAY", 0.0, MAX_DELAY_S)
+        max_delay = serving.get("endpointing_max_delay_s")
+        if max_delay is not None:
+            # LiveKit 1.8.8 uses 0.3 s with the streaming turn model and 0.5 s with VAD.
+            default_floor = 0.5 if turn_detection == "vad" else 0.3
+            floor = (AUDIO[audio]["endpointing"] or {}).get("min_delay", default_floor)
+            if max_delay < (floor if min_delay is None else min_delay):
+                raise ValueError("voice.endpointing_max_delay_s is below the endpointing minimum")
         return cls(
             llm_uds=env["FLATSHARE_LLM_UDS"],
             stt_uds=env["FLATSHARE_STT_UDS"],
@@ -274,9 +279,7 @@ class Settings:
             drain_file=env.get("FLATSHARE_VOICE_DRAIN") or None,
             serving=serving,
             node_binding=binding == "on",
-            endpointing_min_delay=_bounded(
-                env, "FLATSHARE_ENDPOINTING_MIN_DELAY", 0.0, MAX_DELAY_S
-            ),
+            endpointing_min_delay=min_delay,
             vad_min_silence=_bounded(
                 env, "FLATSHARE_VAD_MIN_SILENCE", 0.0, MAX_DELAY_S, low_ok=False
             ),
@@ -296,6 +299,8 @@ class Settings:
             "preemptive_generation": {"enabled": self.preemptive_generation},
         }
         endpointing = dict(audio["endpointing"] or {})
+        if "endpointing_max_delay_s" in self.serving:
+            endpointing["max_delay"] = self.serving["endpointing_max_delay_s"]
         if self.endpointing_min_delay is not None:
             # LiveKit fills the keys left out with its defaults for the turn detection: the fixed mode, and 3 s at most
             # with VAD turns (2.5 with the end-of-turn model).
@@ -336,6 +341,7 @@ class Settings:
             "profile": self.serving.get("profile"),
             "node_binding": self.node_binding,
             "endpointing_min_delay": self.endpointing_min_delay,
+            "endpointing_max_delay_s": self.serving.get("endpointing_max_delay_s"),
             "vad_min_silence": self.vad_min_silence,
         }
 
@@ -378,7 +384,15 @@ def _serving(env: Mapping[str, str]) -> dict[str, Any]:
         if not isinstance(value, bool):
             raise ValueError(f"FLATSHARE_SERVING_PROFILE {path}: voice.{key} must be true or false")
         options[key] = value
-    return {"max_calls": max_calls, "audio": audio, "profile": profile.get("profile"), **options}
+    result = {"max_calls": max_calls, "audio": audio, "profile": profile.get("profile"), **options}
+    if "endpointing_max_delay_s" in voice:
+        maximum = voice["endpointing_max_delay_s"]
+        if type(maximum) not in (float, int) or not 0 < maximum <= sys.float_info.max:
+            raise ValueError(
+                f"{path}: voice.endpointing_max_delay_s must be a positive finite number"
+            )
+        result["endpointing_max_delay_s"] = maximum
+    return result
 
 
 def _choice(env: Mapping[str, str], name: str, choices: tuple[str, ...]) -> str:

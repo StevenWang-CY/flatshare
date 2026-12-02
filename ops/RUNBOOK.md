@@ -309,7 +309,7 @@ restart:
 
 | Variant | What it sets | For |
 |---|---|---|
-| `vad-turns` | Fixed endpointing (`FLATSHARE_TURN_DETECTION=vad`) | Every experiment, since LiveKit's end-of-turn model waits 3 s on some synthesized turns ([BENCHMARKS.md](../docs/BENCHMARKS.md#what-does-agent-load-do-to-a-voice-turn-on-the-same-gpu)) |
+| `vad-turns` | Fixed endpointing (`FLATSHARE_TURN_DETECTION=vad`) | E2's scheduler comparisons used the same endpointing delay in each arm. [Voice pipeline measurements](../docs/BENCHMARKS.md#what-does-agent-load-do-to-a-voice-turn-on-the-same-gpu) |
 | `serve` | Serve mode, each call placed on a GPU node ([nodes](../python/flatshare_voice/README.md#nodes)) | Serving |
 | `no-preemptive-generation` | `FLATSHARE_PREEMPTIVE_GENERATION=false` | E2's factor |
 | `no-events` | `FLATSHARE_EVENTS=off` | Arm 9's ablation |
@@ -586,7 +586,7 @@ next, the worker's and LiveKit's ([Voice plane](#voice-plane)).
 | Symptom | Likely cause | Action |
 |---|---|---|
 | LiveKit is unreachable from the worker | The voice-plane namespace was restarted | `systemctl --user restart flatshare-voicenet flatshare-livekit`. Clients run inside it (`in-voicenet`) |
-| Some voice turns wait about 3 s before the agent answers | LiveKit's end-of-turn model waits its maximum delay | Link the `vad-turns` worker variant |
+| Final transcripts arrive promptly but some replies start seconds later | The turn detector expects the caller to continue | Compare `end_of_turn_ms` with `transcript_ms`. For microphone calls, set `voice.endpointing_max_delay_s` in the serving profile and replay representative pauses before shortening it. [M5 Max measurements](../benchmarks/results/2026-12-02-voice-endpointing/README.md) |
 | A caller run fails: "the agent never listened" | The worker is not registered, or LiveKit restarted under it | `journalctl --user -u flatshare-voice-worker -n 50`, then restart the worker |
 | The worker restarts every 5 s: "FLATSHARE_… must be …" or "… is not set" | A drop-in sets a value the worker does not take, or leaves out a socket ([the settings](../python/flatshare_voice/README.md#the-voice-agent)) | Fix the drop-in (`systemctl --user cat flatshare-voice-worker`), `systemctl --user daemon-reload`, restart |
 | In serve mode callers get no agent: "refusing a call: …" | The box is full ("2 of 2 calls in progress"), `/ready` fails ("the engine does not serve"), or a drain holds calls off ("draining: … exists") | `cat $XDG_RUNTIME_DIR/flatshare/voice-worker.json`. A drain file left by a manual `drain` takes `flatshare-release undrain` |

@@ -198,8 +198,54 @@ def test_portable_profile_routes_calls_directly_to_its_sockets():
     }
     config = Settings.from_env(env)
     assert not config.node_binding and config.check_speech_health
+    assert config.turn_handling()["endpointing"]["max_delay"] == 2.25
     assert worker.admission(config).place is None
     assert Settings.from_env({**env, "FLATSHARE_NODE_BINDING": "on"}).node_binding
+
+
+def test_profile_sets_the_microphone_deadline_and_retains_its_turn_detector(tmp_path):
+    profile = tmp_path / "voice.json"
+    voice = {"max_calls": 1, "audio": "microphone", "endpointing_max_delay_s": 1.5}
+    profile.write_text(json.dumps({"voice": voice}))
+    env = {**SOCKETS, "FLATSHARE_VOICE_MODE": "serve", "FLATSHARE_SERVING_PROFILE": str(profile)}
+    config = Settings.from_env(env)
+    handling = config.turn_handling()
+    assert isinstance(handling["turn_detection"], inference.TurnDetector)
+    assert handling["endpointing"] == {"mode": "fixed", "min_delay": 0.5, "max_delay": 1.5}
+    assert config.describe()["endpointing_max_delay_s"] == 1.5
+    with pytest.raises(ValueError, match="below the endpointing minimum"):
+        Settings.from_env({**env, "FLATSHARE_ENDPOINTING_MIN_DELAY": "1.6"})
+    del voice["endpointing_max_delay_s"]
+    profile.write_text(json.dumps({"voice": voice}))
+    assert Settings.from_env(env).turn_handling()["endpointing"]["max_delay"] == 3.0
+
+
+def test_synthetic_profile_respects_the_minimum_of_its_selected_detector(tmp_path):
+    profile = tmp_path / "voice.json"
+    voice = {"max_calls": 1, "audio": "synthetic", "endpointing_max_delay_s": 0.4}
+    profile.write_text(json.dumps({"voice": voice}))
+    env = {**SOCKETS, "FLATSHARE_VOICE_MODE": "serve", "FLATSHARE_SERVING_PROFILE": str(profile)}
+    assert Settings.from_env(env).turn_handling()["endpointing"] == {"max_delay": 0.4}
+    with pytest.raises(ValueError, match="below the endpointing minimum"):
+        Settings.from_env({**env, "FLATSHARE_TURN_DETECTION": "vad"})
+
+
+@pytest.mark.parametrize("maximum", [True, None, "1.5", 0, -1, float("nan"), float("inf"), 0.1])
+def test_invalid_endpointing_deadline_is_rejected_at_startup(tmp_path, maximum):
+    profile = tmp_path / "voice.json"
+    profile.write_text(
+        json.dumps(
+            {
+                "voice": {
+                    "max_calls": 1,
+                    "audio": "microphone",
+                    "endpointing_max_delay_s": maximum,
+                }
+            }
+        )
+    )
+    with pytest.raises(ValueError, match=r"voice\.endpointing_max_delay_s"):
+        settings(FLATSHARE_VOICE_MODE="serve", FLATSHARE_SERVING_PROFILE=str(profile))
 
 
 def test_bench_mode_takes_every_call_with_no_load_as_every_measurement_ran() -> None:
@@ -235,6 +281,7 @@ def test_serve_mode_admits_the_calls_its_serving_profile_names(tmp_path: Path) -
         "profile": "rtx-5060-ti-serve",
         "node_binding": True,  # serve mode asks the gateway for each call's node
         "endpointing_min_delay": None,  # the configuration's own
+        "endpointing_max_delay_s": None,
         "vad_min_silence": None,
     }
     # The synthetic callers in serve mode, for a soak of the serving configuration.

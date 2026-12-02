@@ -5,6 +5,7 @@
     "max_calls": 1,
     "audio": "microphone",
     "node_binding": false,
-    "check_speech_health": true
+    "check_speech_health": true,
+    "endpointing_max_delay_s": 2.25
   }
 }

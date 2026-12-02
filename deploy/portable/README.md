@@ -187,6 +187,12 @@ Start the worker in another terminal with the same LiveKit credentials, speech m
 paths. The portable profile admits one call and uses the configured speech sockets directly. The worker opens
 intake when the gateway and both speech endpoints are ready. [Worker settings](../../python/flatshare_voice/README.md)
 
+When the turn detector expects the caller to continue, the portable profile allows 2.25 s of silence
+from the last speech frame. Set `voice.endpointing_max_delay_s` in the worker profile to allow a
+longer pause. The earlier microphone profile used 3.0 s. The M5 Max tests replayed both complete
+questions and speakers resuming after a pause under four concurrent coding requests.
+[Caller latency and pause measurements](../../benchmarks/results/2026-12-02-voice-endpointing/README.md)
+
 ```sh
 export FLATSHARE_LLM_UDS="$node/gateway.sock" FLATSHARE_LLM_MODEL="$model"
 export FLATSHARE_VOICE_STATUS="$node/voice-status.json" FLATSHARE_VOICE_DRAIN="$node/drain"

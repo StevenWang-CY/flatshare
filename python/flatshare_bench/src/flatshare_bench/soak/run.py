@@ -236,6 +236,7 @@ def read_worker_status(path: Path, now: float | None = None) -> dict[str, Any] |
         "audio",
         "turn_detection",
         "endpointing_min_delay",
+        "endpointing_max_delay_s",
         "vad_min_silence",
         "node_binding",
         "profile",
