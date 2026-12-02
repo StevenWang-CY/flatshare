@@ -1,0 +1,24 @@
+prefill: priority-0 TTFT 204 ms, 16 tokens 381 ms, 48 tokens 748 ms, for 747 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 255 of 584 blocks free; after it, 3 running and 0 waiting
+tail: 4 agents with fresh prompts of 1,629-8,144 tokens beside 2 calls with 48-token replies, for 60 s; mlx-community/Qwen3-1.7B-4bit, a context of 8,192 tokens, a pool of 9,360
+06:31:46.315 call 1 ttft     45 ms, 16 tokens    192 ms, 48 tokens    489 ms
+06:31:49.602 call 2 ttft     42 ms, 16 tokens    135 ms, 48 tokens    330 ms
+06:31:52.971 call 1 ttft     44 ms, 16 tokens    202 ms, 48 tokens    525 ms
+06:31:54.044 call 2 ttft     42 ms, 16 tokens    137 ms, 48 tokens    341 ms
+06:31:57.983 call 1 ttft     62 ms, 16 tokens    233 ms, 48 tokens    557 ms
+06:31:59.803 call 2 ttft     98 ms, 16 tokens    237 ms, 48 tokens    529 ms
+06:32:05.239 call 1 ttft     88 ms, 16 tokens    188 ms, 48 tokens    416 ms
+06:32:05.632 call 2 ttft     64 ms, 16 tokens    161 ms, 48 tokens    362 ms
+06:32:11.712 call 1 ttft     97 ms, 16 tokens    290 ms, 48 tokens    593 ms
+06:32:13.626 call 2 ttft     90 ms, 16 tokens    227 ms, 48 tokens    470 ms
+06:32:18.247 call 1 ttft     95 ms, 16 tokens    195 ms, 48 tokens    407 ms
+06:32:21.917 call 2 ttft    105 ms, 16 tokens    216 ms, 48 tokens    420 ms
+06:32:25.679 call 1 ttft    109 ms, 16 tokens    208 ms, 48 tokens    418 ms
+06:32:29.403 call 2 ttft    124 ms, 16 tokens    227 ms, 48 tokens    440 ms
+06:32:30.935 call 1 ttft    152 ms, 16 tokens    256 ms, 48 tokens    473 ms
+06:32:35.524 call 2 ttft    147 ms, 16 tokens    362 ms, 48 tokens    595 ms
+06:32:35.646 call 1 ttft    154 ms, 16 tokens    263 ms, 48 tokens    494 ms
+06:32:41.813 call 2 ttft    176 ms, 16 tokens    281 ms, 48 tokens    640 ms
+06:32:42.176 call 1 ttft    162 ms, 16 tokens    270 ms, 48 tokens    486 ms
+replies: 19 turns, 16 tokens p50 227 p90 283 p95 297 max 362 ms, 48 tokens p50 473 p90 593 p95 600 max 640 ms
+agents: 38 requests in 60 s, 0.63 a second, with 2,913 prompt and 30 output tokens a second
+calls: 19 turns, 0 failed (counted at 30,000 ms), TTFT p50 97 p90 155 p95 163 max 176 ms; agents: 0 of 4 stopped early

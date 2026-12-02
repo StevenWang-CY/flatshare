@@ -1,0 +1,1 @@
+{"caller": 0, "turn": 0, "clip": "turn", "v2v_ms": 5485.2, "spoke_during_turn": false, "barge_in": false, "end_by": "state", "reply_audio_ms": 3959.9, "reply_pauses_ms": [1033.0], "received": {"samples": 238080, "concealed": 0, "silent_concealed": 0}}

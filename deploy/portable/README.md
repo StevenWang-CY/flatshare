@@ -24,7 +24,7 @@ physical device. Call admission and the caller-side audio measurements account f
 | Runtime | Installation | Evidence |
 |---|---|---|
 | NVIDIA CUDA | Native vLLM 0.32.0 or 0.33.0 for the driver and card | The RTX 5060 Ti and A100 SXM4 have end-to-end records in the [hardware guide](../../docs/HARDWARE.md). They used the configurations recorded there. |
-| Apple Metal / MLX | CPython 3.12 on macOS 15+ arm64, vLLM-Metal 0.33.0 | Measured on the M5 Max through the engine, gateway and LiveKit voice calls. |
+| Apple Metal / MLX | CPython 3.12 on macOS 15+ arm64, vLLM-Metal 0.33.0 | [M5 Max comparison and voice calls](../../benchmarks/results/2026-12-02-mlx/README.md). |
 | AMD ROCm, Intel XPU | A release-matched vLLM build for a device supported by that backend | The 0.33.0 ROCm 7.2, ROCm 10.0 and XPU wheels build the identical scheduler module as Metal. Device execution is unmeasured. |
 
 The runtime determines which cards, checkpoints, precision and attention kernels it supports. The portable settings
@@ -234,6 +234,11 @@ drain active calls using `FLATSHARE_VOICE_DRAIN`, stop the services, and start t
 and checkpoint together. Restoring that set and the existing node configuration rolls the service back.
 
 ## Qualify a deployment
+
+On the M5 Max with the pinned 1.7B checkpoint and four coding clients, `--max-num-batched-tokens 512` processed
+17% more agent prompt tokens per second than the 256-token starting point. Both settings held engine first-token
+p95 within 139 ms across the two one-minute runs. The end-to-end voice measurements used 256. Requalify the step
+cap when the model, host or client mix changes. [Step-cap measurements](../../benchmarks/results/2026-12-02-mlx/README.md#choosing-a-step-cap)
 
 1. Verify the device in the engine worker log (on Metal, `MLX device set to: Device(gpu, 0)`). Inspect the engine's
    `/metrics` over its socket for the actual pool and block size. Send one request through the gateway and a call

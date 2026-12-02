@@ -1,0 +1,38 @@
+# prefill trial 0 seed 100
+prefill: priority-0 TTFT 348 ms, 16 tokens 524 ms, 48 tokens 899 ms, for 747 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+probe: a priority-2 request had its first token before the voice turn ended
+# prefill trial 1 seed 101
+prefill: priority-0 TTFT 366 ms, 16 tokens 540 ms, 48 tokens 914 ms, for 749 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 247 of 584 blocks free; after it, 3 running and 0 waiting
+probe: a priority-2 request had its first token before the voice turn ended
+# prefill trial 2 seed 102
+prefill: priority-0 TTFT 364 ms, 16 tokens 539 ms, 48 tokens 913 ms, for 747 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 247 of 584 blocks free; after it, 3 running and 0 waiting
+probe: a priority-2 request had its first token before the voice turn ended
+# prefill trial 3 seed 103
+prefill: priority-0 TTFT 376 ms, 16 tokens 552 ms, 48 tokens 928 ms, for 749 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 247 of 584 blocks free; after it, 3 running and 0 waiting
+probe: a priority-2 request had its first token before the voice turn ended
+# kv trial 0 seed 150
+kv: priority-0 TTFT 1567 ms, 16 tokens 1697 ms, 48 tokens 1977 ms, for 747 prompt tokens, sent with 3 priority-2 requests of 2975 tokens running and 24 of 584 blocks free; after it, 2 running and 1 waiting
+# kv trial 1 seed 151
+kv: priority-0 TTFT 1567 ms, 16 tokens 1698 ms, 48 tokens 1978 ms, for 752 prompt tokens, sent with 3 priority-2 requests of 2975 tokens running and 24 of 584 blocks free; after it, 2 running and 1 waiting
+# kv trial 2 seed 152
+kv: priority-0 TTFT 1580 ms, 16 tokens 1711 ms, 48 tokens 1992 ms, for 747 prompt tokens, sent with 3 priority-2 requests of 2975 tokens running and 24 of 584 blocks free; after it, 2 running and 1 waiting
+# kv trial 3 seed 153
+kv: priority-0 TTFT 1604 ms, 16 tokens 1737 ms, 48 tokens 2020 ms, for 747 prompt tokens, sent with 3 priority-2 requests of 2975 tokens running and 24 of 584 blocks free; after it, 2 running and 1 waiting
+# tail
+tail: 4 agents with fresh prompts of 1,629-8,144 tokens beside 2 calls with 48-token replies, for 45 s; mlx-community/Qwen3-1.7B-4bit, a context of 8,192 tokens, a pool of 9,360
+05:54:42.720 call 1 ttft    212 ms, 16 tokens    413 ms, 48 tokens   1151 ms
+05:54:46.006 call 2 ttft    615 ms, 16 tokens    745 ms, 48 tokens   1026 ms
+05:54:50.038 call 1 ttft    530 ms, 16 tokens    687 ms, 48 tokens   1036 ms
+05:54:51.144 call 2 ttft    173 ms, 16 tokens    577 ms, 48 tokens    846 ms
+05:54:55.558 call 1 ttft    368 ms, 16 tokens    544 ms, 48 tokens    906 ms
+05:54:57.405 call 2 ttft    951 ms, 16 tokens   1109 ms, 48 tokens   1461 ms
+05:55:03.162 call 1 ttft    177 ms, 16 tokens    864 ms, 48 tokens   1264 ms
+05:55:04.166 call 2 ttft     52 ms, 16 tokens    228 ms, 48 tokens   1356 ms
+05:55:10.482 call 1 ttft     57 ms, 16 tokens    954 ms, 48 tokens   1559 ms
+05:55:13.154 call 2 ttft    136 ms, 16 tokens    280 ms, 48 tokens    623 ms
+05:55:17.982 call 1 ttft    505 ms, 16 tokens    641 ms, 48 tokens    962 ms
+05:55:21.596 call 2 ttft    341 ms, 16 tokens    464 ms, 48 tokens    763 ms
+05:55:25.968 call 1 ttft     66 ms, 16 tokens    207 ms, 48 tokens   1208 ms
+replies: 13 turns, 16 tokens p50 577 p90 936 p95 1016 max 1109 ms, 48 tokens p50 1036 p90 1440 p95 1500 max 1559 ms
+agents: 48 requests in 45 s, 1.07 a second, with 5,070 prompt and 51 output tokens a second
+calls: 13 turns, 0 failed (counted at 30,000 ms), TTFT p50 212 p90 598 p95 749 max 951 ms; agents: 0 of 4 stopped early

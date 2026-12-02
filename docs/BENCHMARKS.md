@@ -37,6 +37,10 @@ through an SSH tunnel. The change is make-room, built from pull requests #65282 
 - [Does knowing when an agent returns help?](#does-knowing-when-an-agent-returns-help)
 - [How closely does the replay follow the traces?](#how-closely-does-the-replay-follow-the-traces)
 
+The [Apple M5 Max record](../benchmarks/results/2026-12-02-mlx/README.md) compares stock vLLM and the two scheduler
+rules on an MLX checkpoint, with device KV and synchronous scheduling. It also records LiveKit calls through MLX
+speech and an engine restart. Its within-device results use a different model and workload from the CUDA campaign.
+
 ## How is the frozen box set up?
 
 The engine's KV pool is fixed at 5 GiB, 36,400 tokens, beside a 20 GiB CPU tier in host RAM, and the three servers leave

@@ -1,0 +1,3 @@
+{"caller": 0, "turn": 0, "clip": "turn", "v2v_ms": 1798.6, "spoke_during_turn": false, "barge_in": false, "end_by": "state", "reply_audio_ms": 4731.0, "reply_pauses_ms": [961.4], "received": {"samples": 275040, "concealed": 0, "silent_concealed": 0}}
+{"caller": 0, "turn": 1, "clip": "turn", "v2v_ms": 1768.7, "spoke_during_turn": false, "barge_in": false, "end_by": "state", "reply_audio_ms": 4729.6, "reply_pauses_ms": [970.7], "received": {"samples": 275040, "concealed": 0, "silent_concealed": 0}}
+{"caller": 0, "turn": 2, "clip": "turn", "v2v_ms": 1669.8, "spoke_during_turn": false, "barge_in": false, "end_by": "state", "reply_audio_ms": 4738.1, "reply_pauses_ms": [970.8], "received": {"samples": 275040, "concealed": 0, "silent_concealed": 0}}

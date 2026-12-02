@@ -1,0 +1,15 @@
+# Before process-group ownership (0471ca5), SIGKILL of the frontend
+admission closed seconds 1.03
+gateway and voice recovered seconds 11.26
+old process group still had the engine core and the Python resource tracker after a 30-second wait
+
+# With process-group ownership (e094b0e), three independent SIGKILLs
+frontend admission closed seconds 1.87
+frontend old group emptied 4 processes 1.89
+frontend gateway and voice recovered seconds 11.0
+launcher admission closed seconds 0.82
+launcher old group emptied 4 processes 0.83
+launcher gateway and voice recovered seconds 10.98
+guardian admission closed seconds 0.84
+guardian old group emptied 4 processes 0.86
+guardian gateway and voice recovered seconds 11.01

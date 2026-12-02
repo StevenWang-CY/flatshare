@@ -4,7 +4,7 @@ Choose the deployment by what you want to run.
 
 | Deployment | Hardware and evidence | Entry point |
 |---|---|---|
-| A single engine and gateway, with optional speech | vLLM V1 on one device. Apple M5 Max has an MLX hardware record. ROCm and Intel XPU require qualification on the intended device. | [Portable node](../deploy/portable/README.md) |
+| A single engine and gateway, with optional speech | vLLM V1 on one device. The [M5 Max record](../benchmarks/results/2026-12-02-mlx/README.md) measures the two rules and exercises the full MLX voice stack. ROCm and Intel XPU require qualification on the intended device. | [Portable node](../deploy/portable/README.md) |
 | A managed voice and agent service | The RTX 5060 Ti profile includes the measured step model, CPU KV tier, speech budgets and release checks. | [Production](PRODUCTION.md) |
 | A like-for-like reproduction of the CUDA experiments | The supplied kit ran on an A100 SXM4 80 GB. Other card estimates are labeled below. | [Reproduce on another host](#running-on-another-gpu-step-by-step) |
 

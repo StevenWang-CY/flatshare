@@ -7,6 +7,9 @@ headline in rounds, and [BENCHMARKS.md](docs/BENCHMARKS.md) has every run.
 
 ## Unreleased
 
+- On an M5 Max, mixed-load first-token p95 fell from 1,287 ms to 119.5 ms across four paired runs. The record
+  includes coding throughput, caller-side audio, capacity refusals and recovery after a forced process exit.
+  [M5 Max measurements](benchmarks/results/2026-12-02-mlx/README.md)
 - The voice worker locks OpenTelemetry 1.45.3, which includes the fix for the tracing header parser.
   [Upstream advisory](https://github.com/advisories/GHSA-mf5v-w3w3-f6cg)
 - A single-node gateway and vLLM configuration can serve the two priority rules on native devices, including MLX on

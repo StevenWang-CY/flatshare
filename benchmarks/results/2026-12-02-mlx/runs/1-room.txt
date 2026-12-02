@@ -1,0 +1,36 @@
+# prefill trial 0 seed 100
+prefill: priority-0 TTFT 117 ms, 16 tokens 277 ms, 48 tokens 627 ms, for 747 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+# prefill trial 1 seed 101
+prefill: priority-0 TTFT 103 ms, 16 tokens 263 ms, 48 tokens 606 ms, for 749 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+# prefill trial 2 seed 102
+prefill: priority-0 TTFT 116 ms, 16 tokens 280 ms, 48 tokens 631 ms, for 747 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 231 of 584 blocks free; after it, 3 running and 0 waiting
+# prefill trial 3 seed 103
+prefill: priority-0 TTFT 118 ms, 16 tokens 279 ms, 48 tokens 623 ms, for 749 prompt tokens, sent with 3 priority-2 requests of 2560 tokens running and 247 of 584 blocks free; after it, 3 running and 0 waiting
+# kv trial 0 seed 150
+kv: priority-0 TTFT 89 ms, 16 tokens 221 ms, 48 tokens 503 ms, for 747 prompt tokens, sent with 3 priority-2 requests of 2975 tokens running and 24 of 584 blocks free; after it, 2 running and 1 waiting
+# kv trial 1 seed 151
+kv: priority-0 TTFT 89 ms, 16 tokens 221 ms, 48 tokens 502 ms, for 752 prompt tokens, sent with 3 priority-2 requests of 2975 tokens running and 24 of 584 blocks free; after it, 2 running and 1 waiting
+# kv trial 2 seed 152
+kv: priority-0 TTFT 95 ms, 16 tokens 230 ms, 48 tokens 512 ms, for 747 prompt tokens, sent with 3 priority-2 requests of 2975 tokens running and 24 of 584 blocks free; after it, 2 running and 1 waiting
+# kv trial 3 seed 153
+kv: priority-0 TTFT 93 ms, 16 tokens 225 ms, 48 tokens 506 ms, for 747 prompt tokens, sent with 3 priority-2 requests of 2975 tokens running and 24 of 584 blocks free; after it, 2 running and 1 waiting
+# tail
+tail: 4 agents with fresh prompts of 1,629-8,144 tokens beside 2 calls with 48-token replies, for 45 s; mlx-community/Qwen3-1.7B-4bit, a context of 8,192 tokens, a pool of 9,360
+05:56:51.344 call 1 ttft     37 ms, 16 tokens    187 ms, 48 tokens    494 ms
+05:56:54.630 call 2 ttft     34 ms, 16 tokens    129 ms, 48 tokens    318 ms
+05:56:58.005 call 1 ttft     37 ms, 16 tokens    170 ms, 48 tokens    369 ms
+05:56:59.061 call 2 ttft     40 ms, 16 tokens    129 ms, 48 tokens    323 ms
+05:57:02.859 call 1 ttft     57 ms, 16 tokens    148 ms, 48 tokens    342 ms
+05:57:04.801 call 2 ttft     39 ms, 16 tokens    204 ms, 48 tokens    403 ms
+05:57:09.902 call 1 ttft     53 ms, 16 tokens    146 ms, 48 tokens    346 ms
+05:57:10.504 call 2 ttft     48 ms, 16 tokens    185 ms, 48 tokens    477 ms
+05:57:16.305 call 1 ttft     88 ms, 16 tokens    181 ms, 48 tokens    380 ms
+05:57:18.614 call 2 ttft     61 ms, 16 tokens    153 ms, 48 tokens    356 ms
+05:57:22.627 call 1 ttft     79 ms, 16 tokens    232 ms, 48 tokens    524 ms
+05:57:26.790 call 2 ttft     83 ms, 16 tokens    179 ms, 48 tokens    383 ms
+05:57:30.176 call 1 ttft     68 ms, 16 tokens    173 ms, 48 tokens    384 ms
+05:57:34.239 call 2 ttft     84 ms, 16 tokens    181 ms, 48 tokens    390 ms
+05:57:35.399 call 1 ttft     87 ms, 16 tokens    185 ms, 48 tokens    393 ms
+replies: 15 turns, 16 tokens p50 179 p90 197 p95 212 max 232 ms, 48 tokens p50 383 p90 487 p95 503 max 524 ms
+agents: 45 requests in 45 s, 1.00 a second, with 4,747 prompt and 48 output tokens a second
+calls: 15 turns, 0 failed (counted at 30,000 ms), TTFT p50 57 p90 86 p95 87 max 88 ms; agents: 0 of 4 stopped early
