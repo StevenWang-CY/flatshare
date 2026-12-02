@@ -1432,9 +1432,12 @@ DRAIN_PROGRESS_S = 10
 """How often a drain says what it waits for."""
 
 
-def read_status(path: Path) -> dict[str, Any]:
+def read_status(path: Path) -> dict[str, Any] | None:
+    """An absent file is normal for a bench worker. An unreadable file provides no status fields."""
     try:
         status = json.loads(path.read_text())
+    except FileNotFoundError:
+        return None
     except (OSError, ValueError):
         return {}
     return status if isinstance(status, dict) else {}
@@ -1450,7 +1453,8 @@ def drain_voice(timeout: float, force: bool, worker_active: Callable[[], bool]) 
     ends the wait early (a timeout, an interrupt, any error) takes the file with it, so that a drain never leaves the
     worker refusing calls."""
     status_path, drain = voice_files()
-    if read_status(status_path).get("mode") != "serve":
+    initial = read_status(status_path)
+    if initial is None or initial.get("mode") == "bench":
         say("the voice worker runs bench mode, which has no drain: its calls end with its restart")
         return False
     began = time.time()
@@ -1459,9 +1463,18 @@ def drain_voice(timeout: float, force: bool, worker_active: Callable[[], bool]) 
     try:
         while True:
             drain.touch()
-            status = read_status(status_path)
-            fresh = status.get("updated", 0) > began and status.get("admitting") is False
-            calls = status.get("active_calls") if fresh else None
+            status = read_status(status_path) or {}
+            updated = status.get("updated")
+            calls = status.get("active_calls")
+            if not (
+                status.get("mode") == "serve"
+                and status.get("admitting") is False
+                and isinstance(updated, (int, float))
+                and updated > began
+                and type(calls) is int
+                and calls >= 0
+            ):
+                calls = None
             if calls == 0 or not worker_active():
                 say("the voice worker takes no new call and has none in progress")
                 return True

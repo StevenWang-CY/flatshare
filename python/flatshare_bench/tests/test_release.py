@@ -656,7 +656,9 @@ class Worker:
             "admitting": not self.drain.exists(),
             "updated": time.time(),
         }
-        self.status.write_text(json.dumps(status))
+        staged = self.status.with_suffix(".tmp")
+        staged.write_text(json.dumps(status))
+        staged.replace(self.status)
 
     def _run(self) -> None:
         while not self._stop.wait(0.05):
@@ -760,6 +762,47 @@ def test_a_drain_trusts_only_a_status_the_worker_wrote_after_it_began(host: Host
     status.write_text(json.dumps({**old, "active_calls": 2}))
     assert release.drain_voice(1, False, lambda: False) is True
     drain.unlink()
+
+
+def test_a_drain_waits_for_a_complete_status_from_an_active_worker(
+    host: Host, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    status, drain = release.voice_files()
+    assert not status.exists()
+    # A bench worker runs without a status publisher.
+    assert release.drain_voice(0, False, lambda: True) is False
+    status.write_text("{")
+    with pytest.raises(release.NotReady, match="no status since the drain began"):
+        release.drain_voice(0, False, lambda: True)
+    assert not drain.exists()
+
+    def publish(_: float) -> None:
+        assert drain.exists()
+        status.write_text(
+            json.dumps(
+                {"mode": "serve", "updated": time.time(), "admitting": False, "active_calls": 0}
+            )
+        )
+
+    monkeypatch.setattr(release.time, "sleep", publish)
+    assert release.drain_voice(1, False, lambda: True)
+    assert drain.exists()
+
+
+@pytest.mark.parametrize(
+    "override", [{"mode": "unknown"}, {"updated": "unknown"}, {"active_calls": False}]
+)
+def test_a_drain_requires_a_serving_workers_call_count(host: Host, override: dict) -> None:
+    status, drain = release.voice_files()
+    status.write_text(
+        json.dumps(
+            {"mode": "serve", "updated": time.time() + 1, "admitting": False, "active_calls": 0}
+            | override
+        )
+    )
+    with pytest.raises(release.NotReady, match="no status since the drain began"):
+        release.drain_voice(0, False, lambda: True)
+    assert not drain.exists()
 
 
 def test_a_drain_that_is_interrupted_takes_its_file_with_it(

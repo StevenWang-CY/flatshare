@@ -7,6 +7,8 @@ headline in rounds, and [BENCHMARKS.md](docs/BENCHMARKS.md) has every run.
 
 ## Unreleased
 
+- A release waits for a readable serving status when an active voice worker's status file is incomplete. It resumes
+  once the worker reports closed intake and zero calls. [Release procedure](ops/RUNBOOK.md#releases)
 - The portable voice profile gives a caller 2.25 s to continue when the turn detector expects more speech.
   On an M5 Max with four coding requests in flight, first-audio p95 across 48 replies per setting fell from
   3.062 to 2.899 s. Coding output during calls was 85.70 and 85.39 tokens/s. Set
