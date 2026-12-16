@@ -136,17 +136,24 @@ impl Health {
                 tracing::info!(node, "the engine serves again: an inference succeeded");
             }
             state.engine = EngineState::Serving;
-            drop(state);
-            self.show(EngineState::Serving);
+            self.show(state.engine);
         }
     }
 
     /// The canary failed.
     fn failed(&self, degraded_after: u32, cause: &str) {
         let mut state = self.lock();
-        state.failures += 1;
+        // A background canary can time out behind a successful realtime
+        // request. Count the timeout in probe metrics but keep the newer evidence.
+        if let (Some(start), Some(success)) = (state.last_probe, state.last_success)
+            && success >= start
+        {
+            return;
+        }
+        state.failures = state.failures.saturating_add(1);
         if state.engine == EngineState::Serving && state.failures >= degraded_after {
             state.engine = EngineState::Degraded;
+            self.show(state.engine);
             let failures = state.failures;
             drop(state);
             tracing::warn!(
@@ -156,7 +163,6 @@ impl Health {
                 "the engine is degraded: the inference canary failed degraded_after times in a row with nothing \
                  succeeding"
             );
-            self.show(EngineState::Degraded);
         } else {
             let node = self.watched.node.as_deref();
             tracing::debug!(node, cause, "the inference canary failed");
@@ -165,8 +171,9 @@ impl Health {
 
     /// The gateway drains.
     pub fn drain(&self) {
-        self.lock().engine = EngineState::Drained;
-        self.show(EngineState::Drained);
+        let mut state = self.lock();
+        state.engine = EngineState::Drained;
+        self.show(state.engine);
     }
 
     /// How long until the canary is next to ask, from `now`; `None` once the gateway drains.
@@ -194,6 +201,7 @@ impl Health {
         self.lock().last_probe = Some(now);
     }
 
+    // Publish under the state lock so a concurrent drain always wins.
     fn show(&self, engine: EngineState) {
         for (state, gauge) in EngineState::ALL.iter().zip(&self.watched.gauges) {
             gauge.set(i64::from(*state == engine));
@@ -270,18 +278,35 @@ async fn probe(engine: &Engine, timeout: Duration) -> Result<(), String> {
             .map_err(|err| format!("the canary failed: {}", causes(&err)))?;
         let status = response.status();
         // A completion of one token is a few hundred bytes.
-        Limited::new(response.into_body(), 64 << 10)
+        let body = Limited::new(response.into_body(), 64 << 10)
             .collect()
             .await
             .map_err(|err| format!("the canary's answer broke off: {err}"))?;
         if !status.is_success() {
             return Err(format!("the canary got {status}"));
         }
-        Ok(())
+        check_completion(&body.to_bytes())
     };
     tokio::time::timeout(timeout, attempt)
         .await
         .map_err(|_| format!("the canary got no answer within {timeout:?}"))?
+}
+
+/// A stop token can decode to an empty string. Use the engine's token count.
+fn check_completion(body: &[u8]) -> Result<(), String> {
+    let reply: serde_json::Value =
+        serde_json::from_slice(body).map_err(|_| "the canary received invalid JSON")?;
+    if reply["error"].is_null()
+        && reply["usage"]["completion_tokens"].as_u64() == Some(1)
+        && matches!(
+            reply["choices"][0]["finish_reason"].as_str(),
+            Some("length" | "stop")
+        )
+    {
+        Ok(())
+    } else {
+        Err("the canary received no finished one-token completion".into())
+    }
 }
 
 /// The tests: warming, serving, degraded and drained by the successes and the canary's failures, a failure while
@@ -315,6 +340,34 @@ mod tests {
         timeout: Duration::from_secs(60),
         degraded_after: 2,
     };
+
+    #[test]
+    fn a_canary_requires_one_finished_token_even_when_it_decodes_to_no_text() {
+        let stop =
+            r#"{"choices":[{"finish_reason":"stop","text":""}],"usage":{"completion_tokens":1}}"#;
+        assert!(check_completion(stop.as_bytes()).is_ok());
+        for invalid in [
+            String::new(),
+            "{}".to_owned(),
+            stop.replace(":1", ":0"),
+            stop.replace("stop", "error"),
+            stop.replace("{\"choices", "{\"error\":{},\"choices"),
+        ] {
+            assert!(check_completion(invalid.as_bytes()).is_err(), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn a_slow_canary_cannot_degrade_an_engine_serving_newer_requests() {
+        let health = Health::new(Some(CANARY_CONFIG), watched(gauges(), None));
+        health.probed(Instant::now());
+        health.succeeded();
+        health.failed(1, "timeout");
+        assert_eq!(health.state(), EngineState::Serving);
+        health.probed(Instant::now() + Duration::from_secs(30));
+        health.failed(1, "timeout");
+        assert_eq!(health.state(), EngineState::Degraded);
+    }
 
     #[test]
     fn the_states_follow_successes_failures_and_the_drain() {

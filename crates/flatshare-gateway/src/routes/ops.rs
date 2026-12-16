@@ -104,13 +104,17 @@ pub(crate) async fn ready(State(app): State<App>) -> Response {
             };
         }
     };
+    let upstream = &engine.upstream;
+    let answered = engine.health.state() == EngineState::Serving
+        && upstream.ready()
+        && upstream.answers(READY_WINDOW).await;
+    // The gateway may have started draining while /health was in flight.
     let state = engine.health.state();
     if state != EngineState::Serving {
         let body = format!("engine {}\n", state.as_str());
         return (StatusCode::SERVICE_UNAVAILABLE, body).into_response();
     }
-    let upstream = &engine.upstream;
-    if upstream.ready() && upstream.answers(READY_WINDOW).await {
+    if answered && upstream.ready() {
         (StatusCode::OK, "ready\n").into_response()
     } else {
         (StatusCode::SERVICE_UNAVAILABLE, "upstream not ready\n").into_response()

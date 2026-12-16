@@ -51,6 +51,20 @@ async fn requests_and_streams_reach_an_engine_on_a_unix_socket() {
 }
 
 #[tokio::test]
+async fn simultaneous_readiness_checks_share_the_probe_and_retry_a_failure() {
+    let mock = Mock::start_unix(Script::Json("{}")).await;
+    let gw = Gateway::start_upstream(&mock.upstream, "").await;
+    mock.set_healthy(false);
+    assert_eq!(call(&gw.tcp, "GET", "/ready", &[], "").await.status, 503);
+    mock.set_healthy(true);
+    let burst = (0..16).map(|_| call(&gw.tcp, "GET", "/ready", &[], ""));
+    for reply in futures_util::future::join_all(burst).await {
+        assert_eq!(reply.status, 200);
+    }
+    assert_eq!(mock.connections.load(Ordering::SeqCst), 1);
+}
+
+#[tokio::test]
 async fn connections_to_a_unix_upstream_are_pooled_until_the_idle_timeout() {
     let mock = Mock::start_unix(Script::Json("{}")).await;
     let gw = Gateway::start_upstream(&mock.upstream, "upstream_idle_timeout_s = 0.3").await;

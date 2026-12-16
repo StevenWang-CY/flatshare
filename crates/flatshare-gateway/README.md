@@ -393,6 +393,11 @@ class's priority, with `X-Flatshare-Canary: 1`, sent only when no inference succ
 every bound, count and outcome above. A gateway that has just started or reloaded sends its first canary at once, so it
 is ready as soon as that succeeds.
 
+A successful probe needs a finished choice (`length` or `stop`) and `usage.completion_tokens = 1`.
+A late failure counts in the probe metrics but leaves the engine serving if another inference
+succeeded since the probe started. Concurrent readiness checks share a health request and recheck the
+drain state when it returns.
+
 ## Metrics and logs
 
 `GET /metrics` serves the OpenMetrics text format, and `GET /metrics/engine` relays the engine's own within 10 s.

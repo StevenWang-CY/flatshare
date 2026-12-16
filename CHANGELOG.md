@@ -7,6 +7,9 @@ headline in rounds, and [BENCHMARKS.md](docs/BENCHMARKS.md) has every run.
 
 ## Unreleased
 
+- Inference canaries now require a finished one-token completion with usage. A probe that times out
+  behind a newer successful inference no longer marks that engine degraded.
+
 - A tenant can opt into `allow_class_header` for per-request class selection within `max_class`.
   New portable nodes issue a separate [interactive key](deploy/portable/README.md#an-agent-with-a-person-waiting).
 

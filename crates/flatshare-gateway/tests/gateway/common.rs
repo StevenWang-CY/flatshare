@@ -43,6 +43,8 @@ pub const GATE: &str = "x-mock-gate";
 pub const STATUS: &str = "x-mock-status";
 /// The header the gateway's inference canary sends.
 pub const CANARY: &str = "x-flatshare-canary";
+pub const ONE_TOKEN: &str =
+    r#"{"choices":[{"text":"o","finish_reason":"length"}],"usage":{"completion_tokens":1}}"#;
 /// A `[[nodes]]` entry's key for a node with both roles whose agents run without a bound, which it must say.
 pub const UNBOUNDED: &str = "max_agents = \"unbounded\"";
 

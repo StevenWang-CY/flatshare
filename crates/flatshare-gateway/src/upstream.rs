@@ -4,7 +4,7 @@
 //! The engine starts ready. A request that finds it broken starts a probe of its `/health` ([`recover`]): at once,
 //! then every [`RECOVERY_PROBE`] until it answers. While the probe fails the engine is not ready, and its requests
 //! are answered 503 without going upstream; the probe that answers makes it ready again. `GET /ready` asks the same
-//! `/health`, at most once a window ([`Upstream::answers`]).
+//! `/health`, sharing concurrent probes ([`Upstream::answers`]).
 
 use std::convert::Infallible;
 use std::future::Future;
@@ -12,7 +12,7 @@ use std::io;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Weak};
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
@@ -29,6 +29,7 @@ use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use prometheus_client::metrics::gauge::Gauge;
 use prometheus_client::metrics::histogram::Histogram;
 use tokio::net::UnixStream;
+use tokio::sync::Mutex;
 use tokio::time::MissedTickBehavior;
 
 use crate::config::UpstreamAddr;
@@ -52,8 +53,8 @@ pub(crate) struct Upstream {
     recovering: AtomicBool,
     /// `flatshare_gateway_node_ready`: 1 while it is ready.
     ready_gauge: Gauge,
-    /// When its `/health` last answered `GET /ready`.
-    healthy_at: Mutex<Option<Instant>>,
+    /// Completion time and result of the last readiness check.
+    readiness: Mutex<Option<(Instant, bool)>>,
     /// Its node's name, for the log lines of its readiness; `None` for a gateway's one upstream.
     node: Option<Arc<str>>,
 }
@@ -125,7 +126,7 @@ impl Upstream {
             ready: AtomicBool::new(true),
             recovering: AtomicBool::new(false),
             ready_gauge,
-            healthy_at: Mutex::new(None),
+            readiness: Mutex::new(None),
             node: None,
         }
     }
@@ -234,24 +235,22 @@ impl Upstream {
         )
     }
 
-    /// Whether the engine's `/health` answered within the last `window`, asking it once more, for at most `window`,
-    /// when it did not: `GET /ready`'s answer while the engine is ready.
+    /// Concurrent readiness requests share one probe and its result. A new
+    /// request after a failure retries immediately. Waiting for another probe
+    /// counts against the same deadline as contacting the engine.
     pub async fn answers(&self, window: Duration) -> bool {
-        let last = *self
-            .healthy_at
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        if last.is_some_and(|at| at.elapsed() < window) {
-            return true;
-        }
-        if !self.healthy(window).await {
+        let asked = Instant::now();
+        let Ok(mut last) = tokio::time::timeout(window, self.readiness.lock()).await else {
             return false;
+        };
+        if let Some((at, ok)) = *last
+            && (at >= asked || (ok && at.elapsed() < window))
+        {
+            return ok;
         }
-        *self
-            .healthy_at
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
-        true
+        let ok = self.healthy(window.saturating_sub(asked.elapsed())).await;
+        *last = Some((Instant::now(), ok));
+        ok
     }
 }
 

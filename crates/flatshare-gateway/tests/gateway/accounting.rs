@@ -234,8 +234,20 @@ async fn ready(gw: &Gateway) -> (u16, String) {
 }
 
 #[tokio::test]
+async fn a_success_status_with_an_engine_error_keeps_the_gateway_warming() {
+    let mock = Mock::start(Script::Json(r#"{"error":{"message":"unavailable"}}"#)).await;
+    let gw = Gateway::start(mock.addr, "[canary]").await;
+    gw.await_metric(
+        "flatshare_gateway_canary_probes_total{result=\"failure\"}",
+        1.0,
+    )
+    .await;
+    assert_eq!(ready(&gw).await, (503, "engine warming\n".into()));
+}
+
+#[tokio::test]
 async fn the_canary_drives_the_engine_states_against_a_failing_then_recovering_engine() {
-    let mock = Mock::start(Script::Json(r#"{"choices":[{"text":"o"}]}"#)).await;
+    let mock = Mock::start(Script::Json(ONE_TOKEN)).await;
     mock.set_failing(true);
     let top = "[canary]\ninterval_s = 0.1\ntimeout_s = 1\ndegraded_after = 2";
     let mut gw = Gateway::start(mock.addr, top).await;

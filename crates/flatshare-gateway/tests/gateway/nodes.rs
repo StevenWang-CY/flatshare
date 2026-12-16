@@ -275,8 +275,8 @@ async fn a_node_whose_tts_fails_takes_no_new_call_and_its_calls_move_by_their_ne
 
 #[tokio::test]
 async fn a_node_whose_engine_fails_its_canary_is_unhealthy_and_its_requests_go_elsewhere() {
-    let a = TestNode::start("a", Script::Json("{}")).await;
-    let b = TestNode::start("b", Script::Json("{}")).await;
+    let a = TestNode::start("a", Script::Json(ONE_TOKEN)).await;
+    let b = TestNode::start("b", Script::Json(ONE_TOKEN)).await;
     let canary = "[canary]\ninterval_s = 0.05\ntimeout_s = 1\ndegraded_after = 1";
     let gw = Gateway::start_nodes(&[&a, &b], UNBOUNDED, canary, "").await;
     all_healthy(&gw, &[&a, &b]).await;
