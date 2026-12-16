@@ -191,6 +191,8 @@ its first sentence of 20 characters, as LiveKit's tokenizer cuts one, then TTS t
 Both take `--background prefill:8192x1` or `decode:1024x8` to measure under agent load, and write `run.json`, the
 samples and `summary.json` to `--out`. A server's address is written as the gateway's `upstream` is, `http://host:port`
 or `unix:` and a socket's path, and on cyan defaults to the GPU node's servers through the tunnel's sockets.
+The HTTP probes and drill clients connect directly to `localhost` and loopback IP addresses so a system
+proxy cannot change the measured path. Other HTTP hosts retain HTTPX's proxy settings.
 
 ```sh
 flatshare-bench tiers --reps 5 --out runs/e0-idle

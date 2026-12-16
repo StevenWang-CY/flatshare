@@ -7,6 +7,9 @@ headline in rounds, and [BENCHMARKS.md](docs/BENCHMARKS.md) has every run.
 
 ## Unreleased
 
+- The benchmark clients connect to loopback gateways directly, including on hosts with a system
+  HTTP proxy. This keeps readiness checks and drill traffic on the measured node.
+
 - Inference canaries now require a finished one-token completion with usage. A probe that times out
   behind a newer successful inference no longer marks that engine degraded.
 

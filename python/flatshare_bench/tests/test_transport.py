@@ -80,3 +80,35 @@ def test_the_deployments_sockets_live_in_the_users_runtime_directory(
     assert runtime_socket("gateway.sock") == "unix:/run/user/1007/flatshare/gateway.sock"
     monkeypatch.delenv("XDG_RUNTIME_DIR")
     assert runtime_socket("engine.sock").endswith("/flatshare/engine.sock")
+
+
+def test_loopback_bypasses_the_system_proxy_and_remote_hosts_keep_it(monkeypatch):
+    import asyncio
+    from http.server import ThreadingHTTPServer
+
+    from flatshare_bench.transport import async_client
+
+    target = serve(ThreadingHTTPServer(("127.0.0.1", 0), _Metrics))
+    proxy = serve(ThreadingHTTPServer(("127.0.0.1", 0), _Metrics))
+    address = f"http://127.0.0.1:{target.server_port}"
+    remote = "http://service.invalid"
+    for key in ("NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(key, raising=False)
+    for key in ("HTTP_PROXY", "http_proxy"):
+        monkeypatch.setenv(key, f"http://127.0.0.1:{proxy.server_port}")
+
+    async def probe():
+        async with async_client(address) as local, async_client(remote) as via_proxy:
+            assert (await local.get("/ready")).text == "seen /ready\n"
+            assert (await via_proxy.get("/ready")).text == f"seen {remote}/ready\n"
+
+    try:
+        with client(address) as local, client(remote) as via_proxy:
+            assert local.get("/ready").text == "seen /ready\n"
+            assert via_proxy.get("/ready").text == f"seen {remote}/ready\n"
+        with client(address, trust_env=True) as explicit:
+            assert explicit.get("/ready").text == f"seen {address}/ready\n"
+        asyncio.run(probe())
+    finally:
+        stop(proxy)
+        stop(target)

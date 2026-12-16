@@ -7,6 +7,7 @@ are the servers' own sockets there. A client's requests take paths from the serv
 from __future__ import annotations
 
 import os
+from ipaddress import ip_address
 from typing import Any
 
 import httpx
@@ -26,11 +27,24 @@ def socket_path(address: str) -> str | None:
     return None
 
 
+def _tcp_options(address: str, options: dict[str, Any]) -> dict[str, Any]:
+    # A local gateway or tunnel has to be reached on this machine. HTTPX can
+    # discover a system proxy even with no proxy variables set on macOS.
+    host = httpx.URL(address).host
+    try:
+        local = ip_address(host).is_loopback
+    except ValueError:
+        local = host.rstrip(".") == "localhost"
+    if local:
+        options.setdefault("trust_env", False)
+    return options
+
+
 def client(address: str, **options: Any) -> httpx.Client:
     """An HTTP client of the server at ``address``; ``options`` go to ``httpx.Client``."""
     path = socket_path(address)
     if path is None:
-        return httpx.Client(base_url=address, **options)
+        return httpx.Client(base_url=address, **_tcp_options(address, options))
     return httpx.Client(
         transport=httpx.HTTPTransport(uds=path), base_url="http://localhost", **options
     )
@@ -40,7 +54,7 @@ def async_client(address: str, **options: Any) -> httpx.AsyncClient:
     """An asynchronous HTTP client of the server at ``address``; ``options`` go to ``httpx.AsyncClient``."""
     path = socket_path(address)
     if path is None:
-        return httpx.AsyncClient(base_url=address, **options)
+        return httpx.AsyncClient(base_url=address, **_tcp_options(address, options))
     transport = httpx.AsyncHTTPTransport(uds=path)
     return httpx.AsyncClient(transport=transport, base_url="http://localhost", **options)
 

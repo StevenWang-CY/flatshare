@@ -36,6 +36,7 @@ from flatshare_bench.e2.arm import E2Error
 from flatshare_bench.e2.engine import MEASURE
 from flatshare_bench.load import random_prompt
 from flatshare_bench.protocol import DEFAULT_MODEL, SloClass
+from flatshare_bench.transport import async_client
 from flatshare_stats import metric_samples, summarize
 
 PROMPT = "Count from 1 to 3000, one number per line, with nothing else."
@@ -295,9 +296,9 @@ def clients(config: DrillConfig, gateway_url: str, realtime_uds: Path) -> Client
 
     return Clients(
         voice=voice(),
-        agents=httpx.AsyncClient(base_url=gateway_url, timeout=timeout),
+        agents=async_client(gateway_url, timeout=timeout),
         voice_probe=voice(limits=fresh),
-        agents_probe=httpx.AsyncClient(base_url=gateway_url, timeout=timeout, limits=fresh),
+        agents_probe=async_client(gateway_url, timeout=timeout, limits=fresh),
     )
 
 
