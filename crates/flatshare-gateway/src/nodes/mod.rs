@@ -1105,6 +1105,7 @@ mod tests {
                 name: (*name).to_owned(),
                 keys_sha256: Vec::new(),
                 trusted: true,
+                allow_class_header: false,
                 default_class: SloClass::Realtime,
                 max_class: SloClass::Realtime,
                 max_in_flight: 8,

@@ -700,3 +700,49 @@ async fn health_answers_and_ready_follows_the_upstream() {
     assert_eq!(call(&gw.tcp, "GET", "/ready", &[], "").await.status, 503);
     assert_eq!(call(&gw.tcp, "GET", "/health", &[], "").await.status, 200);
 }
+
+#[tokio::test]
+async fn an_agent_can_change_class_without_session_or_event_authority() {
+    let mock = Mock::start(Script::Json("{}")).await;
+    let config = format!(
+        r#"[tenants.editor]
+keys_sha256 = ["{}"]
+allow_class_header = true
+default_class = "background"
+max_class = "interactive""#,
+        key_digest("editor-key")
+    );
+    let gw = Gateway::start(mock.addr, &config).await;
+    let auth = ("authorization", "Bearer editor-key");
+    let mut identity = None;
+    for (class, priority) in [
+        (Some("interactive"), "1"),
+        (None, "2"),
+        (Some("background"), "2"),
+        (Some("interactive"), "1"),
+        (Some("realtime"), "1"),
+    ] {
+        let mut headers = vec![auth, ("x-session-id", "foreign")];
+        if let Some(value) = class {
+            headers.push(("x-flatshare-class", value));
+        }
+        let reply = call(
+            &gw.tcp,
+            "POST",
+            "/v1/chat/completions",
+            &headers,
+            r#"{"model":"qwen","messages":[],"priority":0,"prompt_cache_key":"edit"}"#,
+        )
+        .await;
+        assert_eq!(reply.status, 200);
+        let seen = mock.last();
+        assert_eq!(seen.header("x-vllm-priority"), Some(priority));
+        assert_eq!(seen.header("x-flatshare-class"), None);
+        let session = seen.header("x-session-id").unwrap();
+        assert!(session.starts_with("h-"));
+        let current = (session.to_owned(), seen.json()["cache_salt"].clone());
+        assert_eq!(identity.get_or_insert_with(|| current.clone()), &current);
+    }
+    let reply = call(&gw.tcp, "POST", "/v1/events", &[auth], "{}").await;
+    assert_eq!(reply.status, 403);
+}

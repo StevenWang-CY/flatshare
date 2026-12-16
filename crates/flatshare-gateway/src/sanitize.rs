@@ -74,7 +74,7 @@ pub(crate) struct ClientInputs {
     /// `X-Session-ID`, kept only from a trusted tenant.
     pub session_id: Option<HeaderValue>,
     pub claude_code_session_id: Option<HeaderValue>,
-    /// `X-Flatshare-Class`, kept only from a trusted tenant.
+    /// `X-Flatshare-Class`, kept only when the tenant may choose a class.
     pub class: Option<HeaderValue>,
 }
 
@@ -82,7 +82,7 @@ pub(crate) struct ClientInputs {
 /// set but may not control, and returns the inputs the gateway consumes.
 pub(crate) fn sanitize_headers(
     headers: &mut HeaderMap,
-    trusted: bool,
+    tenant: &Tenant,
     metrics: &Metrics,
 ) -> ClientInputs {
     let listed = connection_listed(headers);
@@ -90,8 +90,10 @@ pub(crate) fn sanitize_headers(
         claude_code_session_id: headers.remove(headers::CLAUDE_CODE_SESSION_ID),
         ..ClientInputs::default()
     };
-    if trusted {
+    if tenant.trusted {
         inputs.session_id = headers.remove(&SESSION_ID);
+    }
+    if tenant.trusted || tenant.allow_class_header {
         inputs.class = headers.remove(headers::CLASS);
     }
     for name in headers::ENGINE_CONTROL_HEADERS
@@ -141,7 +143,7 @@ fn connection_listed(headers: &HeaderMap) -> Vec<HeaderName> {
         .collect()
 }
 
-/// The request's class: `X-Flatshare-Class` from a trusted tenant, else the tenant's default, clamped to the tenant's
+/// The request's class: `X-Flatshare-Class` if allowed, else the tenant's default, clamped to the tenant's
 /// strictest allowed class. Returns whether it was clamped.
 pub(crate) fn resolve_class(
     tenant: &Tenant,
@@ -434,6 +436,7 @@ mod tests {
             index: 0,
             max_in_flight: 1,
             trusted,
+            allow_class_header: false,
             default_class,
             max_class,
             cache_salt: "salt".into(),
@@ -930,7 +933,7 @@ mod tests {
         }
         // A trusted tenant's session and class are consumed, not counted as removed.
         let trusted = Metrics::new();
-        let inputs = sanitize_headers(&mut headers.clone(), true, &trusted);
+        let inputs = sanitize_headers(&mut headers.clone(), &named("voice", true), &trusted);
         assert_eq!(inputs.session_id, header("s-1"));
         assert_eq!(inputs.class, header("realtime"));
         assert_eq!(trusted.sanitized_count("x-session-id"), 0);
@@ -938,7 +941,7 @@ mod tests {
         assert_eq!(trusted.sanitized_count("x-vllm-priority"), 1);
 
         let untrusted = Metrics::new();
-        let inputs = sanitize_headers(&mut headers, false, &untrusted);
+        let inputs = sanitize_headers(&mut headers, &named("agents", false), &untrusted);
         assert_eq!((inputs.session_id, inputs.class), (None, None));
         assert_eq!(inputs.claude_code_session_id, header("cc-1"));
         assert_eq!(headers.keys().collect::<Vec<_>>(), ["x-keep"]);

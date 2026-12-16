@@ -96,7 +96,7 @@ pub(crate) async fn inference(app: App, route: Route, request: Request) -> Respo
     };
     ex.resolved.tenant = Some(Arc::clone(&tenant.name));
 
-    let inputs = sanitize_headers(&mut parts.headers, tenant.trusted, &shared.metrics);
+    let inputs = sanitize_headers(&mut parts.headers, tenant, &shared.metrics);
     let class = match resolve_class(tenant, inputs.class.as_ref()) {
         Ok((class, clamped)) => {
             if clamped {
@@ -237,7 +237,7 @@ pub(crate) async fn models(app: App, request: Request) -> Response {
         shared.class(interactive),
         ex.received,
     ));
-    sanitize_headers(&mut parts.headers, tenant.trusted, &shared.metrics);
+    sanitize_headers(&mut parts.headers, tenant, &shared.metrics);
     parts.headers.insert(REQUEST_ID.clone(), ex.id.clone());
     let engine = match &shared.engines {
         Engines::One(engine) => {

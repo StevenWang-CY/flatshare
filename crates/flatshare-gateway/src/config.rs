@@ -267,6 +267,8 @@ pub struct TenantConfig {
     pub keys_sha256: Vec<[u8; 32]>,
     /// A trusted tenant may set `X-Session-ID`, choose its class with `X-Flatshare-Class` and post lifecycle events.
     pub trusted: bool,
+    /// May choose a class per inference request without gaining session or event authority.
+    pub allow_class_header: bool,
     pub default_class: SloClass,
     /// The strictest class the tenant may use; a stricter request is clamped to it.
     pub max_class: SloClass,
@@ -813,6 +815,7 @@ struct RawListen {
 struct RawTenant {
     keys_sha256: Vec<String>,
     trusted: bool,
+    allow_class_header: bool,
     default_class: SloClass,
     /// Defaults to `default_class`: a tenant gets no stricter class unless the file says so.
     max_class: Option<SloClass>,
@@ -824,6 +827,7 @@ impl Default for RawTenant {
         Self {
             keys_sha256: Vec::new(),
             trusted: false,
+            allow_class_header: false,
             default_class: SloClass::default(),
             max_class: None,
             // Half of max_in_flight's default: one tenant's flood leaves the others room.
@@ -1126,6 +1130,7 @@ impl RawTenant {
             name,
             keys_sha256,
             trusted: self.trusted,
+            allow_class_header: self.allow_class_header,
             default_class: self.default_class,
             max_class,
             max_in_flight: self.max_in_flight,

@@ -169,7 +169,7 @@ voice agent keeps its own pipeline and points its LLM client at the gateway:
 | | What to set |
 |---|---|
 | The endpoint | The gateway's OpenAI-compatible routes: on cyan, `http://127.0.0.1:18080/v1` with a tenant's key, or the voice plane's Unix socket ([`gateway.example.toml`](../deploy/cyan/gateway.example.toml)) |
-| The class | The call's requests in `realtime`: a tenant of that `default_class`, as `[tenants.voice]`, or `X-Flatshare-Class: realtime` from a trusted tenant whose `max_class` allows it |
+| The class | The call's requests in `realtime`: a tenant of that `default_class`, as `[tenants.voice]`, or `X-Flatshare-Class: realtime` from a tenant whose `trusted` or `allow_class_header` and `max_class` allow it |
 | The session | One `X-Session-ID` a call, from a trusted tenant ([PROTOCOL.md](PROTOCOL.md#sessions)) |
 | The priorities | The gateway sends each class's, realtime 0 and background 2, and removes a client's own ([PROTOCOL.md](PROTOCOL.md#headers)) |
 | The agents | A tenant of class `background`, as `[tenants.agents]` |

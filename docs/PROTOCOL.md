@@ -31,7 +31,7 @@ inference response returns the resolved id in `X-Flatshare-Session-ID`.
 |---|---|---|
 | `X-Session-ID` | trusted caller → gateway → engine | The session id, which vLLM records in its GPU-tier KV events (the frozen box publishes none) |
 | `X-Claude-Code-Session-ID` | caller → gateway | Claude Code's own session header |
-| `X-Flatshare-Class` | trusted caller → gateway | The class: `realtime`, `interactive` or `background`; from any other caller, the tenant's default class |
+| `X-Flatshare-Class` | caller → gateway | With `trusted` or `allow_class_header`, selects `realtime`, `interactive` or `background` up to `max_class` for this request. Otherwise the tenant default applies. |
 | `X-Flatshare-Session-ID` | gateway → caller | The session id the gateway resolved or minted |
 | `X-Flatshare-Canary` | gateway → engine | `1` on the gateway's own canary requests, to name them in the engine's logs |
 | `X-Vllm-Priority` | gateway → engine | vLLM's priority, from the class: realtime 0, interactive 1, background 2 (lower runs first). Sent when `upstream_priority` lists `vllm-header`, the default |

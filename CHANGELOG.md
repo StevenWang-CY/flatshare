@@ -7,6 +7,9 @@ headline in rounds, and [BENCHMARKS.md](docs/BENCHMARKS.md) has every run.
 
 ## Unreleased
 
+- A tenant can opt into `allow_class_header` for per-request class selection within `max_class`.
+  New portable nodes issue a separate [interactive key](deploy/portable/README.md#an-agent-with-a-person-waiting).
+
 - A release waits for a readable serving status when an active voice worker's status file is incomplete. It resumes
   once the worker reports closed intake and zero calls. [Release procedure](ops/RUNBOOK.md#releases)
 - The portable voice profile gives a caller 2.25 s to continue when the turn detector expects more speech.

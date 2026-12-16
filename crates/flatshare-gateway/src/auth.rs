@@ -21,6 +21,7 @@ pub(crate) struct Tenant {
     /// Its requests in flight at most.
     pub max_in_flight: usize,
     pub trusted: bool,
+    pub allow_class_header: bool,
     pub default_class: SloClass,
     pub max_class: SloClass,
     /// The `cache_salt` set on every engine request of this tenant: its prefix-cache namespace.
@@ -44,6 +45,7 @@ impl Tenants {
                 index,
                 max_in_flight: t.max_in_flight,
                 trusted: t.trusted,
+                allow_class_header: t.allow_class_header,
                 default_class: t.default_class,
                 max_class: t.max_class,
                 cache_salt: cache_salt(secret, &t.name),
@@ -132,6 +134,7 @@ mod tests {
             name: name.into(),
             keys_sha256: keys.iter().map(|k| Sha256::digest(k).into()).collect(),
             trusted: false,
+            allow_class_header: false,
             default_class: SloClass::Interactive,
             max_class: SloClass::Interactive,
             max_in_flight: 1,

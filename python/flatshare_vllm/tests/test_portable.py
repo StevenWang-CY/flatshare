@@ -123,3 +123,19 @@ def test_engine_group_releases_worker_resources(tmp_path, stop):
                         time.sleep(0.025)
         finally:
             launcher.kill()
+
+
+def test_interactive_credentials_are_separate_and_bounded(tmp_path):
+    directory = tmp_path / "node"
+    load("init").initialize(directory, 18080)
+    tenants = tomllib.loads((directory / "gateway.toml").read_text())["tenants"]
+    key = directory / "interactive-key"
+    assert key.stat().st_mode & 0o777 == 0o600
+    assert key.read_bytes() != (directory / "agents-key").read_bytes()
+    assert tenants["interactive"] == {
+        "keys_sha256": [hashlib.sha256(key.read_bytes().strip()).hexdigest()],
+        "default_class": "background",
+        "max_class": "interactive",
+        "allow_class_header": True,
+    }
+    assert tenants["agents"]["max_class"] == "background"

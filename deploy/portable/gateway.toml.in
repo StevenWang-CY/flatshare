@@ -22,6 +22,15 @@ keys_sha256 = [{agents_digest}]
 default_class = "background"
 max_class = "background"
 
+[tenants.interactive]
+keys_sha256 = [{interactive_digest}]
+allow_class_header = true
+default_class = "background"
+max_class = "interactive"
+
+[classes.interactive]
+max_reply_tokens = 2048
+
 [classes.realtime]
 max_reply_tokens = 128
 

@@ -18,7 +18,7 @@ def initialize(directory: Path, port: int) -> None:
     directory.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=directory.parent) as staging:
         stage = Path(staging)
-        for name in ("agents-key", "metrics-key", "cache-salt-secret"):
+        for name in ("agents-key", "interactive-key", "metrics-key", "cache-salt-secret"):
             (stage / name).write_text(secrets.token_hex(32) + "\n")
             (stage / name).chmod(0o600)
         livekit_key, livekit_secret = secrets.token_hex(12), secrets.token_hex(32)
@@ -29,12 +29,16 @@ def initialize(directory: Path, port: int) -> None:
             "LIVEKIT_URL=ws://127.0.0.1:17880\n"
         )
         livekit_env.chmod(0o600)
-        key = (stage / "agents-key").read_text().strip().encode()
+
+        def digest(name: str) -> str:
+            return hashlib.sha256((stage / name).read_bytes().strip()).hexdigest()
+
         values = {
             "upstream": "unix:" + str(directory / "engine.sock"),
             "voice_socket": str(directory / "gateway.sock"),
             "listen": f"127.0.0.1:{port}",
-            "agents_digest": hashlib.sha256(key).hexdigest(),
+            "agents_digest": digest("agents-key"),
+            "interactive_digest": digest("interactive-key"),
             "metrics_key": str(directory / "metrics-key"),
             "cache_secret": str(directory / "cache-salt-secret"),
         }

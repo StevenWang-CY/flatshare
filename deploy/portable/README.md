@@ -131,6 +131,25 @@ curl --fail http://127.0.0.1:18080/v1/chat/completions \
   -d '{"messages":[{"role":"user","content":"Name a weekday."}],"max_tokens":32,"stream":true}'
 ```
 
+### An agent with a person waiting
+
+New nodes issue a separate `interactive-key`. Keep this key and the same `prompt_cache_key` across the
+agent's requests. Set `X-Flatshare-Class: interactive` while someone waits for an edit, omit it for
+autonomous work, then request `interactive` again when the user returns. Changes apply to the next
+request. The session and cache namespace stay the same.
+
+```sh
+curl --fail http://127.0.0.1:18080/v1/chat/completions \
+  -H "Authorization: Bearer $(cat "$node/interactive-key")" \
+  -H 'X-Flatshare-Class: interactive' -H 'Content-Type: application/json' \
+  -d '{"prompt_cache_key":"edit-7","messages":[{"role":"user","content":"Explain this edit."}]}'
+```
+
+The gateway caps this key at priority 1. It cannot place sessions or post lifecycle events. The
+original `agents-key` stays at priority 2. On an existing node, set `allow_class_header = true`
+and `max_class = "interactive"` on a dedicated tenant in `gateway.toml`, then restart the gateway.
+Keep the existing keys and salt.
+
 ## Speech services
 
 ### Apple Silicon

@@ -65,7 +65,7 @@ stream has begun, a refusal ends it with an error event instead ([Errors](#error
   trusted tenant's `X-Session-ID`, `X-Claude-Code-Session-ID`, the body's `prompt_cache_key`. A trusted tenant's valid
   id is used as it is. Any other value becomes `h-<first 32 hex of SHA-256(tenant, NUL, value)>`, so no tenant can name
   another's session, and with no source the gateway mints `m-<32 random hex>`.
-- **Classes.** A trusted tenant may choose one with `X-Flatshare-Class`, an unknown value being 400. Otherwise the
+- **Classes.** A tenant with `trusted` or `allow_class_header` may choose one with `X-Flatshare-Class`, an unknown value being 400. Otherwise the
   tenant's `default_class` applies, and a class stricter than its `max_class` is clamped.
 - **An engine that restarts.** A request that finds the upstream broken, with no connection or one closed before the
   response headers, gets 502 `upstream_unavailable` and starts a probe of the engine's `/health`. Until it answers,
@@ -259,6 +259,7 @@ Each `[[listen]]` entry sets exactly one of `tcp = "127.0.0.1:18080"`, a loopbac
 | Key | Default | Meaning |
 |---|---|---|
 | `keys_sha256` | `[]` | Hex SHA-256 digests of the tenant's API keys. A tenant with no keys must be named by a listener |
+| `allow_class_header` | `false` | May select a class up to `max_class` on each inference request. Session IDs and lifecycle events still require `trusted`. |
 | `trusted` | `false` | May set `X-Session-ID` and `X-Flatshare-Class`, post lifecycle events, and place and end sessions |
 | `default_class` | `"interactive"` | The class of requests that choose none |
 | `max_class` | `default_class` | The strictest class the tenant may use |

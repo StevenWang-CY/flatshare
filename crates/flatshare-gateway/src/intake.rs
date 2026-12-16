@@ -314,6 +314,7 @@ mod tests {
                 name: name.into(),
                 keys_sha256: Vec::new(),
                 trusted: false,
+                allow_class_header: false,
                 default_class: SloClass::Background,
                 max_class: SloClass::Realtime,
                 max_in_flight,
