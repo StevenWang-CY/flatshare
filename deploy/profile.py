@@ -1148,7 +1148,7 @@ def check_vllm(node_dir: Path, flags: list[str]) -> int:
     """Parses the node's engine.yaml and stt.yaml with vLLM's argument parser and builds their engine configs."""
     try:
         from vllm.engine.arg_utils import AsyncEngineArgs
-        from vllm.entrypoints.launchers.cli_args import make_arg_parser
+        from vllm.entrypoints.cli.serve import make_arg_parser
         from vllm.usage.usage_lib import UsageContext
         from vllm.utils.argparse_utils import FlexibleArgumentParser
     except ImportError as e:
