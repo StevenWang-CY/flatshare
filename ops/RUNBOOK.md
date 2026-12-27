@@ -35,9 +35,9 @@ deploy/deploy.sh phastform --rollback                          # back to the pre
 A release that restarts an engine would break the calls on it, so drain them first:
 
 ```sh
-$FLATSHARE_SSH cyan python3 flatshare/src/deploy/bin/flatshare-release drain      # no new calls; waits for the others
+ssh -F ~/.ssh/flatshare_config cyan python3 flatshare/src/deploy/bin/flatshare-release drain      # no new calls; waits for the others
 deploy/deploy.sh phastform
-$FLATSHARE_SSH cyan python3 flatshare/src/deploy/bin/flatshare-release undrain
+ssh -F ~/.ssh/flatshare_config cyan python3 flatshare/src/deploy/bin/flatshare-release undrain
 ```
 
 ### What a release does
@@ -145,6 +145,7 @@ calls the profile allows, and none while the engine does not serve or a release 
 
 ```sh
 units=~/.config/systemd/user/flatshare-voice-worker.service.d
+mkdir -p $units
 rm -f $units/variant-vad-turns.conf
 ln -s ~/flatshare/src/deploy/cyan/variants/serve/flatshare-voice-worker.conf $units/variant-serve.conf
 systemctl --user daemon-reload && systemctl --user restart flatshare-voice-worker
@@ -225,8 +226,8 @@ undoes what one changed there.
 | vLLM and the Python environments | A new lock file, then a release | `--rollback` |
 | The gateway, Flatshare's code, the serving profile | A release | `--rollback` |
 | The models | Their revision in `engine.yaml` or `stt.yaml`, `deploy/phastform/bootstrap.sh` on each node, then a release | `--rollback`, while the old revision is in the Hugging Face cache |
-| LiveKit | Its version in `deploy/cyan/bootstrap.sh` and in `flatshare-release` (`tools`), `bootstrap.sh`, then a release | The old release's `bootstrap.sh`, then `--rollback` |
-| Kokoro-FastAPI | Its commit in `flatshare-release` (`vendor`) and both `bootstrap.sh`, then `bootstrap.sh` and a release | `git checkout` of the old commit in `~/flatshare/vendor/Kokoro-FastAPI`, then `--rollback` |
+| LiveKit | Its version in `deploy/cyan/bootstrap.sh` and in `flatshare-release` (`tools`), `bootstrap.sh`, then a release | `--rollback`, then the old release's `bootstrap.sh`, then restart `flatshare-livekit` |
+| Kokoro-FastAPI | Its commit in `flatshare-release` (`vendor`) and both `bootstrap.sh`, then `bootstrap.sh` and a release | `--rollback`, then `git checkout` of the old commit in `~/flatshare/vendor/Kokoro-FastAPI`, then restart `flatshare-tts` |
 
 ## State and secrets
 
@@ -293,7 +294,7 @@ Every alert's `runbook_url` opens its row here.
 | 401 `invalid_api_key` | `gateway.toml` has no digest of the key | `printf '%s' "$key" \| sha256sum`, add it, reload |
 | 503 `no_agent_slot` | Every node has its `max_agents` sessions, or a request without a session met a node that carries a call | `gateway nodes`. A slot frees when its session ends or goes quiet |
 | 429 `queue_full`, 503 `queue_timeout` | An `[admission]` policy's queue | Only a measurement sets one |
-| At start: "another process is accepting on this socket" | A gateway runs outside its unit | Stop it |
+| At start: "cannot listen", with "Address already in use" | A gateway runs outside its unit | Stop it |
 | At start: "inherited sockets that no [[listen]] entry names" | `ListenStream=` and `[[listen]]` differ | Make them the same, `daemon-reload`, restart both units |
 | A reload fails: "its successor did not take over" | The new process stopped at its start. The old one serves on | Its journal says why |
 | `flatshare-gateway.socket`: `service-start-limit-hit` | The gateway crashed five times in 10 s | Fix what the journal says, `systemctl --user reset-failed` for both units, start both |

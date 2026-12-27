@@ -36,8 +36,8 @@ Linux.
 ## Versions
 
 Releases are numbered vMAJOR.MINOR. A release may change configuration keys, what is refused and the names of
-outcomes. [CHANGELOG.md](CHANGELOG.md) lists each such change with what to do about it. A key that was renamed is
-refused at the start with the name that replaces it, so an old configuration never runs with a default in its place.
+outcomes. [CHANGELOG.md](CHANGELOG.md) lists each such change with what to do about it. A key that is gone is refused at
+the start, so an old configuration never runs with a default in its place.
 
 ## Commits and pull requests
 

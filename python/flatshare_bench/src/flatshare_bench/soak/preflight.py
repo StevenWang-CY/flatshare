@@ -138,7 +138,7 @@ def _check_units(host: Host, env: Mapping[str, str]) -> None:
     if (mode := env.get("FLATSHARE_VOICE_MODE", "bench")) != "serve":
         raise E2Error(
             f"{WORKER} runs {mode} mode, and a soak measures the serving path, whose admission refuses calls "
-            "past the serving profile's: link deploy/cyan/variants/serve (ops/RUNBOOK.md, Soaks)"
+            "past the serving profile's: link deploy/cyan/variants/serve (ops/RUNBOOK.md, The voice plane)"
         )
     if left := [f"{path.parent.name}/{path.name}" for path in drop_ins_left(host)]:
         raise E2Error(

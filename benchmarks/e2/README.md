@@ -30,7 +30,8 @@ put the corpus and the callers' audio on the control host:
 ```sh
 flatshare-bench scale-traces traces.jsonl ~/flatshare/data/weka-x32 --factor 32
 python benchmarks/e2/long_traces.py ~/flatshare/data/weka-x32 ~/flatshare/data/weka-x32-long 48
-flatshare-voice render-callers
+flatshare-voice render-callers ~/flatshare/data/callers --tts-url http://localhost/v1 \
+  --uds "$XDG_RUNTIME_DIR/flatshare/phastform-tts.sock"
 ```
 
 The second line picks the 48 sessions with the longest contexts, which the comparisons beside 24 sessions replay.

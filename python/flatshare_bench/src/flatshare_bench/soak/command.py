@@ -58,7 +58,7 @@ def add_soak(commands: argparse._SubParsersAction) -> None:
         "soak",
         help="load the deployed service for hours: calls, agents, scrapes and a guard of the GPUs",
         description="Load the service as it is deployed, for hours, and keep every call and every scrape "
-        "(benchmarks/e2/README.md, Soaks).",
+        "(python/flatshare_bench/README.md, Hours of service).",
     )
     actions = soak.add_subparsers(dest="action", required=True)
 

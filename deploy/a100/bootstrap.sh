@@ -317,7 +317,7 @@ main() {
   stage=${1:-}
   [[ $stage == stage || $stage == gpu || $stage == warm ]] || { echo "usage: bootstrap.sh stage|gpu|warm" >&2; exit 2; }
   choose
-  mkdir -p "$root"/{bin,venvs,vendor,data,runs,results,cache} "$node"
+  mkdir -p "$root"/{bin,venvs,vendor,data,runs/a100,results,cache} "$node"
   exec > >(tee -a "$node/bootstrap.log") 2>&1
   log "from $src ($(cat "$src/DEPLOYED" 2>/dev/null || echo 'no DEPLOYED'))"
   tools
