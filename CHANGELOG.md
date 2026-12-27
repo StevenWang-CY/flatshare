@@ -34,6 +34,8 @@ calibration need: `run`, `queue` and `replay-log`.
   `FLATSHARE_TTS_VOICE` name them.
 - After a call's first interruption the voice worker counts the stalls of its later turns too. Records from before count
   too few.
+- A call that ends while an old gateway process still serves its last request no longer takes its place back after a
+  reload, which refused the next call. A turn whose node fails while the gateway drains is retried on the other node.
 - A restarted gateway takes over a socket that a dead one left, and leaves a live one alone.
 - The build writes the whole scheduler to one directory, so an engine needs a single entry on its `PYTHONPATH`.
 - The probes install as `flatshare-vllm-probe` and `flatshare-vllm-tail`, run against any model, and report the agents'

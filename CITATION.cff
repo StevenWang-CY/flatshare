@@ -3,28 +3,22 @@ message: "If you use Flatshare, please cite it as below."
 type: software
 title: Flatshare
 abstract: >-
-  Flatshare measures a self-hosted voice agent (speech to text, an LLM, text to
-  speech) sharing one GPU with long-context coding agents, and changes vLLM's
-  priority scheduling to bring the voice tail back near its SLO. On vLLM 0.32,
-  beside 24 coding-agent sessions on one RTX 5060 Ti 16 GB, the voice-to-voice
-  p95 of two calls rises from 1.78 s alone to 10.5 s, because a waiting voice
-  turn cannot take KV cache from running agent requests and agent prefill shares
-  every step of its reply. Two scheduler rules, proposed to vLLM as pull
-  requests #65282 and #65283 (both open, with no maintainer review as of
-  2026-11-09; first #63350 and #63351), let a waiting higher-priority request
-  preempt lower-priority work for KV and keep lower-priority prefill out of the
-  steps of its first tokens. They bring the p95 to 2.24 s, 0.20 s over an SLO of
-  voice alone plus 250 ms, while the agents keep 97% of their throughput; on an
-  A100 SXM4 80 GB with the same model, KV pool and agents, they bring it from
-  4.99 s to 1.63 s, under that card's SLO in each of five rounds. The repository
-  holds the scheduler variant for vLLM 0.32.0, the gateway that is the serving
-  control plane, the measurement harness, a KV cache simulator, the deployment,
-  and the committed records from which its tables and figures are rebuilt.
+  Flatshare is a serving system for low-latency voice agents and
+  high-throughput coding agents on one GPU, built on vLLM. Beside 24
+  coding-agent sessions on a 16 GB RTX 5060 Ti, the 95th percentile of the time
+  from a caller's last word to the agent's first sound grows from 1.8 s to
+  10.5 s on vLLM. Flatshare's scheduler takes KV cache for a waiting turn from
+  background requests, keeps their prefill out of the steps of the reply's
+  first sentence, and serves the agents while their context is still cached.
+  Beside the same number of sessions the 95th percentile is then 1.9 s, and the
+  agents are served twice the tokens. The repository holds the scheduler for
+  vLLM 0.32 and 0.33, a gateway, a voice worker, a simulator, the deployment,
+  and the records of every measurement.
 authors:
   - family-names: Wang
     given-names: Chuyue
-version: 1.28.0
-date-released: 2026-11-25
+version: 2.0.0
+date-released: 2026-12-27
 license: Apache-2.0
 repository-code: "https://github.com/StevenWang-CY/flatshare"
 url: "https://github.com/StevenWang-CY/flatshare"
@@ -38,11 +32,11 @@ keywords:
   - coding agents
 preferred-citation:
   type: report
-  title: "Making Room in the Engine: A Realtime Voice Tier beside Coding Agents on One GPU"
+  title: "Flatshare: One GPU for Voice Calls and Coding Agents"
   authors:
     - family-names: Wang
       given-names: Chuyue
-  version: "1.28"
-  date-published: 2026-11-25
-  url: "https://github.com/StevenWang-CY/flatshare/blob/v1.28/docs/REPORT.md"
+  version: "2.0"
+  date-published: 2026-12-27
+  url: "https://github.com/StevenWang-CY/flatshare/blob/v2.0/docs/REPORT.md"
   repository-code: "https://github.com/StevenWang-CY/flatshare"

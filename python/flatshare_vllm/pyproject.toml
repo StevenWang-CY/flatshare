@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "flatshare-vllm"
-version = "1.28.0"
+version = "2.0.0"
 description = "Priority scheduling patches for vLLM 0.32 and 0.33, with probes for latency and KV pressure"
 readme = "README.md"
 license = "Apache-2.0"

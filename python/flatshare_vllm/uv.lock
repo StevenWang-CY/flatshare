@@ -186,7 +186,7 @@ wheels = [
 
 [[package]]
 name = "flatshare-stats"
-version = "1.28.0"
+version = "2.0.0"
 source = { editable = "../flatshare_stats" }
 
 [package.metadata]
@@ -195,7 +195,7 @@ provides-extras = ["test"]
 
 [[package]]
 name = "flatshare-vllm"
-version = "1.28.0"
+version = "2.0.0"
 source = { editable = "." }
 
 [package.optional-dependencies]
