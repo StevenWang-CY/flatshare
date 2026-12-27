@@ -8,8 +8,6 @@ use std::rc::Rc;
 use crate::aiperf::{ReplayPlan, Snapshot, snapshot};
 use crate::prefix::BlockId;
 
-use super::retain::Paused;
-
 /// How a turn came to be sent.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Kind {
@@ -39,8 +37,6 @@ pub(super) struct Stream {
     pub done: bool,
     /// The blocks of its latest prompt, counted in the live working set.
     pub context: Vec<BlockId>,
-    /// Between turns, with a retention arm.
-    pub paused: Option<Paused>,
 }
 
 /// One branch a gated root turn waits for.

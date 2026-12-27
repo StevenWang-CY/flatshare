@@ -34,19 +34,13 @@ type Group = ((usize, Option<usize>), Vec<usize>);
 pub struct PlanOptions {
     /// `interTurnDelayCapSeconds`: no turn delay exceeds this.
     pub think_cap_s: Option<f64>,
-    /// `useThinkTimeOnly`: a turn's delay is its recorded think time when there is one.
-    pub think_time_only: bool,
-    /// `WEKA_SPLIT_FLATTENED_AGENTS`: run chain detection at both layers.
-    pub split_chains: bool,
 }
 
 impl Default for PlanOptions {
-    /// The repository's `configs/agentic_replay.yaml` with the W0 think cap (120 s).
+    /// The calibration runs': `configs/agentic_replay.yaml` with think times capped at 120 s.
     fn default() -> Self {
         Self {
             think_cap_s: Some(120.0),
-            think_time_only: true,
-            split_chains: true,
         }
     }
 }
@@ -65,8 +59,6 @@ pub struct Turn {
     /// The prompt: a path in [`ReplayPlan::prefixes`] of `hash_blocks` hash blocks.
     pub prompt_end: NodeId,
     pub hash_blocks: u32,
-    /// Index into [`ReplayPlan::models`].
-    pub model: u8,
     /// `max_tokens`: the recorded output length, at least 1.
     pub max_tokens: u32,
     /// Recorded start, in ms on the trace clock.
@@ -125,7 +117,6 @@ pub struct ReplayPlan {
     /// Tokens per hash block.
     pub block_size: u32,
     pub prefixes: PrefixTree,
-    pub models: Vec<String>,
     /// `convs[0]` is the root, then subagent children, then flattened chains (AIPerf's order).
     pub convs: Vec<Conversation>,
     /// Earliest and latest turn start of the trace, in ms.
@@ -261,7 +252,7 @@ impl<'a> Builder<'a> {
     fn expand_subagent(&self, index: usize) -> Vec<ChildPlan> {
         let sa = &self.subagents[index];
         let base = format!("{}::sa:{}", self.trace_id, sa.agent_id);
-        if !self.opts.split_chains || sa.items.is_empty() {
+        if sa.items.is_empty() {
             return vec![ChildPlan {
                 session_id: base,
                 subagent: index,
@@ -364,8 +355,8 @@ impl<'a> Builder<'a> {
         }
         let req = &self.reqs[items[k].1];
         let delay = match req.think {
-            Some(think) if self.opts.think_time_only => think * 1e3,
-            _ => {
+            Some(think) => think * 1e3,
+            None => {
                 let prev = &self.reqs[items[k - 1].1];
                 let api_ms = prev.api.filter(|a| a.is_finite()).map_or(0.0, |a| a * 1e3);
                 (req.t * 1e3 - prev.t * 1e3 - api_ms).max(0.0)
@@ -384,7 +375,6 @@ impl<'a> Builder<'a> {
         Turn {
             prompt_end: ends[ri],
             hash_blocks: req.hash.len() as u32,
-            model: req.model,
             max_tokens: req.out.clamp(1, u32::MAX as u64) as u32,
             ts_ms: req.t * 1e3,
             delay_ms,
@@ -403,7 +393,7 @@ impl<'a> Builder<'a> {
             child_plans.extend(self.expand_subagent(i));
         }
         let mut flat_plans = Vec::new();
-        let normals = if self.opts.split_chains && self.normals.len() > 1 {
+        let normals = if self.normals.len() > 1 {
             self.split_flat(&mut flat_plans)
         } else {
             self.normals.clone()
@@ -617,7 +607,6 @@ impl<'a> Builder<'a> {
             trace_id: self.trace_id,
             block_size: self.block_size,
             prefixes: tree.finish(),
-            models: self.models,
             convs,
             time_bounds_ms: bounds,
             id_rank,

@@ -1,6 +1,6 @@
 [package]
 name = "flatshare-core"
-description = "Pure, clock-free models for Flatshare: KV tier costs, KV geometry and a step-time model of vLLM 0.32, and the admission policies flatshare-gateway runs"
+description = "Pure, clock-free models for Flatshare: the time of a vLLM step, the size of its KV cache, and the admission policies of the evaluation"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true
@@ -16,12 +16,6 @@ categories = ["algorithms", "science"]
 [dependencies]
 flatshare-proto.workspace = true
 serde.workspace = true
-serde_json.workspace = true
-
-# The example's own tests run with the crate's: its summary of an export.
-[[example]]
-name = "estimate_error"
-test = true
 
 [lints]
 workspace = true

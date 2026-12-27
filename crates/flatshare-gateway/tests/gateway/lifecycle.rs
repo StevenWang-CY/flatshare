@@ -27,7 +27,7 @@ const SESSION: &str = "voice-RM_a1B2c3";
 const HEADROOM: &str = "headroom_tokens = 200\nthrottle = false\ndegrade = false";
 
 /// About 2,400 bytes once the gateway adds its cache salt: 600 tokens at 4 bytes a token, and a cold prefill of
-/// 55 ms on the frozen box.
+/// 55 ms on the RTX 5060 Ti.
 fn six_hundred() -> &'static str {
     format!(r#"{{"model":"qwen","prompt":"{}"}}"#, "x".repeat(2_350)).leak()
 }

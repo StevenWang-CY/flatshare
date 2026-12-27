@@ -17,25 +17,17 @@
 //! - **Recycling.** When a lane's session tree (root and every child) has drained, the lane starts the
 //!   next trace from turn 0 under a fresh namespace (AIPerf's cache-bust marker).
 //! - **Stop.** No request is sent after the duration; requests still running at the end of the grace
-//!   period are dropped from the results. When no request is in flight, pending scheduler timers are
+//!   period are dropped from the results. When no request is in flight, AIPerf's pending timers are
 //!   pulled forward so the engine idles at most `system_idle_cap` seconds.
 //!
-//! The engine serves requests in one of two ways ([`Service`]). Under contention, a request reaches
-//! vLLM's step loop ([`crate::scheduler`]) after its host time and shares every step with the
-//! requests running beside it. Idle (v0), its time to first token is E0's cost for its hit pattern
-//! after any wait for free blocks, then it decodes at a constant inter-token latency, with no
-//! queueing behind other requests.
-//!
-//! A session pauses between turns for the trace's delay, or for a TraceLab tool wait in its place
-//! ([`Pauses`]); a [`Retention`] arm acts on its KV meanwhile ([`crate::retention`]).
+//! A request reaches vLLM's step loop ([`crate::scheduler`]) after its host time and shares every step
+//! with the requests running beside it.
 //!
 //! This module holds the event loop and AIPerf's dispatch. `clock` holds the pending events and how far the idle
-//! cap has pulled them forward, `tree` the session trees with their gates and barriers, `retain` what a retention
-//! arm does with a pausing session's KV, and `working_set` the live working set and the time it leaves a realtime
-//! tier short of KV.
+//! cap has pulled them forward, `tree` the session trees with their gates and barriers, and `working_set` the live
+//! working set.
 
 mod clock;
-mod retain;
 #[cfg(test)]
 mod tests;
 mod tree;
@@ -43,50 +35,16 @@ mod working_set;
 
 use std::rc::Rc;
 
-use flatshare_core::{PromptSources, StepCost, TierCost};
 use serde::Serialize;
 
 use self::clock::Queue;
-use self::retain::RetainStep;
 use self::tree::{Kind, Lane, Play, Stream};
 use self::working_set::WorkingSet;
 use crate::aiperf::{ConvKind, ReplayPlan, snapshot};
 use crate::corpus::Corpus;
-use crate::engine::{Admission, Engine, EngineRequest};
-use crate::pauses::ToolPauses;
+use crate::engine::{Admission, Engine, EngineRequest, EngineStats, KV, PromptSources};
 use crate::prefix::{BlockId, IdMap, IdSet, MAX_PLAYS, NodeId, Tokens};
-use crate::retention::{PauseHistory, Retention};
-use crate::scheduler::{Outcome, Scheduler, StepBudget};
-
-/// How the engine serves the requests it admits.
-#[derive(Clone, Debug, PartialEq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Service {
-    /// v0: E0's idle-box cost per request ([`TierCost`]), with no queueing behind other requests.
-    Idle,
-    /// vLLM's step loop with the step-time model.
-    Contention { budget: StepBudget, steps: StepCost },
-}
-
-impl Service {
-    /// The step loop on the frozen box: its 512/256 step budget and the fitted step-time model.
-    pub const fn frozen_box() -> Self {
-        Self::Contention {
-            budget: StepBudget::FROZEN_BOX,
-            steps: StepCost::frozen_box(),
-        }
-    }
-}
-
-/// Where the pauses between a session's turns come from.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Pauses {
-    /// The traces' delays (AIPerf's think times).
-    Trace,
-    /// A TraceLab tool wait ([`ToolPauses`]) in place of every delay, capped at `cap_s`.
-    TraceLab { cap_s: Option<f64> },
-}
+use crate::scheduler::{Outcome, Scheduler};
 
 /// How the replay is driven: the `phases` section of `configs/agentic_replay.yaml`.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -106,24 +64,10 @@ pub struct ReplayConfig {
     /// Recycle no lane once this many session plays have started, the initial lanes included; every
     /// lane starts its first play. `None` for no limit.
     pub max_sessions: Option<u64>,
-    /// Tokens per engine block.
-    pub block_tokens: u32,
-    /// Multiplies the tokens of every hash block and every output: 32 replays a 32x-scaled corpus at
-    /// its original token counts (output lengths come back rounded up to a multiple of 32).
-    pub token_scale: u32,
-    pub pauses: Pauses,
-    /// KV a realtime tier needs free beside the replay (E2's voice calls), in tokens: the replay
-    /// measures how long the background leaves less than this of the pool free. 0 measures nothing.
-    #[serde(skip_serializing_if = "is_zero")]
-    pub realtime_tokens: u64,
-}
-
-fn is_zero(n: &u64) -> bool {
-    *n == 0
 }
 
 impl Default for ReplayConfig {
-    /// The W0 run: 16 session trees, 600 s plus 60 s grace, burst starts, seed 11.
+    /// The calibration runs', at 16 session trees: 600 s and 60 s of grace, burst starts, seed 11.
     fn default() -> Self {
         Self {
             concurrency: 16,
@@ -135,10 +79,6 @@ impl Default for ReplayConfig {
             system_idle_cap_s: Some(10.0),
             seed: 11,
             max_sessions: None,
-            block_tokens: 16,
-            token_scale: 1,
-            pauses: Pauses::Trace,
-            realtime_tokens: 0,
         }
     }
 }
@@ -150,7 +90,6 @@ pub struct RequestRecord {
     pub conv: u32,
     pub turn: u32,
     pub kind: ConvKind,
-    pub warmup: bool,
     pub prompt_tokens: u64,
     pub output_tokens: u64,
     pub sources: PromptSources,
@@ -167,40 +106,6 @@ pub struct RequestRecord {
     pub done_ns: u64,
     /// Time to first token as the client sees it.
     pub ttft_ns: u64,
-}
-
-/// The engine-side order of a run, for replaying it under another policy.
-#[derive(Clone, Debug, Default)]
-pub struct Timeline {
-    /// The admitted requests, in admission order.
-    pub requests: Vec<TimelineRequest>,
-    /// Admissions and finishes, in the order the engine saw them.
-    pub events: Vec<TimelineEvent>,
-}
-
-/// One admitted request of a [`Timeline`].
-#[derive(Clone, Debug)]
-pub struct TimelineRequest {
-    pub prompt: Vec<BlockId>,
-    pub prompt_tokens: u64,
-    pub output_tokens: u64,
-    /// Index into the run's records; `None` for warmup requests and requests that did not complete
-    /// in time.
-    pub record: Option<usize>,
-    pub warmup: bool,
-    /// Where the prompt comes from: the corpus trace, its conversation and turn, and the KV
-    /// namespace (the session play) its blocks were cut in.
-    pub trace: u32,
-    pub conv: u32,
-    pub turn: u32,
-    pub play: u64,
-}
-
-/// An admission or a finish of a [`Timeline`] request, by its index.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TimelineEvent {
-    Admit(usize),
-    Finish(usize),
 }
 
 /// How the replay itself went: lanes and plays, warmup, barriers, the idle cap, the working set.
@@ -222,16 +127,6 @@ pub struct ReplayStats {
     /// full blocks), over the profiling window.
     pub working_set_mean_tokens: f64,
     pub working_set_peak_tokens: u64,
-    /// The share of the profiling window in which the live working set left less than
-    /// [`ReplayConfig::realtime_tokens`] of the pool free: the realtime tier's KV then displaces
-    /// cached background KV, which vLLM evicts for a request that needs blocks. `None`, and left out,
-    /// when nothing is measured.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub realtime_short_share: Option<f64>,
-    /// The share in which the blocks running requests pin left less than that free: a realtime
-    /// request then waits for blocks, as vLLM preempts no running request for a waiting one (#40004).
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub realtime_blocked_share: Option<f64>,
 }
 
 /// What one replay produced.
@@ -239,8 +134,7 @@ pub struct ReplayStats {
 pub struct ReplayOutput {
     pub records: Vec<RequestRecord>,
     pub stats: ReplayStats,
-    pub engine: crate::engine::EngineStats,
-    pub timeline: Option<Timeline>,
+    pub engine: EngineStats,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -255,19 +149,11 @@ enum Event {
         stream: u32,
         turn: u32,
     },
-    /// Idle service: a request's last token.
-    Complete(u64),
-    /// Contention: a request reaches the scheduler after its host time.
+    /// A request reaches the scheduler after its host time.
     Arrive(u64),
-    /// Contention: the step loop runs (a step ends, or a restore finishes on an idle engine).
+    /// The step loop runs: a step ends, or a restore finishes on an idle engine.
     Step,
     Recycle(usize),
-    /// A retention timer of pause `pause` of `stream`.
-    Retain {
-        stream: u32,
-        pause: u64,
-        step: RetainStep,
-    },
 }
 
 /// A request on its way to the engine, in it, or waiting for its blocks.
@@ -279,16 +165,12 @@ struct InFlight {
     issued: u64,
     admitted: u64,
     blocked: u64,
-    /// When its first token came out, under contention.
+    /// When its first token came out.
     first_token: u64,
-    prompt: Vec<BlockId>,
-    prompt_tokens: u64,
-    output_tokens: u64,
+    req: EngineRequest,
     delay_ms: Option<f64>,
-    admission: Option<Admission>,
+    sources: PromptSources,
     recomputed: u64,
-    /// Its index in the timeline, once admitted into a run that records one.
-    timeline: Option<usize>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -300,16 +182,11 @@ enum Phase {
 /// Computed tokens of an admitted prompt in full blocks that `seen` holds: blocks some earlier
 /// request had, now evicted from every tier (or the always-recomputed last block). Adds the prompt's
 /// blocks to `seen`.
-pub(crate) fn recomputed_tokens(
-    seen: &mut IdSet,
-    prompt: &[BlockId],
-    adm: Admission,
-    block_tokens: u64,
-) -> u64 {
+fn recomputed_tokens(seen: &mut IdSet, prompt: &[BlockId], adm: Admission) -> u64 {
     let start = (adm.gpu_blocks + adm.cpu_blocks) as usize;
     let again = prompt[start..].iter().filter(|b| seen.contains(b)).count() as u64;
     seen.extend(prompt.iter().copied());
-    again * block_tokens
+    again * KV.block_tokens
 }
 
 fn ns(ms: f64) -> u64 {
@@ -320,25 +197,17 @@ fn ns(ms: f64) -> u64 {
     }
 }
 
-/// Runs one replay of `corpus` through `engine`.
+/// Runs one replay of `corpus` through `engine`, served by `scheduler`.
 #[derive(Debug)]
 pub struct Replay<'a> {
     cfg: ReplayConfig,
     corpus: &'a mut Corpus,
     engine: Engine,
-    cost: TierCost,
-    /// The step loop under contention; `None` for the idle service.
-    scheduler: Option<Scheduler>,
+    scheduler: Scheduler,
     /// When the step loop runs next: a `Step` event due at another time is stale.
     step_at: Option<u64>,
     /// A reused buffer for the step loop's outcomes.
     outcomes: Vec<Outcome>,
-    retention: Retention,
-    /// The share of a restore for which the step loop stalls: the step model's, 1 when idle.
-    restore_stall: f64,
-    /// Every session's past pauses: the history information level.
-    history: PauseHistory,
-    next_pause: u64,
     now: u64,
     /// The pending events.
     queue: Queue<Event>,
@@ -357,7 +226,6 @@ pub struct Replay<'a> {
     idle_since: Option<u64>,
     next_request: u64,
     records: Vec<RequestRecord>,
-    timeline: Option<Timeline>,
     /// Every block an admitted prompt has had, for attributing recompute.
     seen: IdSet,
     /// The blocks of the live streams' latest prompts.
@@ -368,37 +236,19 @@ pub struct Replay<'a> {
 }
 
 impl<'a> Replay<'a> {
-    /// A replay of `corpus` through `engine` with `retention` acting on pausing sessions; with
-    /// `record`, the output keeps the engine's timeline.
     pub fn new(
         cfg: ReplayConfig,
         corpus: &'a mut Corpus,
         engine: Engine,
-        cost: TierCost,
-        service: Service,
-        retention: Retention,
-        record: bool,
+        scheduler: Scheduler,
     ) -> Self {
-        let (scheduler, restore_stall) = match service {
-            Service::Idle => (None, 1.0),
-            Service::Contention { budget, steps } => {
-                let stall = steps.restore_stall;
-                (Some(Scheduler::new(budget, steps, cost.clone())), stall)
-            }
-        };
-        let realtime_blocks = cfg.realtime_tokens.div_ceil(cfg.block_tokens as u64) as usize;
         Self {
             cfg,
             corpus,
             engine,
-            cost,
             scheduler,
             step_at: None,
             outcomes: Vec::new(),
-            retention,
-            restore_stall,
-            history: PauseHistory::default(),
-            next_pause: 0,
             now: 0,
             queue: Queue::default(),
             phase: Phase::Warmup,
@@ -414,9 +264,8 @@ impl<'a> Replay<'a> {
             idle_since: None,
             next_request: 0,
             records: Vec::new(),
-            timeline: record.then(Timeline::default),
             seen: IdSet::default(),
-            working_set: WorkingSet::new(realtime_blocks),
+            working_set: WorkingSet::default(),
             stats: ReplayStats::default(),
             scratch: Vec::new(),
         }
@@ -425,7 +274,7 @@ impl<'a> Replay<'a> {
     /// Runs the replay to the end of its grace period, or until it runs out of work.
     pub fn run(mut self) -> Result<ReplayOutput, String> {
         self.start_lanes()?;
-        while let Some((at, event, from_timers)) = self.queue.pop(self.now) {
+        while let Some((at, event, from_timers)) = self.queue.pop() {
             if self.phase == Phase::Profiling && at > self.grace_end {
                 break;
             }
@@ -438,16 +287,10 @@ impl<'a> Replay<'a> {
                     delay_ms,
                 } => self.submit(stream, turn, kind, delay_ms),
                 Event::Warm { stream, turn } => self.issue(stream, turn, true, None),
-                Event::Complete(id) => self.complete(id)?,
                 Event::Arrive(id) => self.arrive(id)?,
                 Event::Step if self.step_at == Some(at) => self.run_steps()?,
                 Event::Step => {}
                 Event::Recycle(lane) => self.recycle(lane)?,
-                Event::Retain {
-                    stream,
-                    pause,
-                    step,
-                } => self.retain(stream, pause, step)?,
             }
             if from_timers {
                 self.enforce_idle_cap(false);
@@ -469,23 +312,19 @@ impl<'a> Replay<'a> {
             .filter(|f| !f.warmup && f.issued >= self.profiling_start)
             .count() as u64;
         let window = window_end.saturating_sub(self.profiling_start).max(1) as f64;
-        self.working_set
-            .finish(window, self.cfg.block_tokens as u64, &mut self.stats);
+        self.working_set.finish(window, &mut self.stats);
         self.stats.lanes = self.lanes.len();
         Ok(ReplayOutput {
             records: self.records,
             stats: self.stats,
             engine: self.engine.stats,
-            timeline: self.timeline,
         })
     }
 
-    /// Moves the clock to `at`, integrating the live working set, and the time it and the pinned
-    /// blocks leave the realtime tier short, over the profiling duration.
+    /// Moves the clock to `at`, integrating the live working set over the profiling duration.
     fn advance(&mut self, at: u64) {
         if self.phase == Phase::Profiling {
-            self.working_set
-                .advance(at, self.profiling_start, self.profiling_end, &self.engine);
+            self.working_set.advance(at, self.profiling_end);
         }
         self.now = self.now.max(at);
     }
@@ -534,7 +373,6 @@ impl<'a> Replay<'a> {
             joins: Vec::new(),
             done: false,
             context: Vec::new(),
-            paused: None,
         });
         self.streams.len() as u32 - 1
     }
@@ -757,11 +595,9 @@ impl<'a> Replay<'a> {
         let play = &self.plays[play_id as usize];
         let plan = play.plan.clone();
         let t = &plan.convs[conv as usize].turns[turn as usize];
-        let scale = self.cfg.token_scale.max(1);
-        let tokens = Tokens::new(plan.block_size * scale, self.cfg.block_tokens);
+        let tokens = Tokens::new(plan.block_size, KV.block_tokens as u32);
         let prompt_tokens = tokens.prompt_tokens(t.hash_blocks);
-        let mut prompt =
-            Vec::with_capacity((prompt_tokens / self.cfg.block_tokens as u64) as usize);
+        let mut prompt = Vec::with_capacity((prompt_tokens / KV.block_tokens) as usize);
         plan.prefixes.engine_blocks(
             t.prompt_end,
             tokens,
@@ -769,21 +605,19 @@ impl<'a> Replay<'a> {
             &mut self.scratch,
             &mut prompt,
         );
-        let output_tokens = if warmup {
-            1
-        } else {
-            t.max_tokens as u64 * scale as u64
-        };
-        self.pause_ends(stream);
         self.set_context(stream, &prompt);
+        let req = EngineRequest {
+            prompt,
+            prompt_tokens,
+            output_tokens: if warmup { 1 } else { t.max_tokens as u64 },
+        };
         let id = self.next_request;
         self.next_request += 1;
         self.idle_since = None;
-        let req = EngineRequest {
-            prompt: prompt.clone(),
-            prompt_tokens,
-            output_tokens,
-        };
+        if !self.engine.reject_oversized(&req) {
+            let at = self.now + self.scheduler.host_ns(prompt_tokens, self.now);
+            self.queue.fixed(at, Event::Arrive(id));
+        }
         self.in_flight.insert(
             id,
             InFlight {
@@ -794,60 +628,31 @@ impl<'a> Replay<'a> {
                 admitted: 0,
                 blocked: 0,
                 first_token: 0,
-                prompt,
-                prompt_tokens,
-                output_tokens,
+                req,
                 delay_ms,
-                admission: None,
+                sources: PromptSources::default(),
                 recomputed: 0,
-                timeline: None,
             },
         );
-        match &mut self.scheduler {
-            None => {
-                if let Some(adm) = self.engine.submit(id, req) {
-                    self.admitted(id, adm, 0);
-                }
-            }
-            Some(s) => {
-                if !self.engine.reject_oversized(&req) {
-                    let at = self.now + s.host_ns(prompt_tokens, self.now);
-                    self.queue.fixed(at, Event::Arrive(id));
-                }
-            }
-        }
         if !warmup && depth == 0 {
             self.on_root_issued(play_id, turn);
         }
     }
 
-    /// Contention: request `id` reaches the scheduler, which runs at once if it is idle.
+    /// Request `id` reaches the scheduler, which runs at once if it is idle.
     fn arrive(&mut self, id: u64) -> Result<(), String> {
-        let f = &self.in_flight[&id];
-        let req = EngineRequest {
-            prompt: f.prompt.clone(),
-            prompt_tokens: f.prompt_tokens,
-            output_tokens: f.output_tokens,
-        };
-        let s = self
-            .scheduler
-            .as_mut()
-            .expect("arrivals happen under contention");
-        s.arrive(id, req);
-        if s.busy() {
+        let req = self.in_flight[&id].req.clone();
+        self.scheduler.arrive(id, req, self.now);
+        if self.scheduler.busy() {
             return Ok(());
         }
         self.run_steps()
     }
 
-    /// Contention: runs the step loop now and applies what happened.
+    /// Runs the step loop now and applies what happened.
     fn run_steps(&mut self) -> Result<(), String> {
         let mut out = std::mem::take(&mut self.outcomes);
-        let next = self
-            .scheduler
-            .as_mut()
-            .expect("steps run under contention")
-            .run(self.now, &mut self.engine, &mut out);
+        let next = self.scheduler.run(self.now, &mut self.engine, &mut out);
         for outcome in out.drain(..) {
             match outcome {
                 Outcome::Admitted {
@@ -873,91 +678,43 @@ impl<'a> Replay<'a> {
     }
 
     fn admitted(&mut self, id: u64, adm: Admission, blocked: u64) {
-        let now = self.now;
         let f = self
             .in_flight
             .get_mut(&id)
             .expect("admitted request is in flight");
-        f.admitted = now;
+        f.admitted = self.now;
         f.blocked = blocked;
-        f.admission = Some(adm);
-        f.recomputed =
-            recomputed_tokens(&mut self.seen, &f.prompt, adm, self.cfg.block_tokens as u64);
-        let done = self
-            .scheduler
-            .is_none()
-            .then(|| now + self.cost.service(adm.sources, f.output_tokens).as_nanos() as u64);
-        if let Some(tl) = &mut self.timeline {
-            let stream = &self.streams[f.stream as usize];
-            let play = &self.plays[stream.play as usize];
-            f.timeline = Some(tl.requests.len());
-            tl.events.push(TimelineEvent::Admit(tl.requests.len()));
-            tl.requests.push(TimelineRequest {
-                prompt: f.prompt.clone(),
-                prompt_tokens: f.prompt_tokens,
-                output_tokens: f.output_tokens,
-                record: None,
-                warmup: f.warmup,
-                trace: play.trace,
-                conv: stream.conv,
-                turn: f.turn,
-                play: play.namespace,
-            });
-        }
-        let (stream, turn) = (f.stream, f.turn);
-        if let Some(done) = done {
-            self.queue.fixed(done, Event::Complete(id));
-        }
-        self.pause_admitted(id, stream, turn);
+        f.sources = adm.sources;
+        f.recomputed = recomputed_tokens(&mut self.seen, &f.req.prompt, adm);
     }
 
-    /// Request `id` returned its last token. Under contention the scheduler has already finished it
-    /// in the engine.
+    /// Request `id` returned its last token.
     fn complete(&mut self, id: u64) -> Result<(), String> {
         let f = self
             .in_flight
             .remove(&id)
             .expect("completion of a request in flight");
-        if let (Some(tl), Some(i)) = (&mut self.timeline, f.timeline) {
-            tl.events.push(TimelineEvent::Finish(i));
-        }
-        if self.scheduler.is_none() {
-            // The idle engine queues a request only while it waits for blocks.
-            for (qid, adm) in self.engine.finish(id, self.now) {
-                let blocked = self.now - self.in_flight[&qid].issued;
-                self.admitted(qid, adm, blocked);
-            }
-        }
         let s = &self.streams[f.stream as usize];
         let plan = self.plays[s.play as usize].plan.clone();
         let conv = &plan.convs[s.conv as usize];
-        let adm = f.admission.expect("a completed request was admitted");
         let counted =
             !f.warmup && self.phase == Phase::Profiling && f.issued >= self.profiling_start;
         if counted {
-            if let (Some(tl), Some(i)) = (&mut self.timeline, f.timeline) {
-                tl.requests[i].record = Some(self.records.len());
-            }
-            let ttft = match self.scheduler {
-                None => f.admitted - f.issued + self.cost.ttft(adm.sources).as_nanos() as u64,
-                Some(_) => f.first_token - f.issued,
-            };
             self.records.push(RequestRecord {
                 trace: self.plays[s.play as usize].trace,
                 conv: s.conv,
                 turn: f.turn,
                 kind: conv.kind,
-                warmup: false,
-                prompt_tokens: f.prompt_tokens,
-                output_tokens: f.output_tokens,
-                sources: adm.sources,
+                prompt_tokens: f.req.prompt_tokens,
+                output_tokens: f.req.output_tokens,
+                sources: f.sources,
                 recomputed: f.recomputed,
                 delay_ms: f.delay_ms,
                 issued_ns: f.issued - self.profiling_start,
                 admitted_ns: f.admitted - self.profiling_start,
                 blocked_ns: f.blocked,
                 done_ns: self.now - self.profiling_start,
-                ttft_ns: ttft,
+                ttft_ns: f.first_token - f.issued,
             });
         }
         if f.warmup {
@@ -1009,46 +766,23 @@ impl<'a> Replay<'a> {
             return;
         }
         let next = turn + 1;
-        let (delay, tool) = self.delay(stream, next);
+        let delay = plan.convs[conv as usize].turns[next as usize].delay_ms;
         let kind = if depth == 0 {
             Kind::RootNext
         } else {
             Kind::ChildNext
         };
         match delay {
-            Some(d) if d > 0.0 => {
-                let at = self.now + ns(d);
-                self.queue.timer(
-                    at,
-                    Event::Dispatch {
-                        stream,
-                        turn: next,
-                        kind,
-                        delay_ms: Some(d),
-                    },
-                );
-                self.pause(stream, at, tool);
-            }
+            Some(d) if d > 0.0 => self.queue.timer(
+                self.now + ns(d),
+                Event::Dispatch {
+                    stream,
+                    turn: next,
+                    kind,
+                    delay_ms: delay,
+                },
+            ),
             _ => self.submit(stream, next, kind, delay),
-        }
-    }
-
-    /// The delay before turn `turn` of `stream` and the tool it waits for: the trace's, or a
-    /// TraceLab draw in its place (the same for every arm).
-    fn delay(&self, stream: u32, turn: u32) -> (Option<f64>, Option<u16>) {
-        let s = &self.streams[stream as usize];
-        let play = &self.plays[s.play as usize];
-        let delay = play.plan.convs[s.conv as usize].turns[turn as usize].delay_ms;
-        match (self.cfg.pauses, delay) {
-            (Pauses::TraceLab { cap_s }, Some(d)) if d > 0.0 => {
-                let key = self.cfg.seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)
-                    ^ (u64::from(play.trace) << 40)
-                    ^ (u64::from(s.conv) << 20)
-                    ^ u64::from(turn);
-                let (tool, ms) = ToolPauses::tracelab().draw(key);
-                (Some(cap_s.map_or(ms, |cap| ms.min(cap * 1e3))), Some(tool))
-            }
-            _ => (delay, None),
         }
     }
 
@@ -1134,9 +868,8 @@ impl<'a> Replay<'a> {
         }
     }
 
-    /// `enforce_system_idle_cap`: with nothing in flight, pull every pending scheduler timer, and the
-    /// timers that follow them, forward by the same amount so the next scheduler timer fires within
-    /// the cap.
+    /// `enforce_system_idle_cap`: with nothing in flight, pull every pending timer forward by the same
+    /// amount so the next one fires within the cap.
     fn enforce_idle_cap(&mut self, follows_return: bool) {
         let Some(cap) = self.cfg.system_idle_cap_s else {
             return;

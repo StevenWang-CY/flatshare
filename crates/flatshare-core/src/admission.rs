@@ -813,7 +813,7 @@ pub struct Estimate {
 /// more added, so a body at least as large as its session's last is that request's prompt tokens plus the
 /// growth, at [`BYTES_PER_TOKEN`]. A smaller body is another conversation (a subagent shares its parent's
 /// session) or a compacted one, and it is estimated, like a session without a usage, as the whole body at that
-/// rate. At least one token. `examples/estimate_error.rs` measures the estimate on an AIPerf replay.
+/// rate. At least one token.
 pub fn estimate_tokens(body_bytes: u64, last: Option<SessionUsage>) -> Estimate {
     match last {
         Some(last) if body_bytes >= last.body_bytes => {
@@ -1080,22 +1080,22 @@ mod tests {
         Turns { speaking, critical }
     }
 
-    /// The frozen box: its step model and its 512-token steps.
-    fn frozen_box() -> PrefillCost {
+    /// The RTX 5060 Ti: its step model and its 512-token steps.
+    fn rtx_5060_ti() -> PrefillCost {
         PrefillCost {
-            steps: StepCost::frozen_box(),
+            steps: StepCost::rtx_5060_ti(),
             step_tokens: 512,
         }
     }
 
-    /// An admission point that prices prefills as the frozen box runs them.
+    /// An admission point that prices prefills as the RTX 5060 Ti runs them.
     fn priced(policy: Policy, queue_limit: usize) -> Admission {
-        Admission::new(policy, queue_limit, Some(frozen_box())).unwrap()
+        Admission::new(policy, queue_limit, Some(rtx_5060_ti())).unwrap()
     }
 
     #[test]
     fn a_prefill_is_priced_by_the_engine_it_runs_on() {
-        let cost = frozen_box();
+        let cost = rtx_5060_ti();
         let ms = |estimate| cost.of(estimate).as_secs_f64() * 1e3;
         assert!((ms(chunk(0)) - 38.2).abs() < 0.1);
         assert!((ms(chunk(30_000)) - 268.7).abs() < 0.1);
@@ -1108,7 +1108,7 @@ mod tests {
         // Another engine's step budget: 1,024 tokens in one step, not two.
         let wide = PrefillCost {
             step_tokens: 1_024,
-            ..frozen_box()
+            ..rtx_5060_ti()
         };
         let cold = estimate(1_024);
         assert!(wide.of(cold) < cost.of(cold));

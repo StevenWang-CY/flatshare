@@ -1,28 +1,18 @@
-//! `flatshare-sim`: a trace-driven simulator of vLLM's two-tier KV cache under agent replays.
+//! `flatshare-sim`: a trace-driven simulator of vLLM's KV cache and step loop under coding-agent sessions.
 //!
-//! It replays the SemiAnalysis Claude Code traces as AIPerf's `agentic_replay` sends them
-//! ([`aiperf`], [`replay`]; [`pauses`] draws TraceLab's tool waits in place of their think times),
-//! through a model of vLLM 0.32's GPU prefix cache and OffloadingConnector CPU tier ([`engine`]),
-//! served by vLLM's step loop ([`scheduler`], priced by `flatshare-core`'s step-time model) or at E0's
-//! idle-box cost. [`run`] runs the arms and the clairvoyant reference, [`retention`] holds the E1
-//! arms' policies, [`metrics`] summarizes a run, [`regime`] sweeps the E1 regime map, [`hardware`]
-//! places other GPUs on it from modeled costs, [`forecast`] writes a GPU run's forecast from them,
-//! [`mrc`] computes miss-ratio curves, and [`replay_log`] drives the engine model with a measured
-//! AIPerf run.
+//! It replays recorded Claude Code sessions as AIPerf's `agentic_replay` sends them ([`aiperf`], [`replay`]) through a
+//! model of vLLM 0.32: the GPU prefix cache with the OffloadingConnector's CPU tier behind it ([`engine`]), and the step
+//! loop with its waiting queue ([`scheduler`]), whose steps take the times `flatshare-core`'s fitted model gives them.
+//! [`metrics`] summarizes a run, [`queue`] compares the orders of the waiting queue, and [`replay_log`] drives the model
+//! with a measured AIPerf run.
 
 pub mod aiperf;
 pub mod corpus;
 pub mod engine;
-pub mod forecast;
-pub mod hardware;
 pub mod metrics;
-pub mod mrc;
-pub mod pauses;
 pub mod prefix;
-pub mod regime;
+pub mod queue;
 pub mod replay;
 pub mod replay_log;
-pub mod retention;
-pub mod run;
 pub mod scheduler;
 pub mod trace;

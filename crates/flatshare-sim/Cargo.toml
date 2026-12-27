@@ -1,6 +1,6 @@
 [package]
 name = "flatshare-sim"
-description = "Trace-driven simulator of vLLM's two-tier KV cache (GPU pool and CPU tier) and step loop under coding-agent replays, with retention arms and forecasts for other GPUs"
+description = "Trace-driven simulator of vLLM's two-tier KV cache (GPU pool and CPU tier) and step loop under coding-agent replays"
 version.workspace = true
 authors.workspace = true
 edition.workspace = true

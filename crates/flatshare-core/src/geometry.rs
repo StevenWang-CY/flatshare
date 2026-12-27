@@ -2,11 +2,11 @@
 
 use serde::{Deserialize, Serialize};
 
-/// The GPU KV pool of the frozen box, in tokens: `--kv-cache-memory` 5 GiB of Qwen3-4B KV.
-pub const FROZEN_BOX_POOL_TOKENS: u64 = 36_400;
+/// The GPU KV pool of the RTX 5060 Ti, in tokens: `--kv-cache-memory` 5 GiB of Qwen3-4B KV.
+pub const RTX_5060_TI_POOL_TOKENS: u64 = 36_400;
 
-/// The CPU tier of the frozen box, in bytes: the OffloadingConnector's `cpu_bytes_to_use`, 20 GiB.
-pub const FROZEN_BOX_CPU_BYTES: u64 = 20 << 30;
+/// The CPU tier of the RTX 5060 Ti, in bytes: the OffloadingConnector's `cpu_bytes_to_use`, 20 GiB.
+pub const RTX_5060_TI_CPU_BYTES: u64 = 20 << 30;
 
 /// The KV footprint of one model in one engine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -19,7 +19,7 @@ pub struct KvGeometry {
 
 impl KvGeometry {
     /// Qwen3-4B with a BF16 KV cache, in 16-token blocks: 36 layers × 8 KV heads × 128 × 2 × 2 bytes
-    /// = 147,456 bytes (144 KiB) per token. The frozen box serves the FP8 checkpoint, whose KV cache
+    /// = 147,456 bytes (144 KiB) per token. The RTX 5060 Ti serves the FP8 checkpoint, whose KV cache
     /// stays BF16.
     pub const QWEN3_4B_BF16: Self = Self::new(36, 8, 128, 2, 16);
 
@@ -64,11 +64,11 @@ pub struct TierCapacity {
 }
 
 impl TierCapacity {
-    /// The frozen box: 36,400 tokens in 2,275 GPU blocks, and a 20 GiB CPU tier of 9,102 blocks.
-    pub const fn frozen_box(geometry: &KvGeometry) -> Self {
+    /// The RTX 5060 Ti: 36,400 tokens in 2,275 GPU blocks, and a 20 GiB CPU tier of 9,102 blocks.
+    pub const fn rtx_5060_ti(geometry: &KvGeometry) -> Self {
         Self {
-            gpu_blocks: FROZEN_BOX_POOL_TOKENS / geometry.block_tokens,
-            cpu_blocks: geometry.blocks_in_bytes(FROZEN_BOX_CPU_BYTES),
+            gpu_blocks: RTX_5060_TI_POOL_TOKENS / geometry.block_tokens,
+            cpu_blocks: geometry.blocks_in_bytes(RTX_5060_TI_CPU_BYTES),
         }
     }
 
@@ -96,21 +96,21 @@ mod tests {
     }
 
     #[test]
-    fn the_frozen_box_has_2275_gpu_and_9102_cpu_blocks() {
+    fn the_rtx_5060_ti_has_2275_gpu_and_9102_cpu_blocks() {
         let g = KvGeometry::QWEN3_4B_BF16;
-        let cap = TierCapacity::frozen_box(&g);
+        let cap = TierCapacity::rtx_5060_ti(&g);
         assert_eq!(cap.gpu_blocks, 2_275);
         // 20 GiB / (16 × 144 KiB) = 9,102.2
         assert_eq!(cap.cpu_blocks, 9_102);
         // The pool is 5 GiB of KV: 36,400 tokens × 144 KiB = 4.999 GiB.
-        assert!(g.bytes_for_tokens(FROZEN_BOX_POOL_TOKENS) <= 5 << 30);
+        assert!(g.bytes_for_tokens(RTX_5060_TI_POOL_TOKENS) <= 5 << 30);
     }
 
     #[test]
     fn cpu_ratios_scale_the_pool() {
         let g = KvGeometry::QWEN3_4B_BF16;
         for (ratio, blocks) in [(0.0, 0), (2.0, 4_550), (4.0, 9_100), (8.0, 18_200)] {
-            let cap = TierCapacity::with_cpu_ratio(&g, FROZEN_BOX_POOL_TOKENS, ratio);
+            let cap = TierCapacity::with_cpu_ratio(&g, RTX_5060_TI_POOL_TOKENS, ratio);
             assert_eq!((cap.gpu_blocks, cap.cpu_blocks), (2_275, blocks));
         }
     }

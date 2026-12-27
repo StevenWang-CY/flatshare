@@ -1,18 +1,14 @@
-//! Pure models of the frozen box (cost, geometry, step), which flatshare-sim runs, and the gateway's admission
-//! policies, whose throttle prices by the step model.
+//! What the gateway and the simulator share: pure code without I/O or a clock. Callers pass token counts and events, and
+//! get durations and decisions back.
 //!
-//! Pure code: no I/O and no clock. Callers pass token counts and events, and get durations and decisions back.
-//! - [`admission`]: whether a request goes upstream now, waits or is refused: the E2 baselines the gateway
-//!   emulates, and the lifecycle policy, which E2's arm 9 runs with make-room;
-//! - [`cost`]: what serving a prompt costs from each tier (the E0 model), and decode time;
-//! - [`step`]: what one engine step costs from what it carries, for a busy engine;
-//! - [`geometry`]: KV bytes per token, the engine block, and tier capacities in blocks.
+//! - [`step`]: how long one engine step takes, from what it carries;
+//! - [`geometry`]: the size of a KV block, and how many each tier holds;
+//! - [`admission`]: the policies that the evaluation runs in the gateway, in front of an unchanged engine: whether a
+//!   request goes upstream now, waits or is refused.
 
 pub mod admission;
-pub mod cost;
 pub mod geometry;
 pub mod step;
 
-pub use cost::{CostError, Linear, PromptSources, Quadratic, TierCost};
-pub use geometry::{FROZEN_BOX_CPU_BYTES, FROZEN_BOX_POOL_TOKENS, KvGeometry, TierCapacity};
-pub use step::{StepCost, StepLoad};
+pub use geometry::{KvGeometry, RTX_5060_TI_CPU_BYTES, RTX_5060_TI_POOL_TOKENS, TierCapacity};
+pub use step::{Linear, StepCost, StepLoad};

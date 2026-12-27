@@ -1,5 +1,5 @@
-//! vLLM 0.32's step loop for the contention model (`Scheduler.schedule()` in `v1/core/sched`): which
-//! requests each engine step carries, and when their first and last tokens come out.
+//! vLLM 0.32's step loop (`Scheduler.schedule()` in `v1/core/sched`): which requests each engine step
+//! carries, and when their first and last tokens come out.
 //!
 //! - **Host.** A request reaches the scheduler after its host time ([`StepCost::host_ms`]). The API
 //!   server renders and tokenizes one request at a time, in the order they are sent (its renderer
@@ -9,50 +9,153 @@
 //!   most `long_prefill_token_threshold` per step when more than one request is running or waiting
 //!   (alone, a request may take the whole budget). A request reached with the budget spent waits
 //!   for the next step, decodes included.
-//! - **Waiting requests** follow, first come first served (every request has the background class's
-//!   priority), after those whose CPU restore has finished. A request is admitted into the cache
-//!   model when it is first reached with budget left, as vLLM looks up its prefix cache then; one
-//!   that does not fit stops the loop.
+//! - **Waiting requests** follow in the queue's order ([`QueueOrder`]), after those whose CPU restore
+//!   has finished. A request is admitted into the cache model when it is first reached with budget
+//!   left, as vLLM looks up its prefix cache then; one that does not fit stops the loop.
 //! - **Restores.** An admitted request with blocks in the CPU tier waits for their load without
 //!   taking budget. The load starts once the step that admitted it has run and the loads before it
-//!   have finished (the connector issues them on one stream), and takes E0's restore term. The step
-//!   loop stalls for `restore_stall` of it, charged to the first step that starts during the load.
-//!   The engine learns that a load has finished from the output of the step in flight, and has
-//!   already scheduled the step after that one: the request computes from the second step that
-//!   starts after its load, or at once when nothing else runs. A prefetch ([`Scheduler::load`]) is a
-//!   load that no request waits for.
+//!   have finished (the connector issues them on one stream), and takes the time measured for its
+//!   tokens ([`Service::restore`]). The step loop stalls for `restore_stall` of it, charged to the
+//!   first step that starts during the load. The engine learns that a load has finished from the
+//!   output of the step in flight, and has already scheduled the step after that one: the request
+//!   computes from the second step that starts after its load, or at once when nothing else runs.
 //! - **Timing.** A step lasts what [`StepCost`] says for its load. At its end a request whose prompt
 //!   is complete has its first token, a decode one more, and a request with all its output tokens
 //!   finishes: the engine writes its blocks through and frees them. A request that arrives during a
 //!   step waits for the next one.
 //!
-//! Steps are otherwise synchronous. vLLM schedules the next step while the current one runs; a GPU
-//! hit that arrives beside one decode waits about half a step in the measured runs, as it does here,
-//! not the step and a half that scheduling a step ahead would add. `max_num_seqs` (256) never binds
-//! at these loads, and nothing is preempted, because a request reserves its whole footprint at
-//! admission.
+//! Steps are otherwise synchronous. vLLM schedules the next step while the current one runs, which
+//! would make a GPU hit that arrives beside one decode wait a step and a half; in the measured runs it
+//! waits about half a step, as it does here. `max_num_seqs` (256) never binds at these loads, and
+//! nothing is preempted, because a request reserves its whole footprint at admission.
 
-use std::collections::VecDeque;
+use std::fmt;
+use std::str::FromStr;
 
-use flatshare_core::{StepCost, StepLoad, TierCost};
+use flatshare_core::{Linear, StepCost, StepLoad};
 use serde::Serialize;
 
 use crate::engine::{Admission, Engine, EngineRequest};
 use crate::prefix::IdMap;
 
-/// The step budget: vLLM's `max_num_batched_tokens` and `long_prefill_token_threshold`.
+/// The step budget: vLLM's `max_num_batched_tokens` and `long_prefill_token_threshold`, 0 for none.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 pub struct StepBudget {
     pub max_batched_tokens: u64,
     pub long_prefill_threshold: u64,
 }
 
-impl StepBudget {
-    /// The frozen box: `--max-num-batched-tokens 512 --long-prefill-token-threshold 256`.
-    pub const FROZEN_BOX: Self = Self {
-        max_batched_tokens: 512,
-        long_prefill_threshold: 256,
-    };
+impl Default for StepBudget {
+    /// The calibration runs': `--max-num-batched-tokens 512 --long-prefill-token-threshold 256`.
+    fn default() -> Self {
+        Self {
+            max_batched_tokens: 512,
+            long_prefill_threshold: 256,
+        }
+    }
+}
+
+impl fmt::Display for StepBudget {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{}", self.max_batched_tokens)?;
+        match self.long_prefill_threshold {
+            0 => Ok(()),
+            threshold => write!(f, "/{threshold}"),
+        }
+    }
+}
+
+impl FromStr for StepBudget {
+    type Err = String;
+
+    /// `TOKENS` or `TOKENS/THRESHOLD`.
+    fn from_str(s: &str) -> Result<Self, String> {
+        let (tokens, threshold) = s.split_once('/').unwrap_or((s, "0"));
+        match (tokens.parse(), threshold.parse()) {
+            (Ok(max_batched_tokens), Ok(long_prefill_threshold)) if max_batched_tokens > 0 => {
+                Ok(Self {
+                    max_batched_tokens,
+                    long_prefill_threshold,
+                })
+            }
+            _ => Err("a step budget is TOKENS or TOKENS/THRESHOLD".into()),
+        }
+    }
+}
+
+/// The order in which waiting requests are admitted.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum QueueOrder {
+    /// As they arrived, vLLM's own.
+    #[default]
+    Arrival,
+    /// The least prefill left first, net of what either tier holds, except that this share of the
+    /// prefill goes to whoever has waited longest: the serving profile's queue
+    /// (python/flatshare_vllm's `flatshare_queue`). An admission credits its share to an account,
+    /// and while the account is not in debt the longest wait goes next and pays with its own prefill.
+    Share(f64),
+    /// The least prefill left first until a request has waited this many seconds, then the longest
+    /// wait.
+    Deadline(f64),
+}
+
+impl fmt::Display for QueueOrder {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Arrival => f.write_str("arrival"),
+            Self::Share(x) => write!(f, "share:{x}"),
+            Self::Deadline(s) => write!(f, "deadline:{s}"),
+        }
+    }
+}
+
+impl FromStr for QueueOrder {
+    type Err = String;
+
+    /// `arrival`, `share:X` or `deadline:SECONDS` (`inf` for no deadline).
+    fn from_str(s: &str) -> Result<Self, String> {
+        let (name, value) = s.split_once(':').unwrap_or((s, ""));
+        match (name, value.parse::<f64>()) {
+            ("arrival", _) if value.is_empty() => Ok(Self::Arrival),
+            ("share", Ok(x)) if x > 0.0 && x <= 1.0 => Ok(Self::Share(x)),
+            ("deadline", Ok(x)) if x > 0.0 => Ok(Self::Deadline(x)),
+            _ => Err(
+                "a queue order is arrival, share:X (above 0, at most 1) or deadline:SECONDS".into(),
+            ),
+        }
+    }
+}
+
+/// How long a restore from the CPU tier takes on the RTX 5060 Ti, as `flatshare-bench tiers` measured it: over a
+/// PCIe 3.0 x8 link, at 6.2 GB/s.
+const RESTORE: Linear = Linear {
+    ms: 10.3,
+    us_per_token: 23.64,
+};
+
+/// How the engine serves the requests it admits: the step loop's settings.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Service {
+    pub budget: StepBudget,
+    pub queue: QueueOrder,
+    /// How long a step takes, and a request's host time before its first one.
+    pub steps: StepCost,
+    /// How long a restore from the CPU tier takes, by its tokens.
+    pub restore: Linear,
+}
+
+impl Default for Service {
+    /// The calibration runs': their step budget, vLLM's own order, and the times fitted on the RTX
+    /// 5060 Ti.
+    fn default() -> Self {
+        Self {
+            budget: StepBudget::default(),
+            queue: QueueOrder::Arrival,
+            steps: StepCost::rtx_5060_ti(),
+            restore: RESTORE,
+        }
+    }
 }
 
 /// What happened to a request at a step boundary.
@@ -74,6 +177,7 @@ pub enum Outcome {
 struct Request {
     /// The request until it is admitted.
     pending: Option<EngineRequest>,
+    arrived: u64,
     prompt_tokens: u64,
     /// Tokens whose KV exists: those found cached at admission and those computed since.
     computed: u64,
@@ -88,11 +192,10 @@ impl Request {
     }
 }
 
-/// A load of CPU-tier blocks: an admitted request's, or a prefetch.
+/// The load of an admitted request's blocks from the CPU tier.
 #[derive(Debug)]
 struct Load {
-    /// The request waiting for it.
-    id: Option<u64>,
+    id: u64,
     start: u64,
     end: u64,
     /// The stall it causes the step loop, in ms, until a step is charged with it.
@@ -112,15 +215,12 @@ struct Step {
 /// vLLM's scheduler driving the engine model.
 #[derive(Debug)]
 pub struct Scheduler {
-    budget: StepBudget,
-    cost: StepCost,
-    tier: TierCost,
+    service: Service,
+    /// With [`QueueOrder::Share`], the prefill tokens the longest wait is owed.
+    credit: f64,
     requests: IdMap<Request>,
     /// Arrived and not yet admitted, in arrival order.
-    waiting: VecDeque<u64>,
-    /// How many requests at the front of `waiting` are waiting for free blocks: those queued when
-    /// the head did not fit.
-    blocked: usize,
+    waiting: Vec<u64>,
     /// Loads not yet done with, in the order they run.
     loads: Vec<Load>,
     /// In the order they started computing.
@@ -131,14 +231,12 @@ pub struct Scheduler {
 }
 
 impl Scheduler {
-    pub fn new(budget: StepBudget, cost: StepCost, tier: TierCost) -> Self {
+    pub fn new(service: Service) -> Self {
         Self {
-            budget,
-            cost,
-            tier,
+            service,
+            credit: 0.0,
             requests: IdMap::default(),
-            waiting: VecDeque::new(),
-            blocked: 0,
+            waiting: Vec::new(),
             loads: Vec::new(),
             running: Vec::new(),
             step: None,
@@ -160,31 +258,16 @@ impl Scheduler {
             .filter(|id| self.requests[id].decoding())
             .count();
         let start = self.host_free.max(now);
-        self.host_free = start + ns(self.cost.host_ms(prompt_tokens, decoding as u64));
+        self.host_free = start + ns(self.service.steps.host_ms(prompt_tokens, decoding as u64));
         self.host_free - now
     }
 
-    /// Loads `tokens` tokens from the CPU tier for no request, issued at `now`: after the loads
-    /// before it, stalling the steps beside it as a restore does. Returns when it ends.
-    pub fn load(&mut self, now: u64, tokens: u64) -> u64 {
-        let restore_ms = self.tier.restore_ms(tokens);
-        let start = self.loads.last().map_or(now, |l| l.end.max(now));
-        let end = start + ns(restore_ms);
-        self.loads.push(Load {
-            id: None,
-            start,
-            end,
-            stall_ms: Some(self.cost.restore_stall * restore_ms),
-            steps_after: 0,
-        });
-        end
-    }
-
-    /// Request `id` reaches the scheduler; it is considered from the next step on.
-    pub fn arrive(&mut self, id: u64, req: EngineRequest) {
+    /// Request `id` reaches the scheduler at `now`; it is considered from the next step on.
+    pub fn arrive(&mut self, id: u64, req: EngineRequest, now: u64) {
         self.requests.insert(
             id,
             Request {
+                arrived: now,
                 prompt_tokens: req.prompt_tokens,
                 computed: 0,
                 output_left: req.output_tokens.max(1),
@@ -192,7 +275,31 @@ impl Scheduler {
                 blocked_since: None,
             },
         );
-        self.waiting.push_back(id);
+        self.waiting.push(id);
+    }
+
+    /// Whether the longest wait goes next, whatever it has left.
+    fn oldest_next(&self, now: u64) -> bool {
+        match self.service.queue {
+            QueueOrder::Arrival => true,
+            QueueOrder::Share(_) => self.credit >= 0.0,
+            QueueOrder::Deadline(s) => self
+                .waiting
+                .first()
+                .is_some_and(|id| now.saturating_sub(self.requests[id].arrived) as f64 / 1e9 >= s),
+        }
+    }
+
+    /// The place in `waiting` of the request to admit next.
+    fn next_waiting(&self, now: u64, engine: &Engine) -> Option<usize> {
+        if self.oldest_next(now) {
+            return (!self.waiting.is_empty()).then_some(0);
+        }
+        (0..self.waiting.len()).min_by_key(|&at| {
+            let req = self.requests[&self.waiting[at]].pending.as_ref();
+            let req = req.expect("a waiting request is not admitted");
+            (req.prompt_tokens - engine.cached_tokens(req), at)
+        })
     }
 
     /// Runs the engine at `now`: ends the step that ends now, then starts the next one when any
@@ -227,19 +334,22 @@ impl Scheduler {
             if r.output_left == 0 {
                 self.requests.remove(&id);
                 self.running.retain(|&x| x != id);
-                engine.finish(id, step.end);
+                engine.finish(id);
                 out.push(Outcome::Finished(id));
             }
         }
     }
 
     fn start_step(&mut self, now: u64, engine: &mut Engine, out: &mut Vec<Outcome>) -> Option<u64> {
-        let mut budget = self.budget.max_batched_tokens;
-        let restoring = self.loads.iter().filter(|l| l.id.is_some()).count();
-        let cap = if self.running.len() + restoring + self.waiting.len() > 1 {
-            self.budget.long_prefill_threshold
-        } else {
+        let StepBudget {
+            max_batched_tokens: mut budget,
+            long_prefill_threshold: threshold,
+        } = self.service.budget;
+        let alone = self.running.len() + self.loads.len() + self.waiting.len() <= 1;
+        let cap = if threshold == 0 || alone {
             budget
+        } else {
+            threshold
         };
         let mut load = StepLoad::default();
         let mut batch = Vec::new();
@@ -272,33 +382,29 @@ impl Scheduler {
                 stall_ms += l.stall_ms.take().unwrap_or(0.0);
             }
         }
-        let alone = self.running.is_empty();
+        let idle = self.running.is_empty();
         let mut i = 0;
         while i < self.loads.len() {
             let l = &self.loads[i];
-            let done = l.end <= now;
-            match l.id {
-                None if done => {
-                    self.loads.remove(i);
-                }
-                Some(id) if done && (alone || l.steps_after >= 2) && budget > 0 => {
-                    self.loads.remove(i);
-                    schedule(id, &self.requests[&id], &mut budget);
-                    self.running.push(id);
-                }
-                _ => i += 1,
+            if l.end <= now && (idle || l.steps_after >= 2) && budget > 0 {
+                let id = self.loads.remove(i).id;
+                schedule(id, &self.requests[&id], &mut budget);
+                self.running.push(id);
+            } else {
+                i += 1;
             }
         }
         let mut restores = Vec::new();
         while budget > 0
-            && let Some(&id) = self.waiting.front()
+            && let Some(at) = self.next_waiting(now, engine)
         {
+            let id = self.waiting[at];
+            let oldest = self.oldest_next(now);
             let r = self.requests.get_mut(&id).expect("waiting requests exist");
             let req = r.pending.take().expect("a waiting request is not admitted");
             match engine.admit(id, req) {
                 Ok(admission) => {
-                    self.waiting.pop_front();
-                    self.blocked = self.blocked.saturating_sub(1);
+                    self.waiting.remove(at);
                     let blocked_ns = r.blocked_since.map_or(0, |t| now - t);
                     out.push(Outcome::Admitted {
                         id,
@@ -308,8 +414,13 @@ impl Scheduler {
                     // A prompt found whole recomputes its last token so the next one can be sampled.
                     let cached = admission.sources.gpu + admission.sources.cpu;
                     r.computed = cached.min(r.prompt_tokens - 1);
+                    if let QueueOrder::Share(share) = self.service.queue {
+                        let left = (r.prompt_tokens - r.computed) as f64;
+                        self.credit += share * left - if oldest { left } else { 0.0 };
+                    }
                     if admission.sources.cpu > 0 {
-                        restores.push((id, self.tier.restore_ms(admission.sources.cpu)));
+                        let restore_ms = self.service.restore.at(admission.sources.cpu).max(0.0);
+                        restores.push((id, restore_ms));
                         continue;
                     }
                     schedule(id, r, &mut budget);
@@ -317,16 +428,15 @@ impl Scheduler {
                 }
                 Err(req) => {
                     r.pending = Some(req);
-                    // Every request queued now waits for free blocks: a stall, as in the engine's
-                    // own queue.
-                    for &queued in self.waiting.iter().skip(self.blocked) {
-                        self.requests
-                            .get_mut(&queued)
-                            .expect("waiting requests exist")
-                            .blocked_since = Some(now);
-                        engine.stats.stalls += 1;
+                    // Every request queued now waits for free blocks: a stall.
+                    for queued in &self.waiting {
+                        let queued = self.requests.get_mut(queued);
+                        let since = &mut queued.expect("waiting requests exist").blocked_since;
+                        if since.is_none() {
+                            *since = Some(now);
+                            engine.stats.stalls += 1;
+                        }
                     }
-                    self.blocked = self.waiting.len();
                     break;
                 }
             }
@@ -334,15 +444,15 @@ impl Scheduler {
         let end = if batch.is_empty() {
             now
         } else {
-            now + ns(self.cost.step_ms(&load) + stall_ms).max(1)
+            now + ns(self.service.steps.step_ms(&load) + stall_ms).max(1)
         };
         for (id, restore_ms) in restores {
             let start = self.loads.last().map_or(end, |l| l.end.max(end));
             self.loads.push(Load {
-                id: Some(id),
+                id,
                 start,
                 end: start + ns(restore_ms),
-                stall_ms: Some(self.cost.restore_stall * restore_ms),
+                stall_ms: Some(self.service.steps.restore_stall * restore_ms),
                 steps_after: 0,
             });
         }
@@ -367,10 +477,10 @@ fn ns(ms: f64) -> u64 {
 
 #[cfg(test)]
 mod tests {
-    use flatshare_core::PromptSources;
+    use flatshare_core::TierCapacity;
 
     use super::*;
-    use crate::engine::{CpuPolicyKind, EngineConfig, GpuPolicyKind};
+    use crate::engine::PromptSources;
 
     /// A step model with round numbers: 10 ms a step, 10 µs a token, nothing for attention.
     fn flat() -> StepCost {
@@ -380,7 +490,7 @@ mod tests {
             ns_per_pair: 0.0,
             ns_per_context: 0.0,
             mixed_ms: 0.0,
-            host: flatshare_core::Linear {
+            host: Linear {
                 ms: 0.0,
                 us_per_token: 0.0,
             },
@@ -391,17 +501,24 @@ mod tests {
 
     const MS: u64 = 1_000_000;
 
-    fn engine(gpu_blocks: usize, cpu_blocks: usize) -> Engine {
-        Engine::new(
-            &EngineConfig {
-                gpu_blocks,
-                cpu_blocks,
-                block_tokens: 16,
-                gpu_policy: GpuPolicyKind::Lru,
-                cpu_policy: CpuPolicyKind::Lru,
-            },
-            None,
-        )
+    /// A scheduler with the calibration runs' settings, whose steps cost `steps`.
+    fn scheduler(steps: StepCost) -> Scheduler {
+        Scheduler::new(Service {
+            steps,
+            ..Service::default()
+        })
+    }
+
+    /// How long the restore of `tokens` tokens takes, in ms.
+    fn restore_ms(tokens: u64) -> f64 {
+        Service::default().restore.at(tokens)
+    }
+
+    fn engine(gpu_blocks: u64, cpu_blocks: u64) -> Engine {
+        Engine::new(TierCapacity {
+            gpu_blocks,
+            cpu_blocks,
+        })
     }
 
     /// A request of `tokens` prompt tokens (block ids from `base`) and `out` output tokens.
@@ -435,9 +552,9 @@ mod tests {
     #[test]
     fn a_lone_prefill_takes_the_whole_budget() {
         let mut e = engine(1_024, 0);
-        let mut s = Scheduler::new(StepBudget::FROZEN_BOX, flat(), TierCost::frozen_box());
+        let mut s = scheduler(flat());
         // 1,200 tokens: steps of 512, 512 and 176 tokens, then 2 decodes.
-        s.arrive(1, req(100, 1_200, 3));
+        s.arrive(1, req(100, 1_200, 3), 0);
         let log = drain(&mut s, &mut e, 0);
         let steps = [512, 512, 176, 1, 1].map(|n| 10 * MS + n * 10_000);
         let first = steps[..3].iter().sum::<u64>();
@@ -448,9 +565,9 @@ mod tests {
     #[test]
     fn two_prefills_split_the_budget_at_the_threshold() {
         let mut e = engine(1_024, 0);
-        let mut s = Scheduler::new(StepBudget::FROZEN_BOX, flat(), TierCost::frozen_box());
-        s.arrive(1, req(100, 800, 1));
-        s.arrive(2, req(200, 400, 1));
+        let mut s = scheduler(flat());
+        s.arrive(1, req(100, 800, 1), 0);
+        s.arrive(2, req(200, 400, 1), 0);
         let log = drain(&mut s, &mut e, 0);
         // Step 1: 256 + 256 (two eligible requests); step 2: 256 + 144; request 2 is done.
         // Step 3: request 1 alone takes the rest, 288 tokens.
@@ -464,12 +581,12 @@ mod tests {
     #[test]
     fn decodes_behind_two_prefills_wait_for_budget() {
         let mut e = engine(1_024, 0);
-        let mut s = Scheduler::new(StepBudget::FROZEN_BOX, flat(), TierCost::frozen_box());
+        let mut s = scheduler(flat());
         let mut out = Vec::new();
         // Two long prefills admitted first, then a short request that decodes 3 tokens.
-        s.arrive(1, req(100, 2_048, 1));
-        s.arrive(2, req(300, 2_048, 1));
-        s.arrive(3, req(500, 16, 3));
+        s.arrive(1, req(100, 2_048, 1), 0);
+        s.arrive(2, req(300, 2_048, 1), 0);
+        s.arrive(3, req(500, 16, 3), 0);
         let end = s.run(0, &mut e, &mut out).unwrap();
         // The prefills take 256 each and spend the budget: request 3 is not even admitted.
         assert_eq!(end, 10 * MS + 512 * 10_000);
@@ -489,10 +606,10 @@ mod tests {
     fn a_request_that_does_not_fit_holds_back_the_queue() {
         // 8 usable blocks: request 1 takes 6, request 2 needs 4 and waits, request 3 waits behind it.
         let mut e = engine(9, 0);
-        let mut s = Scheduler::new(StepBudget::FROZEN_BOX, flat(), TierCost::frozen_box());
-        s.arrive(1, req(100, 96, 1));
-        s.arrive(2, req(200, 64, 1));
-        s.arrive(3, req(300, 16, 1));
+        let mut s = scheduler(flat());
+        s.arrive(1, req(100, 96, 1), 0);
+        s.arrive(2, req(200, 64, 1), 0);
+        s.arrive(3, req(300, 16, 1), 0);
         let log = drain(&mut s, &mut e, 0);
         let first = 10 * MS + 96 * 10_000;
         assert_eq!(at(&log, Outcome::Finished(1)), first);
@@ -509,19 +626,117 @@ mod tests {
         assert_eq!(e.stats.stalls, 2);
     }
 
+    /// The order in which requests got their first tokens.
+    fn first_tokens(log: &[(u64, Outcome)]) -> Vec<u64> {
+        log.iter()
+            .filter_map(|(_, o)| match *o {
+                Outcome::FirstToken(id) => Some(id),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// A scheduler of 256-token steps, one prefill at a time, admitting in `order`.
+    fn ordered(order: &str) -> Scheduler {
+        Scheduler::new(Service {
+            budget: "256".parse().unwrap(),
+            queue: order.parse().unwrap(),
+            steps: flat(),
+            ..Service::default()
+        })
+    }
+
+    #[test]
+    fn the_longest_wait_gets_its_share_among_shorter_prefills() {
+        // Two prompts of 1,024 tokens arrive ahead of forty of 96. The first goes at once and leaves the account
+        // 768 tokens in debt, which 32 admissions of 96 tokens pay at a quarter each: then the second goes.
+        let mut e = engine(4_096, 0);
+        let mut s = ordered("share:0.25");
+        for id in 1..=2 {
+            s.arrive(id, req(1_000 * id, 1_024, 1), 0);
+        }
+        for id in 3..=42 {
+            s.arrive(id, req(1_000 * id, 96, 1), 0);
+        }
+        let order = first_tokens(&drain(&mut s, &mut e, 0));
+        let place = |id| order.iter().position(|&x| x == id).unwrap();
+        assert_eq!((order.len(), place(1), place(2)), (42, 0, 33));
+    }
+
+    #[test]
+    fn past_its_deadline_a_request_goes_ahead_of_shorter_ones() {
+        // Request 2 is long and the oldest once request 1 runs. Each of the others is shorter: with no deadline it goes
+        // last, and with one of 50 ms it goes after the four 11 ms steps that fit before it.
+        for (order, place) in [("deadline:inf", 9), ("deadline:0.05", 5)] {
+            let mut e = engine(4_096, 0);
+            let mut s = ordered(order);
+            s.arrive(1, req(900, 96, 1), 0);
+            s.arrive(2, req(1_000, 1_024, 1), 0);
+            for id in 3..=10 {
+                s.arrive(id, req(1_000 * id, 240, 1), 0);
+            }
+            let log = first_tokens(&drain(&mut s, &mut e, 0));
+            assert_eq!(
+                log.iter().position(|&x| x == 2),
+                Some(place),
+                "{order}: {log:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn what_the_cache_holds_is_not_left_to_compute() {
+        let mut e = engine(256, 0);
+        let mut s = ordered("deadline:inf");
+        s.arrive(1, req(100, 1_600, 1), 0);
+        drain(&mut s, &mut e, 0);
+        // Request 2 is the longer prompt with 16 tokens left, request 3 the shorter with all 160.
+        s.arrive(2, req(300, 160, 1), 0);
+        s.arrive(3, req(100, 1_616, 1), 0);
+        assert_eq!(first_tokens(&drain(&mut s, &mut e, 0)), [3, 2]);
+    }
+
+    #[test]
+    fn orders_and_budgets_read_back_from_the_command_line() {
+        for order in [
+            "arrival",
+            "share:0.25",
+            "share:1",
+            "deadline:120",
+            "deadline:inf",
+        ] {
+            assert_eq!(order.parse::<QueueOrder>().unwrap().to_string(), order);
+        }
+        for bad in [
+            "",
+            "share",
+            "share:0",
+            "share:1.5",
+            "deadline:-1",
+            "deadline:nan",
+            "arrival:1",
+        ] {
+            assert!(bad.parse::<QueueOrder>().is_err(), "{bad}");
+        }
+        for budget in ["512/256", "256"] {
+            assert_eq!(budget.parse::<StepBudget>().unwrap().to_string(), budget);
+        }
+        assert_eq!("512/256".parse(), Ok(StepBudget::default()));
+        assert!("0".parse::<StepBudget>().is_err() && "256/x".parse::<StepBudget>().is_err());
+    }
+
     #[test]
     fn a_restore_waits_for_its_transfer_without_taking_budget() {
         let mut e = engine(9, 64);
-        let tier = TierCost::frozen_box();
-        let mut s = Scheduler::new(StepBudget::FROZEN_BOX, flat(), tier.clone());
+        let mut s = scheduler(flat());
         // Cache 6 blocks, push them out of the GPU with 8 others, then come back.
-        s.arrive(1, req(100, 96, 1));
+        s.arrive(1, req(100, 96, 1), 0);
         drain(&mut s, &mut e, 0);
-        s.arrive(2, req(200, 128, 1));
+        s.arrive(2, req(200, 128, 1), 0);
         drain(&mut s, &mut e, 0);
-        s.arrive(3, req(100, 112, 1));
+        s.arrive(3, req(100, 112, 1), 0);
         let log = drain(&mut s, &mut e, 0);
-        let restore = ns(tier.restore_ms(96));
+        let restore = ns(restore_ms(96));
         let adm = log
             .iter()
             .find_map(|(_, o)| match *o {
@@ -551,25 +766,24 @@ mod tests {
             restore_stall: 0.5,
             ..flat()
         };
-        let tier = TierCost::frozen_box();
         let mut e = engine(17, 64);
-        let mut s = Scheduler::new(StepBudget::FROZEN_BOX, cost, tier.clone());
+        let mut s = scheduler(cost);
         // Write two 4-block prompts through to the CPU tier, then push them out of the GPU.
-        s.arrive(1, req(100, 64, 1));
-        s.arrive(2, req(200, 64, 1));
+        s.arrive(1, req(100, 64, 1), 0);
+        s.arrive(2, req(200, 64, 1), 0);
         drain(&mut s, &mut e, 0);
-        s.arrive(3, req(300, 256, 1));
+        s.arrive(3, req(300, 256, 1), 0);
         drain(&mut s, &mut e, 0);
         // A request decoding 3 tokens beside two restores of those prompts (one more block each).
         let t0 = 10_000 * MS;
-        s.arrive(4, req(900, 16, 4));
-        s.arrive(5, req(100, 80, 1));
-        s.arrive(6, req(200, 80, 1));
+        s.arrive(4, req(900, 16, 4), 0);
+        s.arrive(5, req(100, 80, 1), 0);
+        s.arrive(6, req(200, 80, 1), 0);
         let mut out = Vec::new();
         // Step 1 prefills request 4 and admits both restores; it does not stall.
         let end1 = s.run(t0, &mut e, &mut out).unwrap();
         assert_eq!(end1, t0 + ns(10.16));
-        let restore = tier.restore_ms(64);
+        let restore = restore_ms(64);
         let stalled = ns(10.01 + 0.5 * restore);
         // Step 2 runs during request 5's load; step 3 during request 6's, which started after it.
         let end2 = s.run(end1, &mut e, &mut out).unwrap();
@@ -587,15 +801,15 @@ mod tests {
     #[test]
     fn a_prompt_found_whole_recomputes_its_last_token() {
         let mut e = engine(9, 64);
-        let mut s = Scheduler::new(StepBudget::FROZEN_BOX, flat(), TierCost::frozen_box());
-        s.arrive(1, req(100, 64, 1));
+        let mut s = scheduler(flat());
+        s.arrive(1, req(100, 64, 1), 0);
         drain(&mut s, &mut e, 0);
-        s.arrive(2, req(200, 128, 1));
+        s.arrive(2, req(200, 128, 1), 0);
         drain(&mut s, &mut e, 0);
         // All 4 blocks are in the CPU tier: they are restored, and the last token is computed again.
-        s.arrive(3, req(100, 64, 2));
+        s.arrive(3, req(100, 64, 2), 0);
         let log = drain(&mut s, &mut e, 0);
-        let restore = ns(TierCost::frozen_box().restore_ms(64));
+        let restore = ns(restore_ms(64));
         assert_eq!(at(&log, Outcome::FirstToken(3)), restore + 10 * MS + 10_000);
         assert_eq!(
             at(&log, Outcome::Finished(3)),
@@ -610,10 +824,10 @@ mod tests {
             ..flat()
         };
         let mut e = engine(1_024, 0);
-        let mut s = Scheduler::new(StepBudget::FROZEN_BOX, cost, TierCost::frozen_box());
+        let mut s = scheduler(cost);
         let mut out = Vec::new();
-        s.arrive(1, req(100, 160, 2));
-        s.arrive(2, req(200, 240, 2));
+        s.arrive(1, req(100, 160, 2), 0);
+        s.arrive(2, req(200, 240, 2), 0);
         // Prefill both (400 tokens, contexts 160 and 240 after the step), then one decode each.
         let t1 = s.run(0, &mut e, &mut out).unwrap();
         assert_eq!(t1, 10 * MS + 400 * 10_000 + 400 * 1_000);
@@ -628,39 +842,18 @@ mod tests {
     }
 
     #[test]
-    fn a_prefetch_runs_with_the_loads_and_stalls_the_steps_beside_it() {
-        let cost = StepCost {
-            restore_stall: 0.5,
-            ..flat()
-        };
-        let tier = TierCost::frozen_box();
-        let mut e = engine(64, 0);
-        let mut s = Scheduler::new(StepBudget::FROZEN_BOX, cost, tier.clone());
-        let mut out = Vec::new();
-        s.arrive(1, req(100, 16, 3));
-        let t1 = s.run(0, &mut e, &mut out).unwrap();
-        // Two prefetches issued during the first step: the second starts when the first ends.
-        let restore = ns(tier.restore_ms(64));
-        assert_eq!(s.load(MS, 64), MS + restore);
-        assert_eq!(s.load(MS, 64), MS + 2 * restore);
-        // The next step starts during the first and carries its stall.
-        let t2 = s.run(t1, &mut e, &mut out).unwrap();
-        assert_eq!(t2 - t1, ns(10.01 + 0.5 * tier.restore_ms(64)));
-    }
-
-    #[test]
     fn a_prefill_beside_a_decode_pays_the_mixed_step_cost() {
         let cost = StepCost {
             mixed_ms: 5.0,
             ..flat()
         };
         let mut e = engine(1_024, 0);
-        let mut s = Scheduler::new(StepBudget::FROZEN_BOX, cost, TierCost::frozen_box());
+        let mut s = scheduler(cost);
         let mut out = Vec::new();
-        s.arrive(1, req(100, 16, 3));
+        s.arrive(1, req(100, 16, 3), 0);
         let t1 = s.run(0, &mut e, &mut out).unwrap();
         assert_eq!(t1, 10 * MS + 16 * 10_000);
-        s.arrive(2, req(200, 32, 1));
+        s.arrive(2, req(200, 32, 1), 0);
         let t2 = s.run(t1, &mut e, &mut out).unwrap();
         assert_eq!(t2 - t1, 15 * MS + 33 * 10_000);
         let t3 = s.run(t2, &mut e, &mut out).unwrap();
@@ -670,7 +863,7 @@ mod tests {
     #[test]
     fn the_api_server_prepares_one_request_at_a_time() {
         let cost = StepCost {
-            host: flatshare_core::Linear {
+            host: Linear {
                 ms: 20.0,
                 us_per_token: 10.0,
             },
@@ -678,11 +871,11 @@ mod tests {
             ..flat()
         };
         let mut e = engine(1_024, 0);
-        let mut s = Scheduler::new(StepBudget::FROZEN_BOX, cost, TierCost::frozen_box());
+        let mut s = scheduler(cost);
         // One request at a time: the second waits for the first.
         assert_eq!(s.host_ns(1_000, 0), 30 * MS);
         assert_eq!(s.host_ns(1_000, 10 * MS), 50 * MS);
-        s.arrive(1, req(100, 16, 3));
+        s.arrive(1, req(100, 16, 3), 0);
         let mut out = Vec::new();
         let t1 = s.run(100 * MS, &mut e, &mut out).unwrap();
         // Prefilling, it does not count; decoding, it does.

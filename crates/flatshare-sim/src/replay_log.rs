@@ -4,23 +4,22 @@
 //! and one KV namespace per session tree (AIPerf's cache-bust marker). Requests to different models
 //! share KV, as they did against one served model.
 //! - [`replay`]: every request enters the engine at its measured start and leaves at its measured
-//!   end; one that finds no free blocks waits as in a simulated run. Comparing the hit pattern with
-//!   the engine's counters isolates the cache model from the replay scheduler and the service model.
+//!   end; one that finds no free blocks waits, first come first served. Comparing the hit pattern
+//!   with the engine's counters isolates the cache model from the step loop and AIPerf's timing.
 //! - [`replay_timed`]: every request is sent at its measured start and served by the step loop
 //!   ([`crate::scheduler`]). Comparing its time to first token with the measured one isolates the
-//!   service model from the replay's closed loop.
+//!   step loop from the replay's closed loop.
 
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::{BinaryHeap, HashMap, VecDeque};
 use std::io::BufRead;
 use std::path::Path;
 
-use flatshare_core::PromptSources;
 use serde::Deserialize;
 
 use crate::corpus::Corpus;
-use crate::engine::{Engine, EngineRequest};
-use crate::prefix::{BlockId, NodeId, Tokens};
+use crate::engine::{Engine, EngineRequest, KV, PromptSources};
+use crate::prefix::{NodeId, Tokens};
 use crate::scheduler::{Outcome, Scheduler};
 
 /// One request of the log.
@@ -95,22 +94,18 @@ impl Record {
     }
 }
 
-/// The requests of a log, with their engine prompts and measured start and end times.
-struct Log {
-    requests: Vec<LoggedRequest>,
-    prompts: Vec<Vec<BlockId>>,
-    spans: Vec<(u64, u64)>,
+/// A request of a log as the engine gets it, and its measured start and end.
+struct Sent {
+    req: EngineRequest,
+    start: u64,
+    end: u64,
 }
 
-/// Reads the requests of `log`, their prompts cut in `block_tokens`-token blocks.
-fn read(corpus: &mut Corpus, log: &Path, block_tokens: u32) -> Result<Log, String> {
+/// Reads the requests of `log`: what is known of each, and what the engine gets.
+fn read(corpus: &mut Corpus, log: &Path) -> Result<(Vec<LoggedRequest>, Vec<Sent>), String> {
     let err = |e: &dyn std::fmt::Display| format!("{}: {e}", log.display());
     let file = std::fs::File::open(log).map_err(|e| err(&e))?;
-    let mut out = Log {
-        requests: Vec::new(),
-        prompts: Vec::new(),
-        spans: Vec::new(),
-    };
+    let (mut requests, mut sent) = (Vec::new(), Vec::new());
     let mut trees: HashMap<String, u64> = HashMap::new();
     let mut scratch: Vec<NodeId> = Vec::new();
     for (n, line) in std::io::BufReader::new(file).lines().enumerate() {
@@ -134,85 +129,90 @@ fn read(corpus: &mut Corpus, log: &Path, block_tokens: u32) -> Result<Log, Strin
             .ok_or_else(|| format!("{} has no turn {}", m.conversation_id, m.turn_index))?;
         let next = trees.len() as u64;
         let play = *trees.entry(m.root_correlation_id.clone()).or_insert(next);
-        let tokens = Tokens::new(plan.block_size, block_tokens);
-        let mut prompt = Vec::new();
+        let tokens = Tokens::new(plan.block_size, KV.block_tokens as u32);
+        let mut req = EngineRequest {
+            prompt: Vec::new(),
+            prompt_tokens: tokens.prompt_tokens(turn.hash_blocks),
+            output_tokens: r.metric("output_sequence_length").max(1),
+        };
         plan.prefixes
-            .engine_blocks(turn.prompt_end, tokens, play, &mut scratch, &mut prompt);
-        out.spans
-            .push((m.request_start_ns, m.request_end_ns.max(m.request_start_ns)));
-        out.prompts.push(prompt);
-        out.requests.push(LoggedRequest {
+            .engine_blocks(turn.prompt_end, tokens, play, &mut scratch, &mut req.prompt);
+        requests.push(LoggedRequest {
             conversation: m.conversation_id.clone(),
             turn: m.turn_index,
             warmup: m.benchmark_phase == "warmup",
             measured_prompt_tokens: r.metric("usage_prompt_tokens"),
             measured_cached_tokens: r.metric("usage_prompt_cache_read_tokens"),
-            prompt_tokens: tokens.prompt_tokens(turn.hash_blocks),
-            output_tokens: r.metric("output_sequence_length").max(1),
+            prompt_tokens: req.prompt_tokens,
+            output_tokens: req.output_tokens,
             sources: PromptSources::default(),
             measured_ttft_ms: r.value("time_to_first_token"),
             ttft_ms: None,
         });
+        sent.push(Sent {
+            req,
+            start: m.request_start_ns,
+            end: m.request_end_ns.max(m.request_start_ns),
+        });
     }
-    Ok(out)
+    Ok((requests, sent))
 }
 
-/// Replays the requests of `log` through `engine`, whose blocks hold `block_tokens` tokens, each
-/// from its measured start to its measured end.
-pub fn replay(
-    corpus: &mut Corpus,
-    log: &Path,
-    mut engine: Engine,
-    block_tokens: u32,
-) -> Result<LogReplay, String> {
-    let Log {
-        requests,
-        mut prompts,
-        spans,
-    } = read(corpus, log, block_tokens)?;
-    let mut out = LogReplay {
-        requests,
-        ..LogReplay::default()
-    };
-    // (time, admission after finishes at the same instant, request)
-    let mut events: Vec<(u64, bool, usize)> = Vec::with_capacity(2 * spans.len());
-    for (i, &(start, end)) in spans.iter().enumerate() {
-        events.push((start, true, i));
-        events.push((end, false, i));
+/// Replays the requests of `log` through `engine`, each from its measured start to its measured end.
+pub fn replay(corpus: &mut Corpus, log: &Path, mut engine: Engine) -> Result<LogReplay, String> {
+    let (mut requests, mut sent) = read(corpus, log)?;
+    // (time, a start (after the ends at the same instant), request)
+    let mut events: Vec<(u64, bool, usize)> = Vec::with_capacity(2 * sent.len());
+    for (i, s) in sent.iter().enumerate() {
+        events.push((s.start, true, i));
+        events.push((s.end, false, i));
     }
     events.sort_unstable();
-    let mut admitted = vec![false; out.requests.len()];
-    let mut finish_pending = vec![false; out.requests.len()];
-    for (t, admit, i) in events {
-        if admit {
-            let r = &out.requests[i];
-            let req = EngineRequest {
-                prompt: std::mem::take(&mut prompts[i]),
-                prompt_tokens: r.prompt_tokens,
-                output_tokens: r.output_tokens,
-            };
-            if let Some(a) = engine.submit(i as u64, req) {
-                admitted[i] = true;
-                out.requests[i].sources = a.sources;
+    let mut waiting: VecDeque<(usize, EngineRequest)> = VecDeque::new();
+    let mut admitted = vec![false; sent.len()];
+    // Still waiting for blocks at its measured end: such a request finishes once it is admitted.
+    let mut overdue = vec![false; sent.len()];
+    for (_, start, i) in events {
+        let mut finishing = Vec::new();
+        if start {
+            let req = std::mem::take(&mut sent[i].req);
+            if engine.reject_oversized(&req) {
+                continue;
             }
-        } else if !admitted[i] {
-            // Still waiting for blocks at its measured end: it finishes once it is admitted.
-            finish_pending[i] = true;
+            waiting.push_back((i, req));
+        } else if admitted[i] {
+            finishing.push(i);
         } else {
-            let mut finishing = vec![i];
-            while let Some(j) = finishing.pop() {
-                for (q, a) in engine.finish(j as u64, t) {
-                    let q = q as usize;
-                    admitted[q] = true;
-                    out.requests[q].sources = a.sources;
-                    if finish_pending[q] {
-                        finishing.push(q);
+            overdue[i] = true;
+        }
+        loop {
+            // Admit what fits now, first come first served.
+            while let Some((j, req)) = waiting.pop_front() {
+                match engine.admit(j as u64, req) {
+                    Ok(admission) => {
+                        admitted[j] = true;
+                        requests[j].sources = admission.sources;
+                        if overdue[j] {
+                            finishing.push(j);
+                        }
+                    }
+                    Err(req) => {
+                        waiting.push_front((j, req));
+                        break;
                     }
                 }
             }
+            // Then end one request, which may make room for more.
+            match finishing.pop() {
+                Some(j) => engine.finish(j as u64),
+                None => break,
+            }
+        }
+        if start && !admitted[i] {
+            engine.stats.stalls += 1;
         }
     }
-    totals(out, &engine)
+    totals(requests, &engine)
 }
 
 /// Replays the requests of `log` through `engine` and `scheduler`: each is sent at its measured
@@ -221,24 +221,15 @@ pub fn replay_timed(
     corpus: &mut Corpus,
     log: &Path,
     mut engine: Engine,
-    block_tokens: u32,
     mut scheduler: Scheduler,
 ) -> Result<LogReplay, String> {
-    let Log {
-        requests,
-        mut prompts,
-        spans,
-    } = read(corpus, log, block_tokens)?;
-    let mut out = LogReplay {
-        requests,
-        ..LogReplay::default()
-    };
-    let origin = spans.iter().map(|s| s.0).min().unwrap_or(0);
+    let (mut requests, mut sent) = read(corpus, log)?;
+    let origin = sent.iter().map(|s| s.start).min().unwrap_or(0);
     // (time, a send (0) or an arrival at the scheduler (1), request)
-    let mut events: BinaryHeap<Reverse<(u64, u8, usize)>> = spans
+    let mut events: BinaryHeap<Reverse<(u64, u8, usize)>> = sent
         .iter()
         .enumerate()
-        .map(|(i, s)| Reverse((s.0 - origin, 0, i)))
+        .map(|(i, s)| Reverse((s.start - origin, 0, i)))
         .collect();
     let mut wake: Option<u64> = None;
     let mut outcomes = Vec::new();
@@ -250,32 +241,20 @@ pub fn replay_timed(
             (Some((t, ..)), None) => t,
             (None, Some(w)) => w,
         };
-        if let Some((t, stage, i)) = event
-            && t == now
+        // A step that ends now goes first: the request it finished may be what this one was sent after.
+        if let Some((_, stage, i)) = event
+            && wake != Some(now)
         {
             events.pop();
-            let r = &out.requests[i];
             if stage == 0 {
-                let req = EngineRequest {
-                    prompt: Vec::new(),
-                    prompt_tokens: r.prompt_tokens,
-                    output_tokens: r.output_tokens,
-                };
-                if !engine.reject_oversized(&req) {
-                    events.push(Reverse((
-                        now + scheduler.host_ns(r.prompt_tokens, now),
-                        1,
-                        i,
-                    )));
+                let req = &sent[i].req;
+                if !engine.reject_oversized(req) {
+                    let at = now + scheduler.host_ns(req.prompt_tokens, now);
+                    events.push(Reverse((at, 1, i)));
                 }
                 continue;
             }
-            let req = EngineRequest {
-                prompt: std::mem::take(&mut prompts[i]),
-                prompt_tokens: r.prompt_tokens,
-                output_tokens: r.output_tokens,
-            };
-            scheduler.arrive(i as u64, req);
+            scheduler.arrive(i as u64, std::mem::take(&mut sent[i].req), now);
             if scheduler.busy() {
                 continue;
             }
@@ -284,21 +263,21 @@ pub fn replay_timed(
         for outcome in outcomes.drain(..) {
             match outcome {
                 Outcome::Admitted { id, admission, .. } => {
-                    out.requests[id as usize].sources = admission.sources;
+                    requests[id as usize].sources = admission.sources;
                 }
                 Outcome::FirstToken(id) => {
-                    let sent = spans[id as usize].0 - origin;
-                    out.requests[id as usize].ttft_ms = Some((now - sent) as f64 / 1e6);
+                    let start = sent[id as usize].start - origin;
+                    requests[id as usize].ttft_ms = Some((now - start) as f64 / 1e6);
                 }
                 Outcome::Finished(_) => {}
             }
         }
     }
-    totals(out, &engine)
+    totals(requests, &engine)
 }
 
 /// Adds the totals over the profiling requests.
-fn totals(mut out: LogReplay, engine: &Engine) -> Result<LogReplay, String> {
+fn totals(requests: Vec<LoggedRequest>, engine: &Engine) -> Result<LogReplay, String> {
     if engine.stats.oversized > 0 {
         return Err(format!(
             "{} requests need more KV blocks than the GPU pool's {}",
@@ -306,9 +285,12 @@ fn totals(mut out: LogReplay, engine: &Engine) -> Result<LogReplay, String> {
             engine.gpu_capacity()
         ));
     }
-    out.stalls = engine.stats.stalls;
+    let mut out = LogReplay {
+        stalls: engine.stats.stalls,
+        ..LogReplay::default()
+    };
     let mut error = 0.0;
-    for r in out.requests.iter().filter(|r| !r.warmup) {
+    for r in requests.iter().filter(|r| !r.warmup) {
         out.profiling_requests += 1;
         out.measured_prompt_tokens += r.measured_prompt_tokens;
         out.measured_cached_tokens += r.measured_cached_tokens;
@@ -321,5 +303,66 @@ fn totals(mut out: LogReplay, engine: &Engine) -> Result<LogReplay, String> {
         error += (simulated - measured).abs();
     }
     out.mean_abs_cached_share_error = error / out.profiling_requests.max(1) as f64;
+    out.requests = requests;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use flatshare_core::TierCapacity;
+
+    use super::*;
+    use crate::aiperf::PlanOptions;
+    use crate::trace::{Trace, TraceSource};
+
+    /// A trace of one request whose prompt has `blocks` engine blocks.
+    fn trace(id: &str, blocks: u32) -> Trace {
+        let ids: Vec<String> = (0..blocks).map(|i| i.to_string()).collect();
+        let json = format!(
+            r#"{{"id": "{id}", "block_size": 16, "requests": [
+                {{"t": 0, "type": "n", "model": "m", "in": {}, "out": 1, "hash_ids": [{}]}}]}}"#,
+            16 * blocks,
+            ids.join(",")
+        );
+        Trace::from_json(json.as_bytes()).unwrap()
+    }
+
+    #[test]
+    fn a_request_waits_for_blocks_and_ends_once_it_has_them() {
+        // An 8-block pool. A holds 6 blocks from 0 to 10 s, so B's 4 wait past B's measured end, and C's 8 behind them.
+        // When A ends, B is admitted and ends at once, which makes room for C. Sent again, C finds its prompt cached.
+        let names = [("a", 6), ("b", 4), ("c", 8)];
+        let traces = names.map(|(id, blocks)| trace(id, blocks)).to_vec();
+        let mut corpus = Corpus::new(TraceSource::from_traces(traces), PlanOptions::default());
+        let sent = [("a", 0, 10), ("b", 1, 2), ("c", 3, 20), ("c", 21, 22)]
+            .map(|(id, start, end)| (id, start * 1_000_000_000_u64, end * 1_000_000_000_u64));
+        let log: String = sent
+            .iter()
+            .map(|(id, start, end)| {
+                format!(
+                    r#"{{"metadata": {{"conversation_id": "{id}", "turn_index": 0, "source_trace_id": "{id}",
+                        "root_correlation_id": "{id}", "benchmark_phase": "profiling",
+                        "request_start_ns": {start}, "request_end_ns": {end}}}, "metrics": {{}}}}"#
+                )
+                .replace('\n', " ")
+                    + "\n"
+            })
+            .collect();
+        let path = std::env::temp_dir().join(format!("flatshare-sim-log-{}", std::process::id()));
+        std::fs::write(&path, log).unwrap();
+        let engine = Engine::new(TierCapacity {
+            gpu_blocks: 9,
+            cpu_blocks: 0,
+        });
+        let out = replay(&mut corpus, &path, engine);
+        std::fs::remove_file(&path).unwrap();
+        let out = out.unwrap();
+        let sources: Vec<_> = out
+            .requests
+            .iter()
+            .map(|r| (r.sources.gpu, r.sources.computed))
+            .collect();
+        assert_eq!(sources, [(0, 96), (0, 64), (0, 128), (112, 16)]);
+        assert_eq!((out.profiling_requests, out.stalls), (4, 2));
+    }
 }

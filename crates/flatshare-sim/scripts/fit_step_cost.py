@@ -1,32 +1,34 @@
-"""Fit the contention model's step-time model (flatshare-core's `StepCost`) from measured AIPerf runs.
+"""Fit the times of the engine's steps (flatshare-core's `StepCost`) from measured AIPerf runs.
 
 Each run is given as its AIPerf `profile_export.jsonl` and the CSV `flatshare-sim replay-log --csv` writes for
 it, which says where the engine model finds each prompt. The fit goes to stdout as the JSON that
 `flatshare-sim run --step-costs` reads, and the size and residuals of each data set to stderr:
 
     uv run --no-project python crates/flatshare-sim/scripts/fit_step_cost.py \\
-        [--e0 summary.json] s8.jsonl s8.csv s16.jsonl s16.csv [...] > steps.json
+        [--costs summary.json] s8.jsonl s8.csv s16.jsonl s16.csv [...] > steps.json
 
-E0's cells and restore term are the frozen box's unless `--e0` gives another card's, the summary.json that
-`flatshare-bench tiers` writes there (its GPU-hit and recompute p50s by length and its restore fit, cpu_over_gpu).
+The fit also uses the card's tier costs, measured on an idle engine: the median time to first token of a prompt
+found whole in the GPU pool and of one computed whole, at each length, and the time a restore from the CPU tier
+takes. They are the RTX 5060 Ti's unless `--costs` gives another card's, the summary.json that `flatshare-bench
+tiers` writes there.
 
 The terms, each from the requests' measured token times:
 
 1. `step_ms`, `us_per_token`, `ns_per_pair`, `ns_per_context` and the host time `host`: least squares
    on relative error over three sets weighted equally. Decode-only steps: the gaps between a
    request's tokens while every request in flight was decoding, each batch size weighted equally.
-   Requests that ran alone: host time, E0's restore term and their prefill in steps of the whole
-   512-token budget. E0's GPU-hit and recompute cells (p50), with a host time of their own, as E0
-   sends token ids where the runs send chats. The worst decile of the first two sets is dropped and
-   the fit repeated.
+   Requests that ran alone: host time, the restore of their CPU-tier tokens and their prefill in steps
+   of the whole 512-token budget. The tier costs' cells, with a host time of their own, as they were
+   measured with token ids where the runs send chats. The worst decile of the first two sets is
+   dropped and the fit repeated.
 2. `mixed_ms`: the median excess over the step model of the decode gaps during which one other
    request prefilled a long prompt in 256-token chunks.
 3. `host_per_decode_ms`: GPU hits that arrived while only decodes ran: the slope, over the number of
    requests decoding, of their excess over host time, half a decode step (the step in flight) and
    their own step.
 4. `restore_stall`: CPU restores of at least 2,000 tokens with only decodes beside them: the time a
-   request decoding across the restore lost against the decode-step model, over E0's transfer time
-   (median).
+   request decoding across the restore lost against the decode-step model, over the restore's own
+   time (median).
 
 Requests whose cached share in the engine model is more than a point off the engine's own count are
 left out of 1 and 3, and prefills with any restored tokens out of 2.
@@ -44,10 +46,11 @@ from dataclasses import dataclass
 from itertools import pairwise
 from pathlib import Path
 
-# E0 on the frozen box (flatshare-core's TierCost::frozen_box): p50 TTFT cells and the restore term.
-E0_LENGTHS = (1024, 2048, 4096, 8192, 16384, 24576, 31744)
-E0_RECOMPUTE_MS = (135.0, 198.0, 437.0, 1114.0, 3264.0, 6506.0, 10239.0)
-E0_GPU_MS = (45.0, 40.0, 48.0, 64.0, 97.0, 128.0, 156.0)
+# The RTX 5060 Ti as `flatshare-bench tiers` measured it: median times to first token by prompt length, computed whole and
+# found whole in the GPU pool, and a restore's time, fixed and per token.
+TIER_LENGTHS = (1024, 2048, 4096, 8192, 16384, 24576, 31744)
+TIER_COMPUTED_MS = (135.0, 198.0, 437.0, 1114.0, 3264.0, 6506.0, 10239.0)
+TIER_CACHED_MS = (45.0, 40.0, 48.0, 64.0, 97.0, 128.0, 156.0)
 RESTORE_MS, RESTORE_US = 10.3, 23.64
 BUDGET, THRESHOLD, BLOCK = 512, 256, 16
 # Unknowns of the least-squares fit, in order.
@@ -58,8 +61,8 @@ NAMES = (
     "ns_per_context",
     "host_ms",
     "host_us",
-    "e0_ms",
-    "e0_us",
+    "tier_host_ms",
+    "tier_host_us",
 )
 
 Chunks = list[tuple[int, int]]  # (tokens computed, tokens before them) per scheduled request
@@ -137,19 +140,19 @@ class Run:
                     yield r, a, b, self.overlapping(a, b, r)
 
 
-def use_e0(path: Path) -> None:
-    """Fit with another card's E0 (flatshare-bench tiers' summary.json) in place of the frozen box's."""
-    global E0_LENGTHS, E0_RECOMPUTE_MS, E0_GPU_MS, RESTORE_MS, RESTORE_US
+def use_costs(path: Path) -> None:
+    """Fit with another card's tier costs (flatshare-bench tiers' summary.json) in place of the RTX 5060 Ti's."""
+    global TIER_LENGTHS, TIER_COMPUTED_MS, TIER_CACHED_MS, RESTORE_MS, RESTORE_US
     summary = json.loads(path.read_text())
     p50, fits = summary["p50_ms"], summary["fits"]
     lengths = sorted(int(n) for n in set(p50["recompute"]) & set(p50["gpu"]))
     if len(lengths) < 3 or "cpu_over_gpu" not in fits:
         raise SystemExit(
-            f"{path}: E0 needs recompute and GPU-hit cells at 3 lengths or more and its restore fit"
+            f"{path}: the fit needs recompute and GPU-hit cells at 3 lengths or more, and the restore's fit"
         )
-    E0_LENGTHS = tuple(lengths)
-    E0_RECOMPUTE_MS = tuple(float(p50["recompute"][str(n)]) for n in lengths)
-    E0_GPU_MS = tuple(float(p50["gpu"][str(n)]) for n in lengths)
+    TIER_LENGTHS = tuple(lengths)
+    TIER_COMPUTED_MS = tuple(float(p50["recompute"][str(n)]) for n in lengths)
+    TIER_CACHED_MS = tuple(float(p50["gpu"][str(n)]) for n in lengths)
     RESTORE_MS = float(fits["cpu_over_gpu"]["ms"])
     RESTORE_US = float(fits["cpu_over_gpu"]["us_per_token"])
 
@@ -202,7 +205,7 @@ def fit_steps(runs: list[Run]) -> dict[str, float]:
     sets: dict[str, list[tuple[list[float], float, float, int]]] = {
         "decode steps": [],
         "alone": [],
-        "E0 cells": [],
+        "tier cells": [],
     }
     for run in runs:
         for r, a, b, others in run.gaps():
@@ -215,10 +218,10 @@ def fit_steps(runs: list[Run]) -> dict[str, float]:
                 continue
             f = [*prefill_features(r.prompt, r.prompt - r.cached), 1.0, r.prompt / 1e3, 0.0, 0.0]
             sets["alone"].append((f, restore_ms(r.cpu), r.first - r.start, 0))
-    for length, recompute, gpu in zip(E0_LENGTHS, E0_RECOMPUTE_MS, E0_GPU_MS, strict=True):
-        for computed, ms in ((length, recompute), (BLOCK, gpu)):
+    for length, whole, hit in zip(TIER_LENGTHS, TIER_COMPUTED_MS, TIER_CACHED_MS, strict=True):
+        for computed, ms in ((length, whole), (BLOCK, hit)):
             f = [*prefill_features(length, computed), 0.0, 0.0, 1.0, length / 1e3]
-            sets["E0 cells"].append((f, 0.0, ms, 0))
+            sets["tier cells"].append((f, 0.0, ms, 0))
 
     def errors(items, theta):
         return [
@@ -311,7 +314,7 @@ def hit_excess(runs: list[Run], model: Model, mixed_ms: float) -> list[tuple[int
 
 
 def restore_stalls(runs: list[Run], model: Model) -> list[float]:
-    """Decode time lost over each restore with only decodes beside it, over E0's transfer time."""
+    """Decode time lost over each restore with only decodes beside it, over the restore's own time."""
     out = []
     for run in runs:
         for r in run.reqs:
@@ -336,15 +339,15 @@ def main() -> None:
         "runs", nargs="+", type=Path, help="profile_export.jsonl and replay-log CSV, per run"
     )
     parser.add_argument(
-        "--e0",
+        "--costs",
         type=Path,
-        help="another card's E0, flatshare-bench tiers' summary.json (default: the box's)",
+        help="another card's tier costs, flatshare-bench tiers' summary.json (default: the RTX 5060 Ti's)",
     )
     args = parser.parse_args()
     if len(args.runs) % 2:
         parser.error("give each run's profile_export.jsonl and its replay-log CSV")
-    if args.e0:
-        use_e0(args.e0)
+    if args.costs:
+        use_costs(args.costs)
     runs = [Run(j, c) for j, c in zip(args.runs[::2], args.runs[1::2], strict=True)]
     fit = fit_steps(runs)
     model = Model(fit)

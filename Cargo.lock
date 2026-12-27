@@ -284,7 +284,6 @@ version = "1.28.0"
 dependencies = [
  "flatshare-proto",
  "serde",
- "serde_json",
 ]
 
 [[package]]

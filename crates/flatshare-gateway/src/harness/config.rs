@@ -6,7 +6,7 @@ use std::time::Duration;
 use flatshare_core::admission::{
     self, Ceilings, Lifecycle, NoPrefillCost, Policy, PrefillCost, Trigger,
 };
-use flatshare_core::{FROZEN_BOX_POOL_TOKENS, StepCost};
+use flatshare_core::{RTX_5060_TI_POOL_TOKENS, StepCost};
 use serde::Deserialize;
 
 use crate::config::seconds;
@@ -32,9 +32,9 @@ impl AdmissionConfig {
     /// The core's admission point for this configuration, or an error that names the key it lacks: the lifecycle
     /// policy's throttle prices prefills in steps of `step_tokens`, and needs them.
     pub(crate) fn core(&self) -> Result<admission::Admission, String> {
-        // The throttle prices prefills by the frozen box's step model; another engine or GPU needs its own fit.
+        // The throttle prices prefills by the RTX 5060 Ti's step model; another engine or GPU needs its own fit.
         let cost = self.step_tokens.map(|step_tokens| PrefillCost {
-            steps: StepCost::frozen_box(),
+            steps: StepCost::rtx_5060_ti(),
             step_tokens,
         });
         admission::Admission::new(self.policy, self.queue_limit, cost)
@@ -197,7 +197,7 @@ impl RawAdmission {
                 }
             }
             PolicyName::TokenReservation => {
-                let pool_tokens = self.pool_tokens.unwrap_or(FROZEN_BOX_POOL_TOKENS);
+                let pool_tokens = self.pool_tokens.unwrap_or(RTX_5060_TI_POOL_TOKENS);
                 let reserved_tokens = self
                     .reserved_tokens
                     .ok_or_else(|| needs("reserved_tokens"))?;
@@ -317,7 +317,7 @@ impl RawAdmission {
                 return Err(format!("admission.{key} does not apply with {off}"));
             }
         }
-        let pool_tokens = self.pool_tokens.unwrap_or(FROZEN_BOX_POOL_TOKENS);
+        let pool_tokens = self.pool_tokens.unwrap_or(RTX_5060_TI_POOL_TOKENS);
         let headroom_tokens = match self.headroom_tokens {
             Some(tokens) if (1..pool_tokens).contains(&tokens) => tokens,
             Some(tokens) => {
@@ -343,7 +343,7 @@ impl RawAdmission {
             }
             None => None,
         };
-        // The frozen box's `--max-num-batched-tokens`.
+        // The RTX 5060 Ti's `--max-num-batched-tokens`.
         let step_tokens = match self.max_num_batched_tokens {
             Some(0) => return Err("admission.max_num_batched_tokens must be positive".into()),
             tokens => throttle.then(|| tokens.unwrap_or(512)),
@@ -423,7 +423,7 @@ mod tests {
         assert_eq!(
             reservation.policy,
             Policy::TokenReservation {
-                pool_tokens: FROZEN_BOX_POOL_TOKENS,
+                pool_tokens: RTX_5060_TI_POOL_TOKENS,
                 reserved_tokens: 2048
             }
         );
@@ -521,7 +521,7 @@ mod tests {
             "headroom_tokens = 1024\ncritical_prefill_budget_ms = 250\ndegrade_max_tokens = 24";
         let arm9 = admission(all).unwrap();
         let full = Lifecycle {
-            pool_tokens: FROZEN_BOX_POOL_TOKENS,
+            pool_tokens: RTX_5060_TI_POOL_TOKENS,
             headroom_tokens: 1024,
             headroom: Some(Trigger::Onset),
             critical_prefill_budget: Some(Duration::from_millis(250)),

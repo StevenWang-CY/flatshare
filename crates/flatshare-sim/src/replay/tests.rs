@@ -1,43 +1,30 @@
+use flatshare_core::TierCapacity;
+
 use super::*;
 use crate::aiperf::PlanOptions;
-use crate::engine::{CpuPolicyKind, EngineConfig, GpuPolicyKind};
+use crate::scheduler::Service;
 use crate::trace::{Trace, TraceSource};
 
 const S: u64 = 1_000_000_000;
 
 fn run(traces: &[&str], cfg: ReplayConfig) -> ReplayOutput {
-    let engine = EngineConfig {
+    let capacity = TierCapacity {
         gpu_blocks: 4096,
         cpu_blocks: 0,
-        block_tokens: 16,
-        gpu_policy: GpuPolicyKind::Lru,
-        cpu_policy: CpuPolicyKind::Lru,
     };
-    run_with(traces, cfg, &engine, Retention::None)
+    run_at(traces, cfg, capacity)
 }
 
-fn run_with(
-    traces: &[&str],
-    cfg: ReplayConfig,
-    engine: &EngineConfig,
-    retention: Retention,
-) -> ReplayOutput {
+fn run_at(traces: &[&str], cfg: ReplayConfig, capacity: TierCapacity) -> ReplayOutput {
     let traces = traces
         .iter()
         .map(|t| Trace::from_json(t.as_bytes()).unwrap())
         .collect();
     let mut corpus = Corpus::new(TraceSource::from_traces(traces), PlanOptions::default());
-    Replay::new(
-        cfg,
-        &mut corpus,
-        Engine::new(engine, None),
-        TierCost::frozen_box(),
-        Service::Idle,
-        retention,
-        false,
-    )
-    .run()
-    .unwrap()
+    let scheduler = Scheduler::new(Service::default());
+    Replay::new(cfg, &mut corpus, Engine::new(capacity), scheduler)
+        .run()
+        .unwrap()
 }
 
 /// Lanes that start at their traces' first requests and play each trace once, with nothing
@@ -170,10 +157,10 @@ fn subagents_run_together_and_the_parent_waits_for_both() {
     assert_eq!(find(&out, 0, 1).issued_ns, a1.done_ns.max(b1.done_ns));
 }
 
-/// Session A pauses 5 s twice. During its second pause session C sends a request (leaving cached
-/// blocks newer than A's), then session B one of `b_blocks` blocks, in an 11-block pool with a
-/// 64-block CPU tier. Returns A's third turn under `retention`.
-fn third_turn_after_pauses(retention: Retention, b_blocks: u64) -> RequestRecord {
+/// Session A pauses 5 s twice. During its second pause session C sends a request, whose cached blocks are newer than
+/// A's, then session B one of `b_blocks` blocks, in an 11-block pool with a 64-block CPU tier. Returns the tokens of A's
+/// third prompt that come from the GPU and from the CPU tier.
+fn after_a_pause(b_blocks: u64) -> (u64, u64) {
     let a = r#"{"id": "a", "block_size": 16, "requests": [
         {"t": 0, "type": "n", "model": "m", "in": 64, "out": 1, "hash_ids": [1, 2, 3, 4], "api_time": 0.1},
         {"t": 5, "type": "n", "model": "m", "in": 80, "out": 1, "hash_ids": [1, 2, 3, 4, 5], "think_time": 5.0},
@@ -192,110 +179,25 @@ fn third_turn_after_pauses(retention: Retention, b_blocks: u64) -> RequestRecord
         {"t": 0, "type": "n", "model": "m", "in": 16, "out": 1, "hash_ids": [200], "api_time": 0.1},
         {"t": 6.5, "type": "n", "model": "m", "in": 48, "out": 1, "hash_ids": [200, 201, 202], "think_time": 6.5}
     ]}"#;
-    let engine = EngineConfig {
+    let capacity = TierCapacity {
         gpu_blocks: 12,
         cpu_blocks: 64,
-        block_tokens: 16,
-        gpu_policy: GpuPolicyKind::Lru,
-        cpu_policy: CpuPolicyKind::Lru,
     };
-    let out = run_with(&[a, &b, c], from_start(3), &engine, retention);
+    let out = run_at(&[a, &b, c], from_start(3), capacity);
     assert_eq!(out.records.len(), 7);
-    out.records
+    let third = out
+        .records
         .iter()
         .find(|r| (r.trace, r.turn) == (0, 2))
-        .expect("A's third turn ran")
-        .clone()
-}
-
-fn sources(r: &RequestRecord) -> (u64, u64) {
-    (r.sources.gpu, r.sources.cpu)
+        .expect("A's third turn ran");
+    (third.sources.gpu, third.sources.cpu)
 }
 
 #[test]
-fn a_ttl_hold_keeps_a_paused_session_over_newer_cached_blocks() {
-    // LRU evicts A's newest block for B's 4 blocks, before C's newer ones; the hold keeps it.
-    assert_eq!(
-        sources(&third_turn_after_pauses(Retention::None, 4)),
-        (64, 16)
-    );
-    assert_eq!(
-        sources(&third_turn_after_pauses(Retention::Ttl(30.0), 4)),
-        (80, 0)
-    );
-    // A hold shorter than the pause has ended by then.
-    assert_eq!(
-        sources(&third_turn_after_pauses(Retention::Ttl(1.0), 4)),
-        (64, 16)
-    );
-}
-
-#[test]
-fn a_prefetch_brings_an_evicted_session_back_before_it_returns() {
-    // B's 11 blocks evict everything; A's blocks come back from the CPU tier.
-    assert_eq!(
-        sources(&third_turn_after_pauses(Retention::None, 11)),
-        (0, 80)
-    );
-    for retention in [
-        Retention::OraclePrefetch,
-        // A's first pause predicts its second exactly.
-        Retention::HistoryPrefetch,
-        Retention::Tokencake,
-    ] {
-        let r = third_turn_after_pauses(retention, 11);
-        assert_eq!(sources(&r), (80, 0), "{retention:?}");
-    }
-}
-
-#[test]
-fn the_oracle_prefetch_moves_with_a_turn_the_idle_cap_pulls_forward() {
-    // A pauses 60 s. B's second turn evicts A's blocks from an 11-block pool; then nothing is in
-    // flight, and with the cap A's next turn goes 10 s after B's returns.
-    let a = r#"{"id": "a", "block_size": 16, "requests": [
-        {"t": 0, "type": "n", "model": "m", "in": 64, "out": 1, "hash_ids": [1, 2, 3, 4], "api_time": 0.1},
-        {"t": 60, "type": "n", "model": "m", "in": 80, "out": 1, "hash_ids": [1, 2, 3, 4, 5], "think_time": 60.0}
-    ]}"#;
-    let ids: Vec<String> = (101..112).map(|i| i.to_string()).collect();
-    let b = format!(
-        r#"{{"id": "b", "block_size": 16, "requests": [
-            {{"t": 0, "type": "n", "model": "m", "in": 16, "out": 1, "hash_ids": [100], "api_time": 0.1}},
-            {{"t": 1, "type": "n", "model": "m", "in": 176, "out": 1, "hash_ids": [{}], "think_time": 1.0}}
-        ]}}"#,
-        ids.join(",")
-    );
-    let engine = EngineConfig {
-        gpu_blocks: 12,
-        cpu_blocks: 64,
-        block_tokens: 16,
-        gpu_policy: GpuPolicyKind::Lru,
-        cpu_policy: CpuPolicyKind::Lru,
-    };
-    for cap in [None, Some(10.0)] {
-        let cfg = ReplayConfig {
-            system_idle_cap_s: cap,
-            ..from_start(2)
-        };
-        for (retention, expected) in [
-            (Retention::None, (0, 64)),
-            (Retention::OraclePrefetch, (64, 0)),
-        ] {
-            let out = run_with(&[a, &b], cfg.clone(), &engine, retention);
-            let turn = |trace, turn| {
-                out.records
-                    .iter()
-                    .find(|r| (r.trace, r.turn) == (trace, turn))
-                    .expect("the turn ran")
-            };
-            let (a0, a1, b1) = (turn(0, 0), turn(0, 1), turn(1, 1));
-            let pause = match cap {
-                None => 60 * S,
-                Some(_) => b1.done_ns + 10 * S - a0.done_ns,
-            };
-            assert_eq!(a1.issued_ns - a0.done_ns, pause, "{cap:?}");
-            assert_eq!(sources(a1), expected, "{retention:?}, cap {cap:?}");
-        }
-    }
+fn a_paused_session_finds_what_others_evicted_in_the_cpu_tier() {
+    // B's 4 blocks take the place of A's last one, and its 11 blocks that of everything.
+    assert_eq!(after_a_pause(4), (64, 16));
+    assert_eq!(after_a_pause(11), (0, 80));
 }
 
 #[test]
@@ -334,49 +236,4 @@ fn a_drained_lane_recycles_under_a_fresh_namespace() {
         );
         last_done = second.done_ns;
     }
-}
-
-#[test]
-fn the_realtime_tier_is_short_while_too_little_of_the_pool_is_free() {
-    // 11 usable blocks: an 8-block prompt, a 1 s pause, then a 9-block prompt over it.
-    let trace = r#"{"id": "rt", "block_size": 16, "requests": [
-        {"t": 0, "type": "n", "model": "m", "in": 128, "out": 1, "hash_ids": [1, 2, 3, 4, 5, 6, 7, 8], "api_time": 0.1},
-        {"t": 2, "type": "n", "model": "m", "in": 144, "out": 1, "hash_ids": [1, 2, 3, 4, 5, 6, 7, 8, 9], "think_time": 1.0}
-    ]}"#;
-    let engine = EngineConfig {
-        gpu_blocks: 12,
-        cpu_blocks: 0,
-        block_tokens: 16,
-        gpu_policy: GpuPolicyKind::Lru,
-        cpu_policy: CpuPolicyKind::Lru,
-    };
-    let run_rt = |realtime_tokens| {
-        let cfg = ReplayConfig {
-            realtime_tokens,
-            ..from_start(1)
-        };
-        run_with(&[trace], cfg, &engine, Retention::None)
-    };
-    let share = |ns: u64, end: u64| ns as f64 / end as f64;
-    // 4 blocks: the working set leaves fewer free throughout, the pinned prompt while each runs.
-    let out = run_rt(64);
-    let (first, second) = (&out.records[0], &out.records[1]);
-    let end = second.done_ns;
-    let running = first.done_ns - first.admitted_ns + second.done_ns - second.admitted_ns;
-    assert_eq!(out.stats.realtime_short_share, Some(1.0));
-    let blocked = out.stats.realtime_blocked_share.unwrap();
-    assert!((blocked - share(running, end)).abs() < 1e-12, "{blocked}");
-    // 3 blocks fit beside the 8-block prompt, pinned or not, but not beside the 9-block one.
-    let out = run_rt(48);
-    let second = &out.records[1];
-    assert_eq!(second.done_ns, end);
-    let short = out.stats.realtime_short_share.unwrap();
-    assert!((short - share(end - second.issued_ns, end)).abs() < 1e-12);
-    let blocked = out.stats.realtime_blocked_share.unwrap();
-    assert!((blocked - share(second.done_ns - second.admitted_ns, end)).abs() < 1e-12);
-    let none = run_rt(0).stats;
-    assert_eq!(
-        (none.realtime_short_share, none.realtime_blocked_share),
-        (None, None)
-    );
 }
