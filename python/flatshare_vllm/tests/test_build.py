@@ -1,7 +1,7 @@
 """The engine variants' build (src/flatshare_vllm/build.py) against the scheduler source of the vLLM release in
-VLLM_SRC (VLLM_REF names it: v0.32.0, or v0.33.0 for make-room's port): each variant's patches for it apply as git
-applies them, the module compiles and is the patched scheduler and the stock AsyncScheduler, a source the patches do
-not match fails the build naming the hunk, a source checkout is the release whose patches apply to it, and the build
+VLLM_SRC (VLLM_REF names it: v0.32.0, or v0.33.0 or v0.36.0 for make-room's ports): each variant's patches for it apply
+as git applies them, the module compiles and is the patched scheduler and the stock AsyncScheduler, a source the patches
+do not match fails the build naming the hunk, a source checkout is the release whose patches apply to it, and the build
 refuses a vLLM no patches are written against. tests/test_make_room.py checks make-room's behavior on the real
 scheduler, and tests/test_trace.py that it schedules as the PRs do."""
 
@@ -23,7 +23,7 @@ VLLM_SRC = os.environ.get("VLLM_SRC")
 RELEASE = os.environ.get("VLLM_REF", "v0.32.0").removeprefix("v")
 """The release VLLM_SRC checks out, as make passes it."""
 MODULES = {"make-room": "flatshare_make_room_scheduler", "pr54530": "flatshare_pr54530_scheduler"}
-BUILT = {"0.32.0": ("make-room", "pr54530"), "0.33.0": ("make-room",)}
+BUILT = {"0.32.0": ("make-room", "pr54530"), "0.33.0": ("make-room",), "0.36.0": ("make-room",)}
 """The variants written against each release."""
 
 needs_vllm_src = pytest.mark.skipif(
@@ -165,7 +165,8 @@ def test_a_source_the_patches_do_not_match_fails_the_build_naming_the_hunk(tmp_p
     assert "make-room: the source's scheduler takes the patches of no release" in result.stderr
     assert "0.32.0: 63350.patch: hunk @@ -371,6 +377,34 @@" in result.stderr
     assert "does not match the scheduler at its line 371" in result.stderr
-    assert "0.33.0: 63350.patch: hunk" in result.stderr
+    for other in ("0.33.0", "0.36.0"):
+        assert f"{other}: 63350.patch: hunk" in result.stderr
     # Built for 0.32.0 as named, the build names the hunk alone, as compat_upstream.py reads it.
     result = subprocess.run(
         [
@@ -195,9 +196,10 @@ def test_a_source_checkout_is_the_release_whose_patches_apply(tmp_path, builder)
     source = (sched / "scheduler.py").read_text()
     for other in builder.RELEASES["make-room"]:
         if other != RELEASE:
+            text = source
             with pytest.raises(builder.PatchError):
                 for patch in builder.patch_paths("make-room", other):
-                    source = builder.apply_patch(source, patch.read_text(), patch.name)
+                    text = builder.apply_patch(text, patch.read_text(), patch.name)
 
 
 @needs_vllm_src
@@ -208,7 +210,7 @@ def test_build_refuses_another_installed_vllm(tmp_path):
     result = build(tmp_path / "out", "make-room", path=(installed(tmp_path / "other", "0.31.0"),))
     assert result.returncode != 0
     assert (
-        "make-room is written against vLLM 0.32.0 and 0.33.0, and vLLM 0.31.0 is installed"
+        "make-room is written against vLLM 0.32.0, 0.33.0 and 0.36.0, and vLLM 0.31.0 is installed"
         in result.stderr
     )
     result = build(tmp_path / "out", "pr54530", path=(installed(tmp_path / "later", "0.33.0"),))

@@ -83,6 +83,9 @@ class Connector:
         num_tokens = self.matched.get(request.request_id, 0)
         return num_tokens, num_tokens > 0
 
+    def may_load_async(self, request):
+        return request.request_id in self.matched
+
     def has_pending_block_frees(self):
         return self.pending_frees
 
@@ -664,11 +667,15 @@ def test_with_deferred_frees_the_request_runs_one_step_later(module, model):
     assert not out.preempted_req_ids and {"voice", "bg"} <= scheduled(out)
 
 
-def test_with_deferred_frees_the_room_counts_the_decodes_growth_until_they_land(module, model):
+@pytest.mark.parametrize("in_flight", [1, 0])
+def test_with_deferred_frees_the_room_counts_the_decodes_growth_until_they_land(
+    module, model, in_flight
+):
     """With deferred frees the request is admitted a step after its victims are preempted, so the room counts the
     running decodes' blocks for both steps. Here rt's next block starts in the second: the latest arrival's 6 blocks
     cover the 6 the request lacks now but not the 7 it lacks then, so it takes both runners in one round and runs in
-    the next step, rather than a block short then, which a second round would fix a step later still."""
+    the next step, rather than a block short then, which a second round would fix a step later still. With no step
+    in flight, as after a pause, the room is the same and the request runs at once."""
     sched = scheduler(module.AsyncScheduler, model, 33, {"max_preemptions_per_step": 2})
     engine = Pipelined(sched)
     rt = request("rt", 20 * BLOCK - 8, priority=0, arrival=0, max_tokens=400)
@@ -680,6 +687,8 @@ def test_with_deferred_frees_the_room_counts_the_decodes_growth_until_they_land(
         sched.add_request(req)
     for _ in range(8):
         engine.step()
+    while len(engine.in_flight) > in_flight:
+        engine.process()
     # The position rt's next token takes: the one after starts a block.
     assert (rt.num_tokens + rt.num_output_placeholders) % BLOCK == 0 and free_blocks(sched) == 4
 
@@ -692,7 +701,7 @@ def test_with_deferred_frees_the_room_counts_the_decodes_growth_until_they_land(
         if "voice" in scheduled(out):
             admitted = n
             break
-    assert rounds == [(0, {"bg", "bg2"})] and admitted == 1
+    assert rounds == [(0, {"bg", "bg2"})] and admitted == in_flight
 
 
 def test_with_deferred_frees_a_request_that_fits_now_takes_no_room(module, model):
@@ -986,6 +995,7 @@ def test_the_budget_cap_never_cuts_a_decode(module, model):
     assert step(sched).num_scheduled_tokens == {"decode": 1, "voice": 256}
 
 
+@pytest.mark.parametrize("asynchronous", [False, True])
 @pytest.mark.parametrize(
     ("make_room", "held"),
     [
@@ -994,14 +1004,15 @@ def test_the_budget_cap_never_cuts_a_decode(module, model):
     ],
 )
 def test_lower_priority_decodes_sit_out_a_requests_first_tokens_with_the_decode_hold(
-    module, model, make_room, held
+    module, model, make_room, held, asynchronous
 ):
     """With decode_hold_tokens, here 4, a priority-2 decode sits out the steps of a running priority-0 request's first 4
     output tokens: the turn's prefill step, from the waiting loop, still carries it, the steps of the turn's next three
     tokens are the turn's alone, and then the decode resumes. A call's first sentence then decodes in steps that read no
-    agent's long context, which made its slowest first sentences 100 ms slower on the box (the engine points)."""
+    agent's long context, which made its slowest first sentences 100 ms slower on the box (the engine points). The token
+    of a step in flight counts, so an asynchronous engine holds as many steps."""
     sched = scheduler(
-        module.Scheduler,
+        module.AsyncScheduler if asynchronous else module.Scheduler,
         model,
         400,
         make_room,
@@ -1010,7 +1021,8 @@ def test_lower_priority_decodes_sit_out_a_requests_first_tokens_with_the_decode_
     )
     run(sched, request("decode", 40, priority=2, arrival=0, max_tokens=400))
     sched.add_request(request("voice", 100, priority=0, arrival=1))
-    steps = [step(sched).num_scheduled_tokens for _ in range(6)]
+    engine = Pipelined(sched) if asynchronous else None
+    steps = [(engine.step() if engine else step(sched)).num_scheduled_tokens for _ in range(6)]
 
     if held:
         assert (
@@ -1291,6 +1303,32 @@ def test_a_load_counts_the_blocks_it_still_needs_once(module, model):
     assert sched._num_blocks_short(voice, None) == reserved - free_blocks(sched)
 
 
+def test_a_loaded_request_of_a_lower_priority_runs_beside_the_room_made(module, model):
+    """Room is made for a priority-0 request in the step after a priority-1 request's load is done. The 3 blocks the
+    loaded request still needs are reserved already, so it takes none of that room and runs in the same step."""
+    sched = scheduler(
+        module.Scheduler,
+        model,
+        33,
+        {"max_preemptions_per_step": 2},
+        connector=Connector({"load": 256}),
+    )
+    run(
+        sched,
+        request("rt", blocks(4), priority=0, arrival=0),
+        request("bg", blocks(8), priority=2, arrival=1),
+    )
+    load = request("load", 300, priority=1, arrival=2)
+    sched.add_request(load)
+    step(sched)
+    assert load.status == RequestStatus.WAITING_FOR_REMOTE_KVS and free_blocks(sched) == 4
+    step(sched, finished_recving={"load"})
+
+    sched.add_request(request("voice", blocks(5), priority=0, arrival=3))
+    out = step(sched)
+    assert out.preempted_req_ids == {"bg"} and {"voice", "load"} <= scheduled(out)
+
+
 @pytest.mark.parametrize("make_room", [{"budget_cap": True, "budget_cap_tokens": 4}, {}])
 def test_a_load_holds_lower_priority_prefill_back_for_its_first_steps(module, model, make_room):
     """While its connector loads a request's KV, lower-priority prefill sits out the load's first budget_cap_tokens
@@ -1420,6 +1458,47 @@ def test_a_completed_load_the_waiting_loop_cannot_reach_stops_holding(module, mo
     for _ in range(10):
         step(sched)
     assert all(req.is_finished() for req in requests)
+
+
+@pytest.mark.xfail(
+    not hasattr(StockScheduler, "_unreserve_parked"),
+    reason="in vLLM 0.32 and 0.33 it keeps its reservation, but the CPU tier's failed load ends the engine there",
+    raises=AssertionError,
+    strict=True,
+)
+def test_a_request_held_back_after_a_failed_load_reserves_nothing(module, model):
+    """An agent's load fails while a call's first tokens are due, under vLLM's kv_load_failure_policy recompute, and the
+    hold leaves the agent waiting without KV blocks. It reserves none for its prompt either: once the call is done, an
+    earlier agent's load, which does not fit beside 110 reserved blocks, starts (a review found both waiting for ever in
+    a free pool)."""
+    connector = Connector({"early": 30 * BLOCK, "failed": 32 * BLOCK})
+    connector.delayed.add("early")
+    sched = scheduler(
+        module.Scheduler,
+        model,
+        140,
+        {"budget_cap": True},
+        max_model_len=120 * BLOCK,
+        connector=connector,
+    )
+    sched.recompute_kv_load_failures = True
+    run(sched, request("running", blocks(8), priority=1, arrival=0, max_tokens=30))
+    early = request("early", blocks(35), priority=1, arrival=1)
+    sched.add_request(early)
+    sched.add_request(request("failed", blocks(110), priority=1, arrival=2))
+    step(sched)
+    sched.add_request(request("call", blocks(5), priority=0, arrival=3, max_tokens=12))
+    step(sched)
+    out = sched.schedule()
+    result = output(sched, out)
+    result.kv_connector_output = KVConnectorOutput(
+        finished_recving={"failed"}, failed_recving={"failed"}
+    )
+    sched.update_from_output(out, result)
+    connector.delayed.clear()
+    for _ in range(40):
+        step(sched)
+    assert early.status == RequestStatus.WAITING_FOR_REMOTE_KVS
 
 
 def test_a_kv_load_in_flight_keeps_no_lower_priority_request_out(module, model):
@@ -1596,6 +1675,35 @@ def test_a_lower_priority_loads_reservation_keeps_no_call_waiting(
 
     assert (req.status == RequestStatus.WAITING_FOR_REMOTE_KVS) is admitted
     assert preempted(out) == victims
+
+
+@pytest.mark.parametrize(("make_room", "loads"), [(TAKE, True), (CAP, False), ({}, False)])
+def test_a_lower_priority_prefills_reservation_keeps_no_call_waiting(
+    module, model, make_room, loads
+):
+    """The same beside agents that prefill instead of loading, here two whose prompts together need one block more
+    than the pool has: a call's load starts though fewer blocks are free than those prompts still need. vLLM 0.36
+    counts the two kinds of reservation apart."""
+    sched = scheduler(
+        module.Scheduler,
+        model,
+        400,
+        make_room,
+        max_num_batched_tokens=1024,
+        long_prefill_token_threshold=256,
+        max_model_len=4096,
+        connector=Connector({"call": BLOCK}),
+    )
+    for i, num_tokens in enumerate((3000, 3392)):
+        sched.add_request(request(f"agent{i}", num_tokens, priority=2, arrival=i))
+        step(sched)
+    assert len(sched._inflight_prefills) == 2
+    assert free_blocks(sched) < sched._inflight_prefill_reserved_blocks()
+    call = request("call", 300, priority=0, arrival=2)
+    sched.add_request(call)
+    step(sched)
+
+    assert (call.status == RequestStatus.WAITING_FOR_REMOTE_KVS) is loads
 
 
 @pytest.mark.parametrize(("make_room", "runs"), [(TAKE, True), (CAP, False), ({}, False)])
@@ -1880,6 +1988,23 @@ def test_a_shared_prefix_counts_once_against_the_reserve(module, model):
 
     assert admitted(StockScheduler, None)
     assert admitted(module.Scheduler, {"reserve_tokens": 8 * BLOCK})
+
+
+@pytest.mark.parametrize("make_room", [{"reserve_tokens": 8 * BLOCK}, {}])
+def test_the_reserve_holds_back_a_load(module, model, make_room):
+    """A load takes its request's blocks before the request runs. A priority-2 request of 10 blocks would load 4 of
+    them, with 12 free: beside a reserve of 8 it waits, and without one the load starts, as on stock vLLM."""
+    sched = scheduler(module.Scheduler, model, 33, make_room, connector=Connector({"load": 64}))
+    # With a limit on such loads, vLLM 0.36 keeps the requests that wait to start one in a queue of their own.
+    sched.scheduler_config.max_num_inflight_kv_loads = 2
+    for i in range(2):
+        run(sched, request(f"bg{i}", blocks(10), priority=2, arrival=i))
+    assert free_blocks(sched) == 12
+    load = request("load", blocks(10), priority=2, arrival=2)
+    sched.add_request(load)
+    step(sched)
+    started = load.status == RequestStatus.WAITING_FOR_REMOTE_KVS
+    assert started != bool(make_room)
 
 
 def test_the_inflight_gate_never_holds_back_a_request_holding_kv(module, model):

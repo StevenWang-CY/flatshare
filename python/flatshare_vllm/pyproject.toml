@@ -5,7 +5,7 @@ build-backend = "hatchling.build"
 [project]
 name = "flatshare-vllm"
 version = "2.0.0"
-description = "Priority scheduling patches for vLLM 0.32 and 0.33, with probes for latency and KV pressure"
+description = "Priority scheduling patches for vLLM 0.32, 0.33 and 0.36, with probes for latency and KV pressure"
 readme = "README.md"
 license = "Apache-2.0"
 # The repository's LICENSE, copied here: a wheel built from the sdist cannot reach the root.

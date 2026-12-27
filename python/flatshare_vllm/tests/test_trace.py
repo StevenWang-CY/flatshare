@@ -68,7 +68,10 @@ MUTANTS = {
         "and True\n",
     ),
     # With deferred frees, the decodes' growth is counted for one step only.
-    "one-step-growth": ("num_steps = 2 if self.defer_block_free else 1\n", "num_steps = 1\n"),
+    "one-step-growth": (
+        "if num_steps > 1:\n",
+        "num_steps = 1\n        if num_steps > 1:\n",
+    ),
 }
 
 SWITCHES = {

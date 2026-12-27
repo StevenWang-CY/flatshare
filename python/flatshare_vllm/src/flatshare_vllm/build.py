@@ -13,9 +13,10 @@ itself is never modified. An engine with ``OUT_DIR`` on its ``PYTHONPATH`` picks
 
 The patches are one directory for each variant, beside this file:
 
-- ``make-room``: ``63350.patch`` and ``63351.patch`` are vLLM #65282 and #65283, under the numbers they were first
-  opened with, and ``variant.patch`` adds what only Flatshare has. ``make-room/v0.33.0`` holds the same for vLLM 0.33.0.
-  ``scripts/make-room-patches.sh`` writes them from a vLLM clone, and each one's header names its commits.
+- ``make-room``: ``63350.patch`` and ``63351.patch`` are vLLM #65282 and #65283 as of 9 November 2026, under the numbers
+  they were first opened with, and ``variant.patch`` adds what only Flatshare has. ``make-room/v0.33.0`` and
+  ``make-room/v0.36.0`` hold the same for those releases. ``scripts/make-room-patches.sh`` writes them from a vLLM clone,
+  and each one's header names its commits.
 - ``pr54530``: vLLM #54530, a baseline of the evaluation.
 
 A hunk applies only at its stated line and on the exact text it was written for. An installed version without patches,
@@ -54,7 +55,7 @@ VARIANTS: dict[str, tuple[tuple[str, ...], str]] = {
     "pr54530": (("pr54530.patch",), "vLLM PR #54530 ported to v0.32.0"),
 }
 RELEASES: dict[str, tuple[str, ...]] = {
-    "make-room": (VLLM_VERSION, "0.33.0"),
+    "make-room": (VLLM_VERSION, "0.33.0", "0.36.0"),
     "pr54530": (VLLM_VERSION,),
 }
 """The vLLM releases each variant's patches are written against."""
@@ -156,9 +157,9 @@ def sched_dir(variant: str, source_tree: bool) -> tuple[Path, str | None]:
         # patch set; apply_patch still checks each hunk against this wheel.
         release = version.partition("+")[0]
         if release not in RELEASES[variant]:
+            releases = " and ".join(", ".join(RELEASES[variant]).rsplit(", ", 1))
             sys.exit(
-                f"build.py: {variant} is written against vLLM {' and '.join(RELEASES[variant])}, and vLLM "
-                f"{version} is installed"
+                f"build.py: {variant} is written against vLLM {releases}, and vLLM {version} is installed"
             )
         version = release
     return Path(next(iter(spec.submodule_search_locations))) / "v1" / "core" / "sched", version

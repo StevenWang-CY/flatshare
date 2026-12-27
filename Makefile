@@ -58,7 +58,8 @@ test-python:
 
 # The scheduler on vLLM's own, on a CPU --------------------------------------------------------------------------------
 #
-# TORCH_PYTHON is an absolute path to a Python with CPU torch and vLLM's dependencies at VLLM_REF (v0.32.0 or v0.33.0).
+# TORCH_PYTHON is an absolute path to a Python with CPU torch and vLLM's dependencies at VLLM_REF (v0.32.0, v0.33.0 or
+# v0.36.0).
 
 CPU_REF := $(if $(filter v0.32.0,$(VLLM_REF)),,-$(VLLM_REF))
 CPU_REQUIREMENTS ?= python/flatshare_vllm/requirements-cpu$(CPU_REF).txt

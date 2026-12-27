@@ -11,11 +11,11 @@
 #   v0.32.0-flatshare-make-room      v0.32.0-priority-prefill-hold + the variant's commits       -> variant.patch
 # (The patches keep the names of the pull requests they were first written for, #63350 and #63351, which #65282
 # and #65283 superseded on 2026-11-03.)
-# A change to the PRs is made on their branches (the fork's priority-kv-preemption and priority-prefill-hold, on
-# vLLM main), cherry-picked onto these and pushed to the fork, and the patches rewritten here from the clone's copies
-# of the fork's branches (origin/...). KV_REF, CAP_REF and VARIANT_REF name other branches. BASE names another release
-# (BASE=v0.33.0: the fork's v0.33.0-* branches, the same commits cherry-picked onto v0.33.0), whose patches are written
-# to make-room/BASE/.
+# The PRs' commits are those of 2026-11-09, f1a1003f80 and fe4720517d, since the PRs have taken a smaller form that
+# Flatshare does not carry. So a change to a rule is made on these branches, each release's, and pushed to the fork, and
+# the patches are rewritten here from the clone's copies of the fork's branches (origin/...). KV_REF, CAP_REF and
+# VARIANT_REF name other branches. BASE names another release (BASE=v0.33.0 or BASE=v0.36.0: the fork's branches of that
+# name, the same commits cherry-picked onto the release), whose patches are written to make-room/BASE/.
 set -euo pipefail
 clone=${1:?usage: make-room-patches.sh VLLM_CLONE (a clone of https://github.com/StevenWang-CY/vllm)}
 base=${BASE:-v0.32.0}

@@ -1,0 +1,606 @@
+What only Flatshare's make-room variant has, on #65282 and #65283: the switches from
+--additional-config's make_room table, the reserve, the retention of realtime prefixes, and the log line of the PRs'
+counters and its own.
+
+The scheduler.py part of these commits on vLLM v0.36.0 (770a0d5eab):
+
+  c43b3b0069 Leaseholder make-room variant: switches, reserve and log line (cherry-picked from 5f96ab21c)
+    Backport: v0.36.0 has a third waiting queue, of the requests that wait to
+    start an async KV load; they hold no KV blocks, so the reserve holds for
+    them too.
+  24da42c2a5 Leaseholder make-room variant: keep realtime prefixes on the GPU between turns (cherry-picked from e176b99fa)
+  a21c1d9c67 Leaseholder make-room variant: count the retained blocks once (cherry-picked from 15b66b572)
+  04e679eec1 Leaseholder make-room variant: recompute a realtime request's short load (cherry-picked from 7ce8f3588)
+    Backported to v0.36.0: the rule follows 0.36.0's cap of the external hit
+    for auxiliary outputs, so that it judges the load that is left.
+  6e4e47fb26 Leaseholder make-room variant: hold prefill from a call's announced turn (cherry-picked from 43e3f5a48)
+  6e1d364158 Leaseholder make-room variant: log the turns announced (cherry-picked from 27a501075)
+  55cca7fe58 Leaseholder make-room variant: keep the log line as it was without hints (cherry-picked from 95e8f4617)
+  67ea14e747 Leaseholder make-room variant: let a request take a lower priority's reservations (cherry-picked from 225b2e800)
+    Backport: v0.36.0 keeps the reservations of parked KV loads apart
+    (_parked_reservations), so a request leaves free those of its priority or a
+    higher one there too.
+  99f320cc26 Leaseholder make-room variant: name the switch in the reservations' comment (cherry-picked from 9040a6895)
+  2f2e368a60 Leaseholder make-room variant: hold lower-priority decodes from a request's first tokens (cherry-picked from 68e75d034)
+    Backport: v0.36.0's requests count the steps whose output is due, which
+    the hold reads where it divided their placeholders, as the budget cap.
+
+diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py
+index 052cef8d14..e2ed036f4b 100644
+--- a/vllm/v1/core/sched/scheduler.py
++++ b/vllm/v1/core/sched/scheduler.py
+@@ -107,6 +107,8 @@ from vllm.v1.token_buffer import extend_from_slice
+ from vllm.v1.utils import record_function_or_nullcontext
+ 
+ logger = init_logger(__name__)
++# Log as vLLM's scheduler does: vLLM's logging covers its loggers only.
++logger = init_logger("vllm.v1.core.sched.scheduler")
+ 
+ 
+ class Scheduler(SchedulerInterface):
+@@ -468,9 +470,14 @@ class Scheduler(SchedulerInterface):
+         self.cache_aware_threshold = (
+             self.scheduler_config.cache_aware_admission_threshold
+         )
+-        self.max_priority_preemptions_per_step = (
+-            self.scheduler_config.max_priority_preemptions_per_step
++        # Make room for waiting requests of a higher priority: preempt running
++        # requests of a lower priority for their KV, hold lower-priority prefill
++        # back for a request's first tokens, and keep a KV reserve that requests
++        # of a positive priority value leave free.
++        make_room = self._make_room_switches(
++            vllm_config.additional_config.get("make_room", {})
+         )
++        self.max_priority_preemptions_per_step = make_room["max_preemptions_per_step"]
+         # Requests that room was made for and that the waiting loop has not yet
+         # tried to allocate: no room is made for them again until it has.
+         self._make_room_untried: set[Request] = set()
+@@ -496,12 +503,17 @@ class Scheduler(SchedulerInterface):
+             )
+         ):
+             self._max_growth_blocks = len(managers)
+-        self.priority_prefill_budget_cap = (
+-            self.scheduler_config.priority_prefill_budget_cap
+-        )
+-        self.priority_prefill_budget_cap_tokens = (
+-            self.scheduler_config.priority_prefill_budget_cap_tokens
+-        )
++        self.priority_prefill_budget_cap = make_room["budget_cap"]
++        self.priority_prefill_budget_cap_tokens = make_room["budget_cap_tokens"]
++        # With take_reservations (which needs the budget cap), a request leaves
++        # free only the reservations of in-flight prefills of its priority or a
++        # higher one: see _reservation_priority.
++        self.take_reservations = make_room["take_reservations"]
++        # With the budget cap, lower-priority decodes sit out the steps of a
++        # running request's first decode_hold_tokens output tokens: see
++        # _decode_hold_priority. The decode slots held, for the log line.
++        self.decode_hold_tokens = make_room["decode_hold_tokens"]
++        self._num_decodes_held = 0
+         # The step in which each KV load in flight was parked, in that order,
+         # and the steps each waiting request has held lower-priority prefill
+         # back: either holds for priority_prefill_budget_cap_tokens steps only.
+@@ -514,6 +526,47 @@ class Scheduler(SchedulerInterface):
+         self._num_prefill_held_tokens = 0
+         self._prefill_held_step = -1
+         self._prefill_held_step_tokens = 0
++        self.reserve_blocks = cdiv(make_room["reserve_tokens"], block_size)
++        num_max_len_blocks = cdiv(self.max_model_len, block_size)
++        if self.reserve_blocks and (
++            self.reserve_blocks + num_max_len_blocks >= num_gpu_blocks
++        ):
++            raise ValueError(
++                "make_room.reserve_tokens leaves no room for a request of "
++                "max_model_len tokens"
++            )
++        # Realtime prefixes kept on the GPU between turns: a finished request of
++        # priority 0 keeps one more reference on its full blocks, so that its
++        # conversation's next turn finds the prefix there, not in the CPU tier or
++        # nowhere. Each retention holds its blocks, its anchor (the last full
++        # block of its prompt, which the next turn's prefix hit covers) and the
++        # time it began; it ends when a later retention holds its anchor or after
++        # retain_s, and the distinct blocks they hold keep within retain_tokens.
++        self.retain_blocks = cdiv(make_room["retain_tokens"], block_size)
++        if self.retain_blocks and (
++            self.retain_blocks + self.reserve_blocks + num_max_len_blocks
++            >= num_gpu_blocks
++        ):
++            raise ValueError(
++                "make_room.retain_tokens leaves no room for a request of "
++                "max_model_len tokens"
++            )
++        self.retain_s = make_room["retain_s"]
++        # A priority-0 request whose CPU-tier hit extends its GPU hit by at most
++        # recompute_tokens recomputes the extension rather than load it.
++        self.recompute_tokens = make_room["recompute_tokens"]
++        # A call's turn announced before it arrives: with the budget cap, a
++        # priority-0 request for one token holds lower-priority prefill back for
++        # hint_hold_ms from its arrival, until when _hint_until stands.
++        self.hint_hold_s = make_room["hint_hold_ms"] / 1e3
++        self._hint_until = 0.0
++        self._num_hints = 0
++        self._retained: list[tuple[float, KVCacheBlock, list[KVCacheBlock]]] = []
++        # The admissions the budget cap held back, for make-room's log line
++        # beside the counts above (see _make_room_log).
++        self.make_room_held_admissions = 0
++        self._make_room_logged = (0, 0, 0, 0)
++        self._make_room_log_time = time.monotonic()
+ 
+         self.has_mamba_layers = kv_cache_config.has_mamba_layers
+         self.needs_kv_cache_zeroing = kv_cache_config.needs_kv_cache_zeroing
+@@ -927,12 +980,21 @@ class Scheduler(SchedulerInterface):
+ 
+         # Priority policy: make room for the highest-priority waiting request
+         # first, so that no request scheduled in this step is preempted.
++        self._make_room_log()
++        if self._retained:
++            self._expire_retentions()
+         make_room_req = self._peek_make_room_request(defer_prefills)
+         make_room_hit = (
+             None if make_room_req is None else self._local_prefix_hit(make_room_req)
+         )
+         holders = self._first_tokens_holders()
+-        hold_priority = min((req.priority for req in holders), default=None)
++        # The priorities prefill is held for: the holders', and 0 for
++        # hint_hold_ms after a call's turn is announced (a priority-0 request
++        # for one token), while the turn's request is on its way.
++        hold_priorities = [req.priority for req in holders]
++        if self._hint_until and time.monotonic() < self._hint_until:
++            hold_priorities.append(0)
++        hold_priority = min(hold_priorities, default=None)
+         make_room_preempted_reqs: set[Request] = set()
+         if (
+             make_room_req is not None
+@@ -961,7 +1023,8 @@ class Scheduler(SchedulerInterface):
+             and self._waiting_request_holds(make_room_req, make_room_hit)
+         ):
+             holders.append(make_room_req)
+-        first_tokens_priority = min((req.priority for req in holders), default=None)
++            hold_priorities.append(make_room_req.priority)
++        first_tokens_priority = min(hold_priorities, default=None)
+         # A prefill midway through an encoder input keeps that input's encoder
+         # output cached, and only its progress frees the space: it goes on while
+         # a request it is held for has encoder inputs to schedule.
+@@ -973,6 +1036,9 @@ class Scheduler(SchedulerInterface):
+             ),
+             default=None,
+         )
++        # Decodes of a lower priority sit out the steps of a running request's
++        # first decode_hold_tokens tokens.
++        decode_hold_priority = self._decode_hold_priority()
+ 
+         # First, schedule the RUNNING requests.
+         req_index = 0
+@@ -1027,6 +1093,18 @@ class Scheduler(SchedulerInterface):
+                 req_index += 1
+                 continue
+ 
++            if (
++                decode_hold_priority is not None
++                and not request.is_prefill_chunk
++                and request.priority > decode_hold_priority
++            ):
++                # A request of a higher priority decodes its first tokens: its
++                # steps carry no lower-priority decode, whose long context would
++                # slow each of them.
++                self._num_decodes_held += 1
++                req_index += 1
++                continue
++
+             if self._ec_transfer_pending(
+                 request, request.num_computed_tokens - request.num_output_placeholders
+             ):
+@@ -1401,6 +1479,7 @@ class Scheduler(SchedulerInterface):
+                     # queue is drained first, so the request awaiting its first
+                     # tokens may be in the other one: skip rather than wait.
+                     self._count_prefill_hold(0)
++                    self.make_room_held_admissions += 1
+                     if not self._holds_kv_blocks(request):
+                         # Its load failed: it waits with the rest, and reserves
+                         # nothing.
+@@ -1408,6 +1487,17 @@ class Scheduler(SchedulerInterface):
+                     skip_request(request_queue)
+                     continue
+ 
++                if (
++                    request_queue is not self.kv_holding_waiting
++                    and self.reserve_blocks
++                    and request.priority > 0
++                    and self._num_blocks_short(request, self._local_prefix_hit(request))
++                    > 0
++                ):
++                    # Nor one of a positive priority value that would take the
++                    # reserve.
++                    break
++
+                 if (
+                     request_queue is not self.kv_holding_waiting
+                     and self.max_priority_preemptions_per_step
+@@ -1535,6 +1625,19 @@ class Scheduler(SchedulerInterface):
+                             )
+                             load_kv_async &= num_external_computed_tokens > 0
+ 
++                        if (
++                            load_kv_async
++                            and request.priority == 0
++                            and 0 < num_external_computed_tokens <= self.recompute_tokens
++                        ):
++                            # A load costs a request two or three step
++                            # boundaries however few its tokens: a realtime
++                            # request recomputes so short an extension of its
++                            # local hit (the block an EAGLE drafter drops from
++                            # every hit, a retention's tail) in its own step.
++                            num_external_computed_tokens = 0
++                            load_kv_async = False
++
+                         if hit_diverged and num_external_computed_tokens == 0:
+                             # No external tokens back the deeper local hit, so its
+                             # resume boundary would have no valid Mamba state.
+@@ -1669,6 +1772,7 @@ class Scheduler(SchedulerInterface):
+                     # Nor does a lower-priority prefill start meanwhile; one with
+                     # a single token left samples like a decode.
+                     self._count_prefill_hold(0)
++                    self.make_room_held_admissions += 1
+                     break
+                 else:
+                     request_token_budget = min(token_budget, input_budget - draft_slots)
+@@ -1825,7 +1929,9 @@ class Scheduler(SchedulerInterface):
+                     # plus its own spec decode step blocks, to avoid deadlock and
+                     # predictable preemptions.
+                     reserved_blocks = (
+-                        self._inflight_prefill_reserved_blocks()
++                        self._inflight_prefill_reserved_blocks(
++                            self._reservation_priority(request)
++                        )
+                         + self._spec_decode_step_blocks
+                     )
+ 
+@@ -3664,6 +3770,12 @@ class Scheduler(SchedulerInterface):
+                 self.connector.on_new_request(request)
+             self._enqueue_waiting_request(request)
+             self.requests[request.request_id] = request
++            if self.hint_hold_s and request.priority == 0 and request.max_tokens == 1:
++                # A realtime request for one token announces a call's turn: the
++                # voice worker sends one when the user stops speaking, a speech
++                # recognition's round trip before the turn's own request.
++                self._hint_until = time.monotonic() + self.hint_hold_s
++                self._num_hints += 1
+             if self.spec_decode_metrics_level != "none":
+                 request.spec_decode_metrics = RequestSpecDecodeMetrics.new(
+                     self.num_spec_tokens
+@@ -3833,6 +3945,8 @@ class Scheduler(SchedulerInterface):
+         """Free the request's KV blocks, deferring the return to the block
+         pool when an in-flight GPU step may still write them.
+         """
++        if self.retain_blocks and request.priority == 0:
++            self._retain(request)
+         if self._request_blocks_can_be_freed(request):
+             self.kv_cache_manager.free(request)
+             return
+@@ -3976,6 +4090,9 @@ class Scheduler(SchedulerInterface):
+                 request = self.running.pop()
+                 self._preempt_request(request, timestamp, drop_stale_output=True)
+ 
++        # A reset needs every block free: the retentions end first.
++        while self._retained:
++            self._end_retention(0)
+         reset_successful = self.kv_cache_manager.reset_prefix_cache()
+         if reset_running_requests and not reset_successful:
+             raise RuntimeError(
+@@ -4219,12 +4336,34 @@ class Scheduler(SchedulerInterface):
+                 kv_fetch_stages[request] = stage
+                 self._kv_fetch_counts[stage] += 1
+ 
+-    def _inflight_prefill_reserved_blocks(self) -> int:
+-        """Num blocks in-flight prefills still need to finish (their reservation)."""
+-        return self._parked_reserved_blocks + sum(
+-            self._request_remaining_blocks(req) for req in self._inflight_prefills
++    def _inflight_prefill_reserved_blocks(self, priority: int | None = None) -> int:
++        """Num blocks in-flight prefills still need to finish (their reservation),
++        or with `priority`, those of in-flight prefills of that priority or a
++        higher one (a lower value)."""
++        if priority is None:
++            return self._parked_reserved_blocks + sum(
++                self._request_remaining_blocks(req) for req in self._inflight_prefills
++            )
++        return sum(
++            self._request_remaining_blocks(req)
++            for req in self._inflight_prefills
++            if req.priority <= priority
++        ) + sum(
++            blocks
++            for req, blocks in self._parked_reservations.items()
++            if req.priority <= priority
+         )
+ 
++    def _reservation_priority(self, request: Request) -> int | None:
++        """The in-flight prefills whose reservations `request` leaves free when
++        admitted: with take_reservations, those of its priority or a higher one,
++        as `_inflight_prefill_reserved_blocks(priority)` takes it, since the
++        budget cap holds the lower ones' prefill back in the step it is admitted
++        in; otherwise all of them (None). A lower-priority agent's long prefill,
++        or its load from the CPU tier, then no longer keeps a call waiting for
++        the thousand blocks it will need later."""
++        return request.priority if self.take_reservations else None
++
+     def _reserve_parked(self, request: Request) -> None:
+         """Cache a parked async KV load's reservation. Set when parked and refreshed
+         at promotion, the only points where the load's held blocks change."""
+@@ -4240,6 +4379,170 @@ class Scheduler(SchedulerInterface):
+     def _unreserve_parked(self, request: Request) -> None:
+         self._parked_reserved_blocks -= self._parked_reservations.pop(request, 0)
+ 
++    def _make_room_switches(self, make_room: Any) -> dict[str, Any]:
++        """make_room's switches, from --additional-config's make_room table,
++        validated at engine start: a bad key or value fails it, named."""
++        switches: dict[str, Any] = {
++            "max_preemptions_per_step": 0,
++            "budget_cap": False,
++            "budget_cap_tokens": 16,
++            "reserve_tokens": 0,
++            "retain_tokens": 0,
++            "retain_s": 30,
++            "recompute_tokens": 0,
++            "hint_hold_ms": 0,
++            "take_reservations": False,
++            "decode_hold_tokens": 0,
++        }
++        if not isinstance(make_room, dict):
++            raise ValueError(f"make_room must be a table, not {make_room!r}")
++        for key, value in make_room.items():
++            if key in ("budget_cap", "take_reservations"):
++                flag = {"true": True, "1": True, "false": False, "0": False}.get(
++                    str(value).lower()
++                )
++                if flag is None:
++                    raise ValueError(
++                        f"make_room.{key} must be true or false, not {value!r}"
++                    )
++                switches[key] = flag
++            elif key in switches:
++                least = 1 if key in ("budget_cap_tokens", "retain_s") else 0
++                if (
++                    isinstance(value, bool)
++                    or not isinstance(value, int)
++                    or value < least
++                ):
++                    raise ValueError(
++                        f"make_room.{key} must be an integer of at least {least}, "
++                        f"not {value!r}"
++                    )
++                switches[key] = value
++            else:
++                raise ValueError(
++                    f"make_room has no key {key!r}; its keys are " + ", ".join(switches)
++                )
++        if self.policy != SchedulingPolicy.PRIORITY and (
++            switches["max_preemptions_per_step"]
++            or switches["budget_cap"]
++            or switches["reserve_tokens"]
++            or switches["retain_tokens"]
++            or switches["recompute_tokens"]
++            or switches["hint_hold_ms"]
++            or switches["take_reservations"]
++            or switches["decode_hold_tokens"]
++        ):
++            raise ValueError("make_room needs --scheduling-policy priority")
++        if switches["take_reservations"] and not switches["budget_cap"]:
++            raise ValueError(
++                "make_room.take_reservations needs make_room.budget_cap, which "
++                "holds the lower priorities' prefill back meanwhile"
++            )
++        if switches["decode_hold_tokens"] and not switches["budget_cap"]:
++            raise ValueError(
++                "make_room.decode_hold_tokens needs make_room.budget_cap, whose "
++                "first tokens it extends to the lower priorities' decodes"
++            )
++        return switches
++
++    def _retain(self, request: Request) -> None:
++        """Keep the finished priority-0 `request`'s full blocks on the GPU, one
++        more reference each, so that its conversation's next turn finds its
++        prefix there. A retention this one holds the anchor of is the same
++        conversation's previous turn, and ends. A turn that does not fit in the
++        room the other conversations' retentions leave within retain_tokens is
++        not retained: theirs are the conversations that speak next. Room is
++        counted in distinct blocks: retentions that share blocks (a turn and
++        the preemptive request it replaced, which share their history) take the
++        room of their union."""
++        groups = self.kv_cache_manager.get_blocks(request.request_id).blocks
++        num_prompt_blocks = request.num_prompt_tokens // self.block_size
++        if not groups or not num_prompt_blocks or len(groups[0]) < num_prompt_blocks:
++            return
++        anchor = groups[0][num_prompt_blocks - 1]
++        if anchor.block_hash is None or anchor.is_null:
++            return
++        blocks = [
++            block
++            for group in groups
++            for block in group
++            if block.block_hash is not None and not block.is_null
++        ]
++        held = {id(block) for block in blocks}
++        previous = [
++            i for i, (_, other, _) in enumerate(self._retained) if id(other) in held
++        ]
++        kept = {
++            id(block)
++            for i, (_, _, other_blocks) in enumerate(self._retained)
++            if i not in previous
++            for block in other_blocks
++        }
++        fits = len(kept | held) <= self.retain_blocks
++        if fits:
++            self.kv_cache_manager.block_pool.touch(blocks)
++        for i in reversed(previous):
++            self._end_retention(i)
++        if fits:
++            self._retained.append((time.monotonic(), anchor, blocks))
++
++    @property
++    def _num_retained_blocks(self) -> int:
++        """The distinct blocks the retentions hold."""
++        return len({id(block) for _, _, blocks in self._retained for block in blocks})
++
++    def _end_retention(self, index: int) -> None:
++        """End the retention at `index`: its blocks lose the reference it held,
++        in reverse so that the tail is evicted first, at once though a step be
++        in flight. They are full blocks, written before their request
++        finished, and one whose last holder it was is in no scheduled request's
++        blocks, so no step in flight reads it."""
++        _, _, blocks = self._retained.pop(index)
++        self.kv_cache_manager.block_pool.free_blocks(reversed(blocks))
++
++    def _expire_retentions(self) -> None:
++        """End the retentions older than retain_s: their conversation has had no
++        turn since, so it has ended or paused."""
++        horizon = time.monotonic() - self.retain_s
++        while self._retained and self._retained[0][0] <= horizon:
++            self._end_retention(0)
++
++    def _make_room_log(self) -> None:
++        """Log make-room's totals, at most every 10 s and when they moved: the
++        steps in which the budget cap held lower-priority prefill back, the
++        prefill tokens and admissions it held back in them, summed over the
++        steps, the requests make-room preempted, apart from the running
++        loop's preemptions, and the calls' turns announced to it."""
++        now = time.monotonic()
++        if now - self._make_room_log_time < 10:
++            return
++        self._make_room_log_time = now
++        totals = (
++            self._num_prefill_held_steps,
++            self._num_prefill_held_tokens,
++            self.make_room_held_admissions,
++            self._num_priority_preemptions,
++            self._num_hints,
++            self._num_decodes_held,
++        )
++        if totals != self._make_room_logged:
++            self._make_room_logged = totals
++            line = (
++                "make-room: budget cap held lower-priority prefill back in %d "
++                "steps (%d prefill tokens and %d admissions, summed over the "
++                "steps); %d preemptions to make room"
++            )
++            # As before the hints and the decode hold when they are off, for
++            # the line's readers.
++            args = list(totals[:4])
++            if self.hint_hold_s:
++                line += "; %d turns announced"
++                args.append(totals[4])
++            if self.decode_hold_tokens:
++                line += "; %d decodes held"
++                args.append(totals[5])
++            logger.info(line, *args)
++
+     def _peek_make_room_request(self, defer_prefills: bool) -> Request | None:
+         """The highest-priority waiting request that the waiting loop can
+         schedule in this step, or None if no request of a lower priority runs
+@@ -4351,7 +4654,9 @@ class Scheduler(SchedulerInterface):
+         or in flight for fewer than that many steps (a stuck load stops
+         holding). What such a request waits for may be what it holds back, so
+         each of them but a load in flight also stops holding after that many
+-        steps in which it is scheduled nothing: _holds_while_scheduled."""
++        steps in which it is scheduled nothing: _holds_while_scheduled. A call's
++        announced turn holds as priority 0 beside them: see _hint_until in
++        schedule()."""
+         if not self.priority_prefill_budget_cap:
+             return []
+         # A load parked in step k holds in steps k + 1 to k + T at most. The
+@@ -4392,6 +4697,25 @@ class Scheduler(SchedulerInterface):
+             )
+         return holders
+ 
++    def _decode_hold_priority(self) -> int | None:
++        """With decode_hold_tokens, the highest priority among the running
++        requests whose first decode_hold_tokens output tokens are due, a step in
++        flight counted as one, as the budget cap counts it: the decodes of a lower
++        priority sit out those steps. A call's first sentence then decodes in
++        steps that read no agent's long context; the agents' decodes resume a
++        few steps later."""
++        if not self.decode_hold_tokens:
++            return None
++        return min(
++            (
++                req.priority
++                for req in self.running
++                if req.num_output_tokens + req.num_output_placeholder_steps
++                < self.decode_hold_tokens
++            ),
++            default=None,
++        )
++
+     def _waiting_request_holds(
+         self,
+         request: Request,
+@@ -4519,7 +4843,10 @@ class Scheduler(SchedulerInterface):
+         if (
+             num_blocks_short > 0
+             and not self.need_mamba_block_aligned_split
+-            and num_blocks_short > self._num_released_blocks(candidates, hit)
++            and num_blocks_short
++            > self._num_released_blocks(
++                candidates, hit, self._reservation_priority(request)
++            )
+         ):
+             # Even every candidate would not make room, and the decodes' growth
+             # only adds to the shortfall. (Not in Mamba's align mode, where the
+@@ -4552,7 +4879,9 @@ class Scheduler(SchedulerInterface):
+         for victim in candidates:
+             victims.append(victim)
+             num_blocks_short -= self._num_growth_blocks(victim, num_steps)
+-            if num_blocks_short <= self._num_released_blocks(victims, hit):
++            if num_blocks_short <= self._num_released_blocks(
++                victims, hit, self._reservation_priority(request)
++            ):
+                 break
+         else:
+             return set()
+@@ -4573,8 +4902,12 @@ class Scheduler(SchedulerInterface):
+         """The free blocks the waiting `request` lacks to be admitted with its
+         whole remaining sequence, net of its prefix cache hit `hit`, beside the
+         watermark and what in-flight prefills still need (as an async KV load
+-        is admitted). Zero or less when it fits."""
+-        num_blocks = self._inflight_prefill_reserved_blocks()
++        is admitted; with take_reservations, only those of its priority or a
++        higher one: see _reservation_priority) and, with a positive priority
++        value, the reserve. Zero or less when it fits."""
++        num_blocks = self._inflight_prefill_reserved_blocks(
++            self._reservation_priority(request)
++        )
+         # A prefill in flight, or a parked async KV load, counts there already.
+         if (
+             request not in self._inflight_prefills
+@@ -4584,6 +4917,8 @@ class Scheduler(SchedulerInterface):
+         if self.running:
+             # As allocate_slots applies the watermark.
+             num_blocks += self.kv_cache_manager.watermark_blocks
++        if request.priority > 0:
++            num_blocks += self.reserve_blocks
+         return num_blocks - self.kv_cache_manager.block_pool.get_num_free_blocks()
+ 
+     def _make_room_remaining_blocks(
+@@ -4651,12 +4986,14 @@ class Scheduler(SchedulerInterface):
+         self,
+         victims: list[Request],
+         hit: tuple[tuple[list[KVCacheBlock], ...], int] | None,
++        priority: int | None = None,
+     ) -> int:
+         """The blocks back in the free pool by the next step once `victims` are
+         preempted: those whose every holder is a victim or a deferred free,
+         except the blocks of the prefix cache hit `hit`, which the waiting
+         request takes, plus the blocks in-flight prefills among `victims` still
+-        reserve."""
++        reserve, of the reservations the request leaves free (`priority`, as
++        _reservation_priority gives it)."""
+         if not victims and not self.deferred_frees:
+             return 0
+         hit_blocks = set() if hit is None else {id(b) for g in hit[0] for b in g}
+@@ -4692,6 +5029,7 @@ class Scheduler(SchedulerInterface):
+             self._request_remaining_blocks(req)
+             for req in victims
+             if req in self._inflight_prefills
++            and (priority is None or req.priority <= priority)
+         )
+ 
+     def _load_restores_replay_window(self, request: Request, end_token: int) -> bool:
