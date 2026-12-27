@@ -41,9 +41,13 @@ the hash of each module, to the file that `FLATSHARE_ENGINE_EFFECTIVE` names.
 A change to the first two rules is made on the pull requests' branches, on the fork
 [StevenWang-CY/vllm](https://github.com/StevenWang-CY/vllm), and cherry-picked onto its branches of v0.32.0 and v0.33.0.
 `scripts/make-room-patches.sh CLONE` writes the patches from those, with `BASE=v0.33.0` for the second. The headers of
-the patches say where a release made the port differ. Two drafts propose what the queue and the faster loads need from
-vLLM: [#66558](https://github.com/vllm-project/vllm/pull/66558) counts the CPU tier's hits, and
-[#66527](https://github.com/vllm-project/vllm/pull/66527) sends pages of any size through the compute kernel.
+the patches say where a release made the port differ.
+
+Two open pull requests by others propose what the queue and the faster loads need from vLLM.
+[#74251](https://github.com/vllm-project/vllm/pull/74251) counts the CPU tier's hits, and
+[#69923](https://github.com/vllm-project/vllm/pull/69923) copies a step's own data without the copy engine, so that no
+load delays it. Flatshare's own drafts, [#66558](https://github.com/vllm-project/vllm/pull/66558) and
+[#66527](https://github.com/vllm-project/vllm/pull/66527), are closed in their favor.
 
 `make test-trace` holds `variant.patch` to the two rules alone: it runs the patches with and without it over the same
 requests on vLLM's own scheduler, and every step must schedule, preempt and cache the same. `make compat-upstream` says

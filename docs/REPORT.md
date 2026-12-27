@@ -191,8 +191,9 @@ planning and the faster loads are a module beside it. The tests run vLLM's own s
 one to the same schedules whenever the switches are off. With them on, the patches add at most 1.5 ms to a scheduling
 call on a 2.1 GHz Xeon, against steps of 12 ms and more. The queue counts what is cached for at most two waiting
 requests a step, at 1 to 2.5 ms each, and keeps the last count of the others. It counts nothing while a call is present.
-The two rules of §3.1 and §3.2 are proposed to vLLM in two open pull requests [[9](#ref-9), [10](#ref-10)], and the
-count of the CPU tier's hits and the faster loads as drafts [[11](#ref-11), [12](#ref-12)].
+The two rules of §3.1 and §3.2 are proposed to vLLM in two open pull requests [[9](#ref-9), [10](#ref-10)]. Two by
+others propose what the queue and the loads need from vLLM: one counts the CPU tier's hits [[11](#ref-11)], and one
+copies a step's own data without the copy engine, so that no load delays it [[12](#ref-12)].
 
 **The gateway.** A Rust gateway with an OpenAI-compatible interface gives each client its class, bounds what each class
 may have in flight, and places calls and sessions on the GPUs. It adds 0.12 ms to a call's first token at the median.
@@ -454,9 +455,9 @@ context cached, one 16 GB card carries two calls and 24 coding agents, with the 
 
 <a name="ref-10"></a>[10] C. Wang. vLLM pull request #65283. [Priority scheduling: hold lower-priority prefill for first tokens](https://github.com/vllm-project/vllm/pull/65283). Open, 2026.
 
-<a name="ref-11"></a>[11] C. Wang. vLLM pull request #66558. [Count KV connector hits in cache-aware admission](https://github.com/vllm-project/vllm/pull/66558). Draft, 2026.
+<a name="ref-11"></a>[11] vLLM pull request #74251. [Cache-aware admission: rank by uncached tokens, counting the CPU offload tier](https://github.com/vllm-project/vllm/pull/74251). Open, 2026.
 
-<a name="ref-12"></a>[12] C. Wang. vLLM pull request #66527. [Load pages of any size through the Triton kernel (opt-in)](https://github.com/vllm-project/vllm/pull/66527). Draft, 2026.
+<a name="ref-12"></a>[12] vLLM pull request #69923. [Copy batch metadata without the H2D copy engine](https://github.com/vllm-project/vllm/pull/69923). Open, 2026.
 
 <a name="ref-13"></a>[13] LiveKit. [LiveKit Agents](https://github.com/livekit/agents), version 1.8.8.
 
