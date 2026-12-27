@@ -1,14 +1,11 @@
-"""A call's turn announced to the engine before its request leaves (``FLATSHARE_TURN_HINTS``).
+"""A turn announced to the engine before its request leaves.
 
-LiveKit Agents sends a turn's LLM request at Whisper's final transcript; the user stopped speaking a speech
-recognition round trip before that, when Silero's VAD ended the speech and the session's user state went from
-``speaking`` to ``listening``. Then the worker sends the engine a hint: the conversation so far, as the LLM plugin will
-send it (the agent's chat context in the OpenAI format), for one token, with the call's realtime headers, so that the
-control plane gives it the realtime priority. The engine's make-room scheduler takes a realtime request for one token
-as a turn announced: its budget cap holds lower-priority prefill back for a while (``make_room.hint_hold_ms``), so that
-the turn arrives into decode-only steps rather than behind an agent's long-context prefill chunk, and the hint brings
-the conversation's prefix to the GPU if it was not there. Nothing waits for the hint's answer, and a hint that fails
-only loses itself.
+LiveKit sends a turn's request when the transcript arrives. The caller stopped speaking a speech
+recognition earlier, and at that moment the worker sends the conversation so far, for one token and
+with the call's headers. The engine reads such a request as a turn on its way. It holds the agents'
+prefill back for ``make_room.hint_hold_ms``, so the turn finds short steps, and it brings the
+conversation's prefix back to the GPU. Nothing waits for the answer, and an announcement that fails
+is only lost.
 """
 
 from __future__ import annotations
@@ -17,32 +14,33 @@ import asyncio
 import logging
 from typing import Any
 
+import openai
 from livekit.agents import AgentSession, UserStateChangedEvent
 
 from .protocol import realtime_headers
 
-logger = logging.getLogger("flatshare.voice.hints")
+logger = logging.getLogger(__name__)
 
 TIMEOUT_S = 2.0
-"""How long a hint may take: past it the turn's own request has left anyway."""
+"""The longest an announcement may take. By then the turn's own request has left."""
 
 
-def attach(session: AgentSession, client: Any, *, model: str, session_id: str) -> set[asyncio.Task]:
-    """Announce each of ``session``'s turns through ``client`` (an ``openai.AsyncClient`` on the call's LLM path) when
-    its user stops speaking. Returns the hints in flight, which end on their own."""
-    pending: set[asyncio.Task] = set()
+def attach(
+    session: AgentSession, client: openai.AsyncClient, *, model: str, session_id: str
+) -> set[asyncio.Task[None]]:
+    """Announce each turn of ``session`` through ``client`` when the caller stops speaking. Returns
+    the announcements under way."""
+    pending: set[asyncio.Task[None]] = set()
 
-    def state_changed(ev: UserStateChangedEvent) -> None:
-        if ev.old_state != "speaking" or ev.new_state != "listening":
+    def state_changed(event: UserStateChangedEvent) -> None:
+        if (event.old_state, event.new_state) != ("speaking", "listening"):
             return
         try:
             messages, _ = session.current_agent.chat_ctx.to_provider_format(format="openai")
-        except Exception:  # an agent between activities has no chat context to announce
-            logger.debug("no turn hint: the session has no current agent", exc_info=True)
+        except Exception:
+            logger.debug("no turn hint: the session has no agent now", exc_info=True)
             return
-        task = asyncio.create_task(
-            announce(client, model=model, session_id=session_id, messages=messages)
-        )
+        task = asyncio.create_task(announce(client, model, session_id, messages))
         pending.add(task)
         task.add_done_callback(pending.discard)
 
@@ -50,8 +48,9 @@ def attach(session: AgentSession, client: Any, *, model: str, session_id: str) -
     return pending
 
 
-async def announce(client: Any, *, model: str, session_id: str, messages: list[Any]) -> None:
-    """One hint: ``messages`` for one token at the realtime class, its answer read and dropped."""
+async def announce(
+    client: openai.AsyncClient, model: str, session_id: str, messages: list[Any]
+) -> None:
     try:
         await client.chat.completions.create(
             model=model,
@@ -60,5 +59,5 @@ async def announce(client: Any, *, model: str, session_id: str, messages: list[A
             extra_headers=realtime_headers(session_id),
             timeout=TIMEOUT_S,
         )
-    except Exception:  # a hint is best effort: the turn's own request carries the call
+    except Exception:
         logger.debug("turn hint failed", exc_info=True)

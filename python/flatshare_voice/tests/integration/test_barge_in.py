@@ -3,7 +3,7 @@
 The bot speaks a turn; the agent answers from a mock LLM that streams one token per
 100 ms for 20 s; one second into the agent's reply audio the bot barges in. The mock
 LLM records the request headers and the moment the client disconnects, and takes the
-agent's lifecycle events as the control plane does. While the barge-in plays, the socket
+agent's lifecycle events as the gateway does. While the barge-in plays, the socket
 audit checks that nothing listens outside loopback.
 """
 
@@ -49,9 +49,8 @@ SKELETON = (
     "session_closed",
 )
 
-# Seconds from the barge-in's speech onset to the mock LLM seeing the disconnect. Measured
-# on cyan, 10 runs (2026-10-22): pause-then-interrupt 2.17-2.20 s, interrupt-on-speech
-# 0.57-0.62 s.
+# Seconds from the barge-in's speech onset to the mock LLM seeing the disconnect. Ten runs
+# took 2.17-2.20 s (pause-then-interrupt) and 0.57-0.62 s (interrupt-on-speech).
 BOUND = {
     # 1.31 s of barge-in speech, then VAD end of speech (0.55 s of silence) and the STT
     # call: closed 0.86-0.89 s after the speech ended. 0.8 s of headroom for a busy host.
@@ -83,7 +82,7 @@ def test_barge_in_closes_llm_stream(
     audits: list[SocketAudit] = []
 
     def on_event(event: dict[str, Any]) -> None:
-        if event["event"] == "speech_onset" and event["clip"] == "barge_in":
+        if event["event"] == "clip_started" and event["clip"] == "barge_in":
             audits.append(voice_plane.audit())
 
     events = voice_plane.run_bot(room, CASES[case], on_event)
@@ -130,10 +129,10 @@ def test_barge_in_closes_llm_stream(
         assert reply.disconnected_at > barge_in["speech_end"], f"closed too early; see {record}"
     assert close <= BOUND[case], f"closed {close:.3f} s after the barge-in; see {record}"
 
-    # Every lifecycle event reached the control plane, in order: one sender's ids, the session, the
+    # Every lifecycle event reached the gateway, in order: one sender's ids, the session, the
     # sender's nonce and a sequence number.
     types = [e["type"] for e in lifecycle]
-    assert lifecycle, f"no lifecycle event reached the control plane; see {record}"
+    assert lifecycle, f"no lifecycle event reached the gateway; see {record}"
     nonce = lifecycle[0]["event_id"].removeprefix(f"{session_id}-").split("-")[0]
     ids = [f"{session_id}-{nonce}-{n}" for n in range(1, len(lifecycle) + 1)]
     assert [e["event_id"] for e in lifecycle] == ids, f"events lost or reordered; see {record}"

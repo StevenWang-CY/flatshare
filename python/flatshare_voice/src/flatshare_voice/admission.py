@@ -1,26 +1,17 @@
-"""Call-capacity admission for the voice worker's serve mode.
+"""Serve mode: which calls the worker takes, and who is told.
 
-A box admits as many calls as its measured envelope does (the serving profile's ``voice.max_calls``), and no new call
-while its engine does not serve or while a release drains the worker. ``Admission`` decides both of LiveKit's ways in:
+:class:`Admission` takes at most ``max_calls`` calls, and none while a service is not ready or a
+release drains the worker. LiveKit asks it twice. It reads the worker's load, and offers a full
+worker nothing. Then it offers each call, which is refused if the worker has filled up meanwhile:
+LiveKit only estimates the calls it has offered that do not run yet, and this count is exact.
 
-- the worker's **load**, which LiveKit's agents SDK reads every 0.5 s and before it answers a job request: the calls in
-  progress or being accepted over ``max_calls``, and 1 while the worker takes no call. With LiveKit's load threshold at
-  1 the worker is marked full at ``max_calls`` and the server sends it no job. The SDK sends the server that status
-  every 2.5 s, and the worker sends it as well as soon as a call's process closes
-  (:func:`flatshare_voice.worker.send_status_when_calls_end`), so that the server offers a line once it is free;
-- each **job request**, refused once the calls in progress and being accepted reach ``max_calls``. LiveKit's own check
-  of the load counts a request it has not launched yet at a guessed share, so two requests that arrive together could
-  both pass it; this count is exact, since the event loop runs one request's decision at a time.
-
-``ServiceProbe`` asks the LLM's socket whether the engine serves: the gateway's ``/ready``, which answers 200 only while
-it does (warming, degraded or drained otherwise, and 503 while the engine's ``/health`` fails), or, when the LLM
-bypasses the gateway, the engine's own ``/health``. A gateway without ``/ready`` (404 or 405) leaves admission to
-capacity alone. A timeout closes admission. Profiles can also require a successful health check on each speech
-socket. ``Monitor`` polls the configured services and writes the status used by releases and serving-check.
+:class:`Monitor` asks the services every second and writes the worker's state to a file, for releases
+and deploy/bin/serving-check. :class:`Availability` tells LiveKit at once when a line comes free.
 """
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import http.client
 import json
@@ -29,269 +20,247 @@ import os
 import socket
 import threading
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Callable, Iterable
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
+
+from livekit.agents import AgentServer, JobRequest
+from livekit.agents.utils.aio import ChanClosed
+
+from . import nodes
+from .protocol import room_session_id
+
+INTERVAL_S = 1.0
+"""How often the services are asked and the status file is written."""
+PROBE_TIMEOUT_S = 1.0
+SCHEMA = 1
+"""The status file's format, which deploy/bin/serving-check reads."""
 
 logger = logging.getLogger(__name__)
 
-PROBE_INTERVAL_S = 1.0
-"""How often the probe asks the LLM's socket whether the engine serves."""
-PROBE_TIMEOUT_S = 1.0
-"""How long an answer may take: the gateway answers /ready within its own one-second window."""
-SCHEMA = 1
-"""The status file's format (deploy/bin/serving-check's)."""
-
 
 class _UnixConnection(http.client.HTTPConnection):
-    """HTTP/1.1 to a server on a Unix socket."""
+    """HTTP to a server on a Unix socket, for the monitor's thread."""
 
-    def __init__(self, path: str, timeout: float) -> None:
-        super().__init__("localhost", timeout=timeout)
+    def __init__(self, path: str) -> None:
+        super().__init__("localhost", timeout=PROBE_TIMEOUT_S)
         self._path = path
 
     def connect(self) -> None:
-        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        sock.settimeout(self.timeout)
-        try:
-            sock.connect(self._path)
-        except OSError:
-            sock.close()
-            raise
-        self.sock = sock
-
-
-def get(uds: str, path: str, timeout: float = PROBE_TIMEOUT_S) -> tuple[int, str]:
-    """GET ``path`` on the server at ``uds``: its status and the first line of its body."""
-    connection = _UnixConnection(uds, timeout)
-    try:
-        connection.request("GET", path)
-        response = connection.getresponse()
-        body = response.read(512).decode("utf-8", "replace")
-        return response.status, body.strip().splitlines()[0][:120] if body.strip() else ""
-    finally:
-        connection.close()
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(self._path)
 
 
 class ServiceProbe:
-    """Readiness of a service on a private HTTP socket. Legacy gateways may omit their readiness
-    route. A speech service named by the profile must answer its health check."""
+    """Whether the service on a Unix socket is ready: ``path`` answers 200."""
 
-    def __init__(
-        self,
-        uds: str,
-        path: str,
-        fetch: Callable[[str, str], tuple[int, str]] = get,
-        *,
-        service: str = "engine",
-    ) -> None:
+    def __init__(self, uds: str, path: str, service: str = "engine") -> None:
         self.uds, self.path, self.service = uds, path, service
-        self._fetch = fetch
-        self._state = (False, "not asked yet")
-        self._said_no_route = False
+        self.ready, self.why = False, "not asked yet"
+        """What it last answered, and how."""
 
-    def ask(self) -> tuple[bool, str]:
+    def ask(self) -> None:
+        # A connection of its own each time: a gateway that reloads keeps serving the old ones from
+        # the process that is leaving.
+        connection = _UnixConnection(self.uds)
         try:
-            status, line = self._fetch(self.uds, self.path)
+            connection.request("GET", self.path)
+            response = connection.getresponse()
+            status, body = response.status, response.read(512).decode("utf-8", "replace").strip()
         except (OSError, http.client.HTTPException) as error:
-            state = (False, f"{self.path} on {self.uds} did not answer: {error}")
+            ready, why = False, f"{self.path} on {self.uds} did not answer: {error}"
         else:
-            if status == 200:
-                state = (True, f"{self.path} answered 200")
-            elif self.service == "engine" and self.path == "/ready" and status in (404, 405):
-                # Older gateways predate the readiness route.
-                if not self._said_no_route:
-                    logger.warning(
-                        "the LLM's socket serves no %s (%d): admitting calls by capacity alone",
-                        self.path,
-                        status,
-                    )
-                    self._said_no_route = True
-                state = (True, f"{self.path} is not served ({status}): capacity alone admits")
-            else:
-                state = (False, f"{self.path} answered {status}" + (f": {line}" if line else ""))
-        if state[0] != self._state[0]:
-            log = logger.info if state[0] else logger.warning
-            log("the %s %s: %s", self.service, "serves" if state[0] else "does not serve", state[1])
-        self._state = state
-        return state
-
-    def state(self) -> tuple[bool, str]:
-        return self._state
-
-
-EngineProbe = ServiceProbe  # Original single-engine probe API.
-
-
-class JobRequest(Protocol):
-    """What admission needs of LiveKit's JobRequest (its room, for the call's placement)."""
-
-    @property
-    def room(self) -> Any: ...
-
-    async def accept(self) -> None: ...
-
-    async def reject(self, *, terminate: bool = ...) -> None: ...
+            ready, why = status == 200, f"{self.path} answered {status}"
+            if status in (404, 405) and self.path == "/ready":  # a gateway that has no such route
+                ready, why = True, f"{why}: calls are taken by capacity alone"
+            elif not ready and body:
+                why += f": {body.splitlines()[0][:120]}"
+        finally:
+            connection.close()
+        if ready != self.ready:
+            log = logger.info if ready else logger.warning
+            log("the %s %s: %s", self.service, "serves" if ready else "does not serve", why)
+        self.ready, self.why = ready, why
 
 
 class Admission:
-    """Serve mode's admission: at most ``max_calls`` calls, none while ``probe`` says the engine does not serve or
-    while ``drain`` exists. ``active`` counts the calls in progress (LiveKit's running jobs)."""
+    """The calls that serve mode takes.
+
+    ``running`` counts the calls in progress. While the file ``drain`` exists, or one of ``probes``
+    is not ready, no call comes in. With ``gateway``, its socket, a call is placed on a GPU node
+    before its job is accepted, so that one no node can serve is refused rather than left silent.
+    """
 
     def __init__(
         self,
         max_calls: int,
-        active: Callable[[], int],
-        probe: ServiceProbe | None = None,
-        drain: str | os.PathLike[str] | None = None,
-        place: Callable[[JobRequest], Awaitable[tuple[bool, str]]] | None = None,
-        unplace: Callable[[JobRequest], Awaitable[None]] | None = None,
-        speech_probes: tuple[ServiceProbe, ...] = (),
+        running: Callable[[], int],
+        *,
+        probes: Iterable[ServiceProbe] = (),
+        drain: str | Path | None = None,
+        gateway: str | None = None,
     ) -> None:
-        if max_calls < 1:
-            raise ValueError(f"max_calls must be 1 or more, got {max_calls}")
         self.max_calls = max_calls
-        self.active = active
-        self.probe = probe
-        self.probes = [(speech.service, speech) for speech in speech_probes]
-        if probe is not None:
-            self.probes.insert(0, ("engine", probe))
+        self.running = running
+        self.probes = tuple(probes)
         self.drain = Path(drain) if drain else None
-        self.place = place
-        """With nodes, whether one takes the job's call (:func:`flatshare_voice.nodes.admit`), asked before it is
-        accepted, so that a call no node can serve is refused rather than accepted and left without speech."""
-        self.unplace = unplace
-        """With ``place``, what ends the placement of a job's call that does not run after all, refused or accepted
-        in vain (:func:`flatshare_voice.nodes.end`), so that its call slot is not held until it idles out."""
+        self.gateway = gateway
         self.accepting = 0
+        """The calls accepted that do not run yet."""
         self.refused = 0
 
     def calls(self) -> int:
-        """The calls in progress and those accepted but not yet running."""
-        return self.active() + self.accepting
+        return self.running() + self.accepting
 
-    def gate(self) -> tuple[bool, str]:
-        """Whether new calls may come at all, and why."""
+    def closed(self) -> str | None:
+        """Why no call may come at all, or None while one may."""
         if self.drain is not None and self.drain.exists():
-            return False, f"draining: {self.drain} exists"
-        for service, probe in self.probes:
-            serving, why = probe.state()
-            if not serving:
-                return False, f"the {service} does not serve: {why}"
-        return True, "the engine serves"
+            return f"draining: {self.drain} exists"
+        for probe in self.probes:
+            if not probe.ready:
+                return f"the {probe.service} does not serve: {probe.why}"
+        return None
 
     def load(self) -> float:
-        """The worker's load for LiveKit: its calls over max_calls, and 1 while it takes none."""
-        if not self.gate()[0]:
-            return 1.0
-        return min(1.0, self.calls() / self.max_calls)
+        """The worker's load as LiveKit reads it: at 1 the worker is full."""
+        return 1.0 if self.closed() else min(1.0, self.calls() / self.max_calls)
 
     async def request(self, job: JobRequest) -> None:
-        """Hold a local slot until placement and LiveKit assignment finish."""
-        ready, reason = self.gate()
-        calls = self.calls()
-        if ready and calls < self.max_calls:
-            # Reserve before the first await so simultaneous requests see this slot.
-            self.accepting += 1
+        """LiveKit offers a call: accept its job, or refuse it, so that another worker may."""
+        refusal = self.closed()
+        if refusal is None and self.calls() >= self.max_calls:
+            refusal = f"{self.calls()} of {self.max_calls} calls in progress"
+        if refusal is None:
+            self.accepting += 1  # before anything is awaited, so that the next request counts it
             try:
-                reason = await self._accept(job)
-                if reason is None:
-                    return
+                refusal = await self._accept(job)
             finally:
                 self.accepting -= 1
-        elif ready:
-            reason = f"{calls} of {self.max_calls} calls in progress"
-
-        self.refused += 1
-        logger.warning("refusing a call: %s", reason, extra={"refused": self.refused})
-        await job.reject(terminate=False)
+        if refusal is not None:
+            self.refused += 1
+            logger.warning("refusing a call: %s", refusal, extra={"refused": self.refused})
+            await job.reject(terminate=False)
 
     async def _accept(self, job: JobRequest) -> str | None:
-        """Transfer the gateway reservation to the assigned job, or release it before returning."""
-        assigned = False
-        try:
-            if self.place is not None:
-                placed, reason = await self.place(job)
-                if not placed:
-                    return reason
-                # Placement may span a health transition or the start of a release drain.
-                ready, reason = self.gate()
-                if not ready:
-                    return reason
+        """Place the call and accept its job, which then runs. Returns why it is refused after all.
+        A call that does not run, whatever the reason, gives its place back first."""
+        if self.gateway is None:
             await job.accept()
-            assigned = True
             return None
+        session_id = room_session_id(job.room.sid)
+        accepted = False
+        try:
+            # The gate may have closed while the gateway answered.
+            refusal = await nodes.admit(self.gateway, session_id) or self.closed()
+            if refusal is None:
+                await job.accept()
+                accepted = True
+            return refusal
         finally:
-            if not assigned and self.unplace is not None:
-                await self.unplace(job)
+            if not accepted:
+                await nodes.end(self.gateway, session_id)
+
+
+class Availability:
+    """Tells LiveKit at once when the worker takes calls again, or no more.
+
+    LiveKit offers a room once, and to no worker whose last status said full. The SDK sends the
+    status only every 2.5 s, so a call that came right after another had ended found no agent
+    although a line was free. Here the status also goes out as each call's process closes, and
+    whenever :meth:`changed` is called.
+    """
+
+    def __init__(self, server: AgentServer) -> None:
+        self._server = server
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self.sending: set[asyncio.Task[None]] = set()
+        """The sends under way, kept here because the loop holds its tasks only weakly."""
+        server.on("worker_started", self._started)
+
+    def _started(self) -> None:
+        self._loop = asyncio.get_running_loop()
+        self._server._proc_pool.on("process_closed", self._send_soon)
+
+    def changed(self) -> None:
+        """Send the status now. Any thread may call this. Before the worker has started it does
+        nothing, since LiveKit learns the first status as the worker registers."""
+        if self._loop is not None:
+            with contextlib.suppress(RuntimeError):  # the loop has closed
+                self._loop.call_soon_threadsafe(self._send_soon)
+
+    def _send_soon(self) -> None:
+        # In a task, because the SDK reports a process closed before it drops its call.
+        task = asyncio.get_running_loop().create_task(self._send())
+        self.sending.add(task)
+        task.add_done_callback(self.sending.discard)
+
+    async def _send(self) -> None:
+        try:
+            with contextlib.suppress(ChanClosed):  # the worker is closing
+                await self._server._refresh_worker_load()
+                await self._server._update_worker_status()
+        except Exception:
+            logger.warning("could not send LiveKit the worker's availability", exc_info=True)
 
 
 class Monitor:
-    """Serve mode's thread: every ``interval`` it asks the admission's probe whether the engine serves and, with a
-    ``path``, writes the worker's state there whole: its pid, mode and admission (the serving profile's settings it
-    runs, ``describe``), the calls in progress and whether it takes new ones."""
+    """The thread that asks the services every second, writes the worker's state to ``path`` and
+    calls ``changed`` when calls may come again, or no more. ``settings`` go into the file too."""
 
     def __init__(
         self,
         admission: Admission,
-        path: str | os.PathLike[str] | None,
-        describe: Mapping[str, Any],
-        interval: float = PROBE_INTERVAL_S,
-        availability_changed: Callable[[], None] | None = None,
+        path: str | Path | None,
+        settings: dict[str, Any],
+        changed: Callable[[], None],
     ) -> None:
         self.admission = admission
         self.path = Path(path) if path else None
-        self.describe = dict(describe)
-        self.interval = interval
-        self._availability_changed = availability_changed
-        self._available = False
-        self._stop = threading.Event()
+        self.settings = settings
+        self._changed = changed
+        self._open = False
 
-    def snapshot(self) -> dict[str, Any]:
-        admitting, why = self.admission.gate()
-        calls = self.admission.calls()
+    def start(self) -> None:
+        """The first round is now, so that the worker registers with its true state."""
+        self.tick()
+        threading.Thread(target=self._run, name="voice-admission", daemon=True).start()
+
+    def _run(self) -> None:
+        while True:
+            time.sleep(INTERVAL_S)
+            self.tick()
+
+    def tick(self) -> None:
+        for probe in self.admission.probes:
+            probe.ask()
+        is_open = self.admission.closed() is None
+        if is_open != self._open:
+            self._open = is_open
+            self._changed()
+        if self.path is not None:
+            self._write(self.path)
+
+    def _write(self, path: Path) -> None:
+        """Write the state to ``path`` whole, so that a reader never sees half of it."""
+        staged = path.with_name(f".{path.name}.{os.getpid()}")
+        try:
+            staged.write_text(json.dumps(self.state(), indent=1) + "\n")
+            staged.replace(path)
+        except OSError as error:
+            with contextlib.suppress(OSError):
+                staged.unlink()
+            logger.warning("cannot write the worker's status to %s: %s", path, error)
+
+    def state(self) -> dict[str, Any]:
+        closed, calls = self.admission.closed(), self.admission.calls()
         return {
             "schema": SCHEMA,
             "pid": os.getpid(),
             "updated": time.time(),
-            **self.describe,
+            **self.settings,
             "active_calls": calls,
-            "admitting": admitting and calls < self.admission.max_calls,
-            "reason": why if not admitting else f"{calls} of {self.admission.max_calls} calls",
+            "admitting": closed is None and calls < self.admission.max_calls,
+            "reason": closed or f"{calls} of {self.admission.max_calls} calls",
             "refused": self.admission.refused,
         }
-
-    def write(self) -> None:
-        if self.path is None:
-            return
-        staged = self.path.with_name(f".{self.path.name}.{os.getpid()}")
-        try:
-            staged.write_text(json.dumps(self.snapshot(), indent=1) + "\n")
-            staged.replace(self.path)
-        except OSError as error:
-            with contextlib.suppress(OSError):
-                staged.unlink()
-            logger.warning("cannot write the worker's status to %s: %s", self.path, error)
-
-    def tick(self) -> None:
-        for _, probe in self.admission.probes:
-            probe.ask()
-        available, _ = self.admission.gate()
-        if self._available != available:
-            self._available = available
-            if self._availability_changed is not None:
-                self._availability_changed()
-        self.write()
-
-    def start(self) -> None:
-        """A first round now, so that the worker registers knowing whether the engine serves, then one every
-        interval."""
-        self.tick()
-        threading.Thread(target=self._run, name="voice-admission", daemon=True).start()
-
-    def stop(self) -> None:
-        self._stop.set()
-
-    def _run(self) -> None:
-        while not self._stop.wait(self.interval):
-            self.tick()

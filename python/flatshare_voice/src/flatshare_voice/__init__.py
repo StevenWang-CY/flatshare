@@ -1,2 +1,2 @@
-"""Flatshare's realtime voice plane: the voice agent, the measurement callers, the headers the
-agent sends to the control plane, and the LiveKit plugin factory."""
+"""Flatshare's LiveKit voice worker (:mod:`.worker`), and the scripted callers that measure it
+(:mod:`.bots`, :mod:`.arrivals`)."""

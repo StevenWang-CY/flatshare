@@ -1,7 +1,7 @@
 """The voice plane under test: a LiveKit server and an agent worker in one namespace.
 
 The mock STT, LLM and TTS stay outside, in the test process, and the agent reaches
-them through their Unix sockets, as the deployed worker reaches the control plane and
+them through their Unix sockets, as the deployed worker reaches the gateway and
 the tunnels to the GPU node.
 """
 
@@ -101,8 +101,8 @@ class VoicePlane:
         return [json.loads(line) for line in path.read_text().splitlines()]
 
     def lifecycle_events(self, session_id: str, timeout: float = 15.0) -> list[dict[str, Any]]:
-        """The session's lifecycle events at the mock control plane, once its end has arrived (it
-        closes when the bot leaves)."""
+        """The session's lifecycle events at the mock gateway, once its end has arrived (it closes
+        when the bot leaves)."""
         deadline = time.monotonic() + timeout
         while True:
             posted = [e for e in self.mocks.lifecycle_events() if e["session_id"] == session_id]

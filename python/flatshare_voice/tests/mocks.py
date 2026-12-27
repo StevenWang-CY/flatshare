@@ -1,8 +1,7 @@
-"""OpenAI-compatible STT, LLM and TTS mock servers on Unix sockets.
+"""OpenAI-compatible STT, LLM and TTS servers on Unix sockets, and the gateway's own errors.
 
-The servers run on their own event loop in a background thread, like services outside
-the voice plane, and time what they see with ``time.monotonic()``, the clock that every
-process on the host shares.
+The servers run in a thread of their own and note when they see what, in ``time.monotonic()``, the
+clock that every process of the host shares.
 """
 
 from __future__ import annotations
@@ -30,12 +29,11 @@ GATEWAY_ERRORS = json.loads(
         Path(__file__).resolve().parents[3] / "crates/flatshare-gateway/tests/fixtures/errors.json"
     ).read_text()
 )
-"""The gateway's errors that the worker reads, as the gateway sends them: its answers, each named by its error's
-``code``, and its streams' error events, each named by its ``type`` (written by the gateway's own tests)."""
+"""The errors that the worker reads, as the gateway sends them. Its own tests write this file."""
 
 
 def gateway_answer(code: str) -> tuple[int, dict[str, Any]]:
-    """The gateway's answer whose error is ``code``: its status and its body."""
+    """The status and the body of the gateway's answer whose error is ``code``."""
     answer = next(answer for answer in GATEWAY_ERRORS["answers"] if answer["code"] == code)
     return answer["status"], answer["body"]
 
@@ -48,9 +46,10 @@ def gateway_event(kind: str) -> bytes:
 
 @dataclass
 class ChatStream:
-    """One streamed chat completion, as the mock LLM saw it."""
+    """A streamed reply, as the mock LLM saw it."""
 
-    headers: dict[str, str]  # lower-case names
+    headers: dict[str, str]
+    """Their names are in lower case."""
     body: dict[str, Any]
     opened_at: float
     chunks_sent: int = 0
@@ -79,13 +78,12 @@ class Speech:
 
 
 class OpenAIMocks:
-    """Mock STT, LLM and TTS endpoints, each on its own Unix socket under ``socket_dir``.
+    """The three servers, each on a socket in ``socket_dir``.
 
-    The LLM streams the story one token per ``token_interval`` for ``stream_seconds``
-    and records when the client disconnects. The TTS answers every request with
-    ``speech_seconds`` of a 440 Hz tone as raw 24 kHz PCM. The STT always returns
-    ``TRANSCRIPT``. Like the control plane's socket, the LLM's also takes lifecycle
-    events (``POST /v1/events``), and records them.
+    The STT hears ``TRANSCRIPT`` in everything. The LLM tells a story of ``stream_seconds``, a token
+    each ``token_interval``, and notes when the client goes away. The TTS speaks everything as
+    ``speech_seconds`` of a tone. The LLM's socket also takes the lifecycle events, as the gateway's
+    does.
     """
 
     def __init__(
@@ -101,7 +99,6 @@ class OpenAIMocks:
         self.tts_uds = str(socket_dir / "tts.sock")
         self.token_interval = token_interval
         self.stream_tokens = max(1, round(stream_seconds / token_interval))
-        self.speech_seconds = speech_seconds
         self.speech_pcm = _tone(speech_seconds)
         self._lock = threading.Lock()
         self._chat_streams: list[ChatStream] = []
@@ -138,7 +135,7 @@ class OpenAIMocks:
             return list(self._speech_requests)
 
     def lifecycle_events(self) -> list[dict[str, Any]]:
-        """The events posted, in arrival order, each with its batch's ``received_at``."""
+        """The events in the order of their arrival, each with its batch's ``received_at``."""
         with self._lock:
             return list(self._lifecycle_events)
 
@@ -158,8 +155,7 @@ class OpenAIMocks:
         for path, routes in apps.items():
             app = web.Application()
             app.add_routes(routes)
-            # handler_cancellation: a client disconnect cancels the handler at once, so
-            # the LLM records the moment the plugin closes its stream
+            # A client that goes away cancels the handler at once, so the LLM notes the moment.
             runner = web.AppRunner(
                 app, handler_cancellation=True, shutdown_timeout=1.0, access_log=None
             )
@@ -271,10 +267,8 @@ def _chunk(
 
 
 def _form(content_type: str, body: bytes) -> tuple[dict[str, str], int]:
-    """A multipart/form-data body's text fields, and the size of its ``file`` part (0 without one), as aiohttp's
-    ``request.post()`` would give them. The standard library parses the whole body: aiohttp's multipart reader calls
-    its deprecated ``unread_data()`` when a short read is followed by a long one (aiohttp 3.14.5), which depends on how
-    the upload's bytes arrive."""
+    """The text fields of a multipart form, and the size of its ``file``. This is the standard
+    library's parser, because aiohttp's warns of a deprecation when the bytes arrive in small pieces."""
     header = f"Content-Type: {content_type}\r\n\r\n".encode()
     message = BytesParser(policy=HTTP).parsebytes(header + body)
     fields: dict[str, str] = {}

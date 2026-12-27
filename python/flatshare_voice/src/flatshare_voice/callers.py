@@ -1,22 +1,19 @@
-"""The caller corpus for the measurement bots (``flatshare-voice render-callers``).
+"""The callers' lines, spoken once by a TTS server (``flatshare-voice render-callers``).
 
-Scripted caller lines for a restaurant's phone line, spoken by six stock Kokoro voices (none of
-them the agent's), are rendered once through an OpenAI-compatible ``/audio/speech`` server and
-written as 16 kHz mono WAVs, the bots' microphone format. ``manifest.json`` lists each clip's
-text, voice, kind (``turn`` or ``barge_in``) and duration. Each clip's end of speech is read
-from its waveform, which is what makes voice-to-voice latency exact.
+They are what people say to a restaurant on the telephone, in six stock Kokoro voices, none of them
+the agent's. Each becomes a 16 kHz mono WAV, as the callers' microphone sends it. ``manifest.json``
+gives every clip's text, voice, kind (``turn`` or ``barge_in``) and length.
 """
 
 from __future__ import annotations
 
 import json
-import wave
 from pathlib import Path
 
 import httpx2 as httpx
 import numpy as np
 
-from .audio import resample
+from .audio import SAMPLE_RATE, resample, write_wav
 
 TURN_LINES = (
     "Hi, do you have a table for four at seven tonight?",
@@ -71,27 +68,19 @@ BARGE_IN_LINES = (
     "Wait, what about Saturday instead?",
 )
 VOICES = ("af_bella", "am_michael", "bf_emma", "am_adam", "af_nicole", "bm_george")
-"""Kokoro voices for callers; the agent speaks with ``af_heart``."""
+"""The agent speaks with ``af_heart``."""
 
-RATE = 16_000
 PAD_S = 0.2
-"""Silence before and after each line, so every clip has a clean onset and end of speech."""
-
-
-def write_wav(path: Path, samples: np.ndarray) -> None:
-    with wave.open(str(path), "wb") as wav:
-        wav.setnchannels(1)
-        wav.setsampwidth(2)
-        wav.setframerate(RATE)
-        wav.writeframes(samples.tobytes())
+"""The silence before and after each line, so that its speech has a clean start and end."""
 
 
 def render(tts_url: str, out_dir: Path, *, model: str = "kokoro", uds: str | None = None) -> dict:
-    """Render every line to ``out_dir`` and write ``manifest.json``; return the manifest."""
+    """Render every line into ``out_dir``, through the server's socket ``uds`` if it has one. Returns
+    the manifest."""
     out_dir.mkdir(parents=True, exist_ok=True)
     lines = [("turn", text) for text in TURN_LINES] + [("barge_in", t) for t in BARGE_IN_LINES]
     manifest: dict[str, dict] = {}
-    pad = np.zeros(int(PAD_S * RATE), dtype=np.int16)
+    pad = np.zeros(int(PAD_S * SAMPLE_RATE), dtype=np.int16)
     transport = httpx.HTTPTransport(uds=uds)
     with httpx.Client(base_url=tts_url, transport=transport, timeout=60.0) as client:
         for index, (kind, text) in enumerate(lines):
@@ -109,7 +98,7 @@ def render(tts_url: str, out_dir: Path, *, model: str = "kokoro", uds: str | Non
                 "kind": kind,
                 "text": text,
                 "voice": voice,
-                "duration_s": round(len(samples) / RATE, 3),
+                "duration_s": round(len(samples) / SAMPLE_RATE, 3),
             }
     (out_dir / "manifest.json").write_text(json.dumps(manifest, indent=1) + "\n")
     return manifest

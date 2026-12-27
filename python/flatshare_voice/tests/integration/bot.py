@@ -14,6 +14,7 @@ import json
 import os
 import sys
 import time
+from pathlib import Path
 from typing import Any
 
 from livekit import rtc
@@ -47,9 +48,16 @@ async def scenario(args: argparse.Namespace) -> None:
     def _on_local_track_subscribed(_: rtc.Track) -> None:
         subscribed.set()
 
+    async def play(name: str, path: Path) -> dict[str, float]:
+        clip = Clip.load(name, path)
+        emit("clip_started", clip=name)
+        times = await microphone.play(clip)
+        emit("clip_played", clip=name, **times)
+        return times
+
     await room.connect(args.url, os.environ["FLATSHARE_BOT_TOKEN"])
     emit("connected", room=room.name, room_sid=await room.sid)
-    microphone = Microphone(on_onset=lambda clip: emit("speech_onset", clip=clip.name))
+    microphone = Microphone()
     track = rtc.LocalAudioTrack.create_audio_track("microphone", microphone.source)
     options = rtc.TrackPublishOptions(source=rtc.TrackSource.SOURCE_MICROPHONE)
     await room.local_participant.publish_track(track, options)
@@ -64,14 +72,12 @@ async def scenario(args: argparse.Namespace) -> None:
         emit("agent_listening")
         await asyncio.sleep(0.5)  # let the agent's audio input run on silence first
 
-        user_turn = await microphone.play(Clip.load("user_turn", args.user_turn))
-        emit("clip_played", clip="user_turn", **user_turn)
+        user_turn = await play("user_turn", args.user_turn)
         reply = await agent_audio.first_onset_after(user_turn["speech_end"], args.timeout)
         emit("agent_reply_started", at=reply)
 
         await asyncio.sleep(max(0.0, reply + args.barge_in_delay - time.monotonic()))
-        barge_in = await microphone.play(Clip.load("barge_in", args.barge_in))
-        emit("clip_played", clip="barge_in", **barge_in)
+        await play("barge_in", args.barge_in)
         await asyncio.sleep(args.listen_after)
         emit("agent_audio", spans=agent_audio.spans)
     finally:
@@ -86,8 +92,12 @@ async def scenario(args: argparse.Namespace) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--url", required=True, help="LiveKit signalling URL")
-    parser.add_argument("--user-turn", required=True, help="16 kHz mono WAV of the user turn")
-    parser.add_argument("--barge-in", required=True, help="16 kHz mono WAV of the barge-in")
+    parser.add_argument(
+        "--user-turn", type=Path, required=True, help="16 kHz mono WAV of the user turn"
+    )
+    parser.add_argument(
+        "--barge-in", type=Path, required=True, help="16 kHz mono WAV of the barge-in"
+    )
     parser.add_argument(
         "--barge-in-delay",
         type=float,

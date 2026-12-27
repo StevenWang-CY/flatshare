@@ -1,85 +1,61 @@
-"""A call's turn announced to the engine when its user stops speaking (src/flatshare_voice/hints.py), on a stand-in
-session and client: when it is sent, what it carries, and that a failing one is only lost."""
+"""A turn announced to the engine when the caller stops speaking."""
+
+from __future__ import annotations
 
 import asyncio
-from types import SimpleNamespace
+from pathlib import Path
 
-from livekit import rtc
-from livekit.agents import UserStateChangedEvent, llm
+import pytest
 
-from flatshare_voice import hints
-from flatshare_voice.protocol import realtime_headers
+from flatshare_voice import hints, plugins
 
-SESSION_ID = "room-hints"
+from .fakes import SESSION, FakeSession, Gateway, gateway
 
-
-class Completions:
-    """The client's chat completions: each request's arguments recorded, failing when told to."""
-
-    def __init__(self, fail: bool = False) -> None:
-        self.calls: list[dict] = []
-        self.fail = fail
-
-    async def create(self, **kwargs):
-        self.calls.append(kwargs)
-        if self.fail:
-            raise RuntimeError("engine down")
+SPOKE = [("listening", "speaking"), ("speaking", "listening")]
+"""The caller's states, before and after, as they speak once."""
 
 
-class Session(rtc.EventEmitter[str]):
-    def __init__(self) -> None:
-        super().__init__()
-        chat_ctx = llm.ChatContext()
-        chat_ctx.add_message(role="system", content="You are Ava.")
-        chat_ctx.add_message(role="user", content="a table for four")
-        chat_ctx.add_message(role="assistant", content="For what time?")
-        self.current_agent = SimpleNamespace(chat_ctx=chat_ctx)
+def announce(sockets: Path, states: list[tuple[str, str]], error: str | None = None) -> Gateway:
+    """What the gateway hears of a call whose caller goes through ``states``."""
 
-    def user(self, old: str, new: str) -> None:
-        self.emit("user_state_changed", UserStateChangedEvent(old_state=old, new_state=new))
+    async def scenario() -> Gateway:
+        async with gateway(sockets) as fake:
+            fake.chat_error = error
+            session, client = FakeSession(), plugins.openai_client(plugins.over(fake.path))
+            pending = hints.attach(session, client, model="m", session_id=SESSION)
+            for was, now in states:
+                session.user(now, was=was)
+            await asyncio.gather(*pending)
+            await client.close()
+            return fake
 
-
-def announced(
-    transitions: list[tuple[str, str]], fail: bool = False
-) -> tuple[Session, Completions]:
-    async def run() -> tuple[Session, Completions]:
-        session, completions = Session(), Completions(fail)
-        pending = hints.attach(
-            session,
-            SimpleNamespace(chat=SimpleNamespace(completions=completions)),
-            model="m",
-            session_id=SESSION_ID,
-        )
-        for old, new in transitions:
-            session.user(old, new)
-        await asyncio.gather(*pending)
-        return session, completions
-
-    return asyncio.run(run())
+    return asyncio.run(scenario())
 
 
-def test_the_end_of_speech_announces_the_conversation_so_far_for_one_token():
-    session, completions = announced([("listening", "speaking"), ("speaking", "listening")])
-    [call] = completions.calls
-    messages, _ = session.current_agent.chat_ctx.to_provider_format(format="openai")
-    assert call == {
-        "model": "m",
-        "messages": messages,
-        "max_tokens": 1,
-        "extra_headers": realtime_headers(SESSION_ID),
-        "timeout": hints.TIMEOUT_S,
-    }
-    assert [m["role"] for m in messages] == ["system", "user", "assistant"]
+def test_the_end_of_speech_sends_the_conversation_so_far_for_one_token(sockets: Path) -> None:
+    fake = announce(sockets, SPOKE)
+    assert fake.chats == [
+        {
+            "model": "m",
+            "messages": [
+                {"role": "system", "content": "You are Ava."},
+                {"role": "user", "content": "A table for four."},
+                {"role": "assistant", "content": "For what time?"},
+            ],
+            "max_tokens": 1,
+        }
+    ]
+    assert fake.headers[0]["x-session-id"] == SESSION
+    assert fake.headers[0]["x-flatshare-class"] == "realtime"
 
 
-def test_only_the_end_of_speech_announces_a_turn():
-    # The user starting to speak, or the agent's own state changes the session reports as the user's, send nothing.
-    _, completions = announced(
-        [("listening", "speaking"), ("away", "listening"), ("listening", "away")]
-    )
-    assert completions.calls == []
+@pytest.mark.parametrize(
+    "states", [[("listening", "speaking")], [("away", "listening"), ("listening", "away")]]
+)
+def test_nothing_else_announces_a_turn(sockets: Path, states: list[tuple[str, str]]) -> None:
+    assert announce(sockets, states).chats == []
 
 
-def test_a_hint_that_fails_is_only_lost():
-    _, completions = announced([("speaking", "listening")], fail=True)
-    assert len(completions.calls) == 1  # and nothing was raised
+def test_an_announcement_that_fails_is_only_lost(sockets: Path) -> None:
+    fake = announce(sockets, SPOKE * 2, error="upstream_unavailable")
+    assert len(fake.chats) == 2  # it is not tried again, and the next turn is announced

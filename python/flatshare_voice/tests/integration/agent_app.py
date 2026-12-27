@@ -33,9 +33,6 @@ from flatshare_voice import events, plugins
 from flatshare_voice.protocol import room_session_id
 
 AGENT_NAME = "flatshare-voice-test"
-BASE_URL = (
-    "http://flatshare.invalid/v1"  # requests go over the Unix sockets; the host never resolves
-)
 
 
 class EventLog:
@@ -79,8 +76,8 @@ def prewarm(proc: JobProcess) -> None:
 server = AgentServer(
     host="127.0.0.1",  # the default "" puts the health server on every interface
     port=0,
-    num_idle_processes=1,  # the production default is one per CPU (48 on cyan)
-    load_fnc=lambda: 0.0,  # other tenants' CPU load must not mark the worker unavailable
+    num_idle_processes=1,  # the default is one for each CPU
+    load_fnc=lambda: 0.0,  # other work on the host must not make the worker look full
     drain_timeout=10,
     setup_fnc=prewarm,
 )
@@ -93,9 +90,9 @@ async def entrypoint(ctx: JobContext) -> None:
     session_id = room_session_id(ctx.job.room.sid)
     session = AgentSession(
         vad=ctx.proc.userdata["vad"],
-        stt=plugins.make_stt(BASE_URL, uds=os.environ["FLATSHARE_STT_UDS"]),
-        llm=plugins.make_llm(BASE_URL, session_id, uds=os.environ["FLATSHARE_LLM_UDS"]),
-        tts=plugins.make_tts(BASE_URL, uds=os.environ["FLATSHARE_TTS_UDS"]),
+        stt=plugins.make_stt(plugins.over(os.environ["FLATSHARE_STT_UDS"])),
+        llm=plugins.make_llm(plugins.over(os.environ["FLATSHARE_LLM_UDS"]), session_id),
+        tts=plugins.make_tts(plugins.over(os.environ["FLATSHARE_TTS_UDS"])),
         turn_handling={
             "turn_detection": "vad",
             "interruption": {

@@ -1,4 +1,4 @@
-"""The socket audit's rules, on ss output recorded on cyan (2026-10-22)."""
+"""The socket audit's rules, on recorded output of ss."""
 
 from tests.integration.sockets import (
     host_problems,

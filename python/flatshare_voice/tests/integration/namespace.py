@@ -3,7 +3,7 @@
 An unprivileged user + network namespace holds ``lo`` and one dummy interface, and no
 route: nothing in it can reach another host or be reached from one. libwebrtc ignores
 loopback adapters, so with ``lo`` alone the WebRTC clients gather no ICE candidate and
-never connect (measured on cyan, 2026-10-22). The dummy interface gives them an
+never connect. The dummy interface gives them an
 address that leads nowhere.
 
 A holder process creates the namespace and sleeps; every other process joins it with

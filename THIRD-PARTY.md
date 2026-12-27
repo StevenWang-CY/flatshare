@@ -3,7 +3,11 @@
 This inventory covers the CUDA reference service and the principal runtimes and models in the portable deployment.
 Flatshare's own code is under the Apache License 2.0. [Licence](LICENSE)
 
-**Who carries the obligations.** Flatshare redistributes none of these items. Each host installs them from their
+**In this repository.** The figures carry glyphs of Latin Modern Sans, whose font files and licence, the GUST Font
+License, are in [`figures/fonts`](python/flatshare_bench/src/flatshare_bench/figures/fonts). The scheduler's patches
+quote lines of vLLM, which is under Apache-2.0.
+
+**Who carries the obligations.** Flatshare redistributes none of the items below. Each host installs them from their
 publishers when it is deployed: PyPI and PyTorch's index for the Python environments, Hugging Face for the models,
 LiveKit's GitHub releases for its server, and a pinned commit of Kokoro-FastAPI ([`deploy/`](deploy)). Whoever ships
 them in an image or another distribution takes on their licences' obligations. For the GPL packages below, those
@@ -37,7 +41,7 @@ its `MODEL_LICENSE` restricts the model to LiveKit Agents:
 
 Flatshare runs it only inside LiveKit Agents. Serve mode with real callers' microphones needs it, since the worker
 refuses the experiments' fixed endpointing (`FLATSHARE_TURN_DETECTION=vad`) with the microphone configuration
-([`worker.py`](python/flatshare_voice/src/flatshare_voice/worker.py)).
+([`settings.py`](python/flatshare_voice/src/flatshare_voice/settings.py)).
 
 ## Software
 

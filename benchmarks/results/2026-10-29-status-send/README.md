@@ -5,7 +5,7 @@ After a call ended, LiveKit kept a full voice worker marked full until LiveKit A
 24-hour soak turned 2 of its 476 calls away so ([its record](../2026-10-28-soak/README.md)).
 
 Version 1.8's worker sends its status as soon as a call's process closes (`send_status_when_calls_end` in
-[`worker.py`](../../../python/flatshare_voice/src/flatshare_voice/worker.py)). These two runs measure it on the box,
+[`worker.py`](https://github.com/StevenWang-CY/flatshare/blob/v1.28/python/flatshare_voice/src/flatshare_voice/worker.py)). These two runs measure it on the box,
 with calls arriving faster than two lines take them, so that calls end with the worker full and the next come within
 seconds.
 
