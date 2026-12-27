@@ -8,7 +8,7 @@
 It reads the units and their drop-ins from ~/.config/systemd/user and runs them as systemd would, each under a runner
 of its own with a journal per unit; with deploy/bin/shims first on PATH, `systemctl` and `journalctl` are this
 program. The reference, with the directives it implements and how a start and a stop behave, is
-docs/HARDWARE.md#flatshare-svc.
+deploy/a100/README.md#flatshare-svc.
 
 Standard library only, for a bare host, and the host's own python3, 3.10 (Ubuntu 22.04's) or newer: the shims run it
 before any venv exists.

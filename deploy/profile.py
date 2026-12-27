@@ -8,10 +8,10 @@
     profile.py effective PROFILE
     profile.py check-vllm DIR [FLAG...]
 
-It records a host's facts, renders a node's directory from a profile and those facts by the rules of docs/HARDWARE.md,
-holds a profile's rendering to its repository copy, prints a serving profile's serving.json, and parses a rendered
-node's configs with vLLM's own parser. The reference, with the rules, is docs/HARDWARE.md#the-hardware-profile and
-docs/HARDWARE.md#the-rules; a serving profile's is deploy/phastform/variants/README.md#the-serving-profile.
+It records a host's facts, renders a node's directory from a profile and those facts, holds a profile's rendering to
+its repository copy, prints a serving profile's serving.json, and parses a rendered node's configs with vLLM's own
+parser. deploy/a100/README.md states the rules it renders by, and deploy/phastform/variants/README.md what a serving
+profile adds.
 
 Standard library only (Python 3.11 or newer), so that a bare host runs it before any venv exists.
 """
@@ -81,7 +81,6 @@ BOX_ONLY = {
         "the dedicated background card's engine, its pool grown into the speech servers' memory on the box's card, "
         "for the resource gate's two RTX 5060 Ti cards only"
     ),
-    "variants/make-room-v03/*": "W5's control, measured on the box only",
     "variants/pr54530/*": "E2 arm 7a's variant, measured on the box only",
     "variants/sglang/*": "E2 arm 7b's variant, measured on the box only",
 }
@@ -116,7 +115,7 @@ HOME_CUDA = "%h/flatshare/cuda-12.9"
 COMPAT = "/usr/local/cuda-13.0/compat"
 """Where cuda-compat-13-0 puts CUDA 13.0's forward-compatibility libraries."""
 COMPAT_BRANCHES = (535, 570)
-"""The driver branches cuda-compat-13-0 runs CUDA 13.0 on, on data-center GPUs only (NOTES §3)."""
+"""The driver branches cuda-compat-13-0 runs CUDA 13.0 on, on data-center GPUs only."""
 LIBCUDA = "libcuda.so.1"
 """The driver's CUDA library, by the soname the CUDA runtime loads; where it cannot, torch finds "no NVIDIA driver"."""
 DRIVER_DIRS = ("/usr/lib64-nvidia", "/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu")
@@ -885,7 +884,7 @@ SERVING_KEYS = {
     "jit_ns_per_pair": float,
     "jit_ns_per_context": float,
     "jit_mixed_ms": float,
-    "queue_max_wait_s": int,
+    "queue_oldest_share": float,
     "sm_load_programs": int,
     "max_num_batched_tokens": int,
     "long_prefill_token_threshold": int,
@@ -966,8 +965,10 @@ def serving_config(profile: dict, values: dict[str, str]) -> dict:
         raise ProfileError(f"{name}: jit_margin_ms must be 0 (off) or more")
     if negative := [f"jit_{key}" for key in JIT_STEP_COST if serve[f"jit_{key}"] < 0]:
         raise ProfileError(f"{name}: {', '.join(negative)} must be 0 or more")
-    if serve["queue_max_wait_s"] < 0:
-        raise ProfileError(f"{name}: queue_max_wait_s must be 0 (off) or more")
+    if not 0 < serve["queue_oldest_share"] <= 1:
+        raise ProfileError(
+            f"{name}: queue_oldest_share must be above 0 and at most 1 (vLLM's queue)"
+        )
     if serve["sm_load_programs"] < 0:
         raise ProfileError(f"{name}: sm_load_programs must be 0 (off) or more")
     if serve["sm_load_programs"] and not int(values["engine.cpu_bytes_to_use"]):
@@ -1036,9 +1037,9 @@ def serving_config(profile: dict, values: dict[str, str]) -> dict:
                 "margin_ms": serve["jit_margin_ms"],
                 "step_cost": {key: serve[f"jit_{key}"] for key in JIT_STEP_COST},
             },
-            # The waiting queue the serve module installs (flatshare_queue; vLLM's own at a bound of 0) and the CPU
+            # The waiting queue the serve module installs (flatshare_queue; vLLM's own at a share of 1) and the CPU
             # tier's load path (flatshare_copy; vLLM's choice at 0 programs).
-            "queue": {"max_wait_s": serve["queue_max_wait_s"]},
+            "queue": {"oldest_share": serve["queue_oldest_share"]},
             "copy": {"sm_load_programs": serve["sm_load_programs"]},
             # The modules the serve module installs from, which the engine imports beside it.
             "serve_modules_sha256": {path.name: sha256(path) for path in SERVE_HELPERS},

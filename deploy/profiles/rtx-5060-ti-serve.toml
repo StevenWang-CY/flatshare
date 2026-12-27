@@ -1,111 +1,73 @@
-# The box's serving configuration: the frozen box (rtx-5060-ti, every value of which it takes) running the change,
-# make-room with the PRs' switches below, at the step cap the sweep chose, with no long-prefill threshold: the sweep's
-# screens (benchmarks/results/2026-10-27-sweep, whose point of this configuration records every engine value below in
-# its engine.json) and the confirmation rounds (benchmarks/results/2026-10-28-rounds). Its variant, make-room-serve,
-# passes that step cap over engine.yaml's, which stays the frozen box's, the baseline every measurement changes.
-# `profile.py render` writes the variant and serving.json, the effective configuration the box must run, beside the
-# frozen box's files in deploy/phastform, and `profile.py check rtx-5060-ti-serve` keeps both current.
-# deploy/bin/serving-check holds the running engine to serving.json at every start of the variant and at each release,
-# and the voice worker's serve mode admits the calls it names.
+# What the service runs on one RTX 5060 Ti: the baseline's values (rtx-5060-ti) and, over them, Flatshare's scheduler.
+# `make profiles UPDATE=1` renders it into deploy/phastform/variants/make-room-serve. deploy/bin/serving-check stops an
+# engine that starts with other values. docs/PRODUCTION.md says which three are an operator's to set.
+# [e] = benchmarks/results/2026-11-01-engine-points, [n] = 2026-11-08-envelope, [q] = 2026-12-26-queue.
 
 [profile]
 base = "rtx-5060-ti"
 name = "rtx-5060-ti-serve"
 
 [serving]
-# The engine variant that runs it (deploy/templates/variants/make-room-serve).
 variant = "make-room-serve"
-# The vLLM release the scheduler module is written against: build.py refuses another.
+# The release the patches are written for. The build refuses another.
 vllm_version = "0.32.0"
-# make-room's switches, keys of --additional-config's make_room table (deploy/phastform/variants/README.md).
+
+# Short steps: of 59 replies 9 were late at 256 tokens, 24 at 512 and 33 at 1,024, before the parts below that came
+# later (2026-10-27-sweep).
+max_num_batched_tokens = 256
+long_prefill_token_threshold = 0
+
+# KV preemption: a waiting call takes blocks from up to two agents in one step.
 max_preemptions_per_step = 2
+reserve_tokens = 0
+# A call does not wait behind the blocks that agents' loads and long prompts have reserved. [e]
+take_reservations = true
+
+# Held prefill: the agents' prefill waits through a reply's first 48 tokens, its first sentence at its longest.
 budget_cap = true
 budget_cap_tokens = 48
-reserve_tokens = 0
-# A call leaves free only the reservations of in-flight prefills of its own priority or a higher one: an agent's long
-# prompt, loading from the CPU tier or prefilling in chunks, reserves the blocks it still needs (a thousand at 20,000
-# tokens), and vLLM admits a load only beside every reservation, so without it a call's turn waited seconds behind the
-# agents' loads. The budget cap holds the agents' prefill back in the step the call is admitted in. Measured in
-# benchmarks/results/2026-11-01-engine-points.
-take_reservations = true
-# Lower-priority decodes sit out the steps of a call's first decode_hold_tokens output tokens, the budget cap's
-# window, as their prefill already does: a step that also decodes an agent at 15,000 tokens of context takes 18-20 ms
-# against 13 alone. The follow-up rounds (benchmarks/results/2026-11-02-opt-rounds) put 16 of 720 replies over the SLO
-# beside 24 agent sessions against 55 without it, but cost the agents 3.8% of their token rate at the median, past the
-# 3% the rounds' rule allowed: the profile takes it for the voice tail anyway (v1.17). 0 turns it off.
+# Held decodes: so do their decodes. 16 of 720 replies were late with it and 55 without, for 3.8% of the agents' tokens
+# (2026-11-02-opt-rounds).
 decode_hold_tokens = 48
-# The calls' prefixes kept on the GPU between their turns, so that no turn reloads its own prefix from the CPU tier
-# (a load costs a call two or three steps however small it is): up to retain_tokens tokens for both calls, each for
-# retain_s seconds without a next turn. With max_model_len 32,768 on this pool, retain_tokens may be at most 3,632
-# (227 blocks); 3,584 keeps both calls up to 1,792 tokens each.
+
+# Kept prefixes: both calls' stay on the GPU between turns, for at most 30 s. This pool can keep 3,632 tokens. [e]
 retain_tokens = 3584
 retain_s = 30
-# Just-in-time scheduling of the next batch (python/flatshare_vllm/src/flatshare_vllm/serve/flatshare_jit.py): with a
-# batch in flight, the engine core waits to schedule the next one until the one in flight is due to finish, by this
-# card's step-time model, less jit_margin_ms, handling the requests that arrive meanwhile, so that a call arriving
-# during an agent's long-context prefill step joins the next batch instead of waiting behind one committed before it
-# arrived. The margin covers a schedule and a launch, a mixed step's piecewise launch on this host (25-26 ms)
-# included, so a decode-only step is never waited on; 0 turns it off. The model is crates/flatshare-core/src/step.rs's
-# StepCost::frozen_box, fitted on this card (a step's ms, µs a token, ns an attention pair, ns a token of context
-# read, ms a mixed step adds). Measured in benchmarks/results/2026-11-01-engine-points.
-# A call's turn announced before its request (python/flatshare_voice's hints.py): the voice worker sends a realtime
-# request for one token when the user stops speaking, a speech recognition's round trip before the turn's request, and
-# the budget cap holds lower-priority prefill back for hint_hold_ms from its arrival, so that the turn arrives into
-# decode-only steps; 400 ms covers the recognition's round trip beside agents (its p95 under ~300 ms in the rounds).
-# Measured in benchmarks/results/2026-11-01-engine-points. 0, and turn_hints false, turn it off.
-hint_hold_ms = 400
+
+# Announced turns: the worker sends one token's request when the caller stops speaking, and the agents' prefill waits up
+# to 400 ms for the turn, longer than speech recognition takes. [e]
 turn_hints = true
+hint_hold_ms = 400
+
+# Late planning: the next step is planned 30 ms before the one in flight ends, so that a call arriving meanwhile joins
+# it. The five step times are this card's, fitted by crates/flatshare-sim/scripts/fit_step_cost.py. [e]
 jit_margin_ms = 30
 jit_step_ms = 11.56
 jit_us_per_token = 47.99
 jit_ns_per_pair = 14.17
 jit_ns_per_context = 429.3
 jit_mixed_ms = 7.6
-# The agents' waiting queue (python/flatshare_vllm/src/flatshare_vllm/serve/flatshare_queue.py): within a priority, the
-# request with the least prefill left net of what the GPU pool and the CPU tier hold now goes first, in place of first
-# come first served, and one that has waited queue_max_wait_s seconds goes ahead of the rest, the longest waiting first,
-# so that no long prompt starves. First come first served over the LRU tier is its cyclic worst case: under load a
-# session's next request waits longer than the tier keeps its prefix, so on the card 89.5% of the prompt tokens beside
-# 24 agent sessions, nearly all of them the agents', were computed again although they had been computed a turn before;
-# the queue keeps the sessions whose prefix is cached cached. The rounds measured a bound of 120 s. The calls are
-# priority 0 and keep their own order. Measured in benchmarks/results/2026-11-08-envelope. 0 turns it off.
-queue_max_wait_s = 120
-# The CPU tier's loads through vLLM's own SM copy kernel with this many programs
-# (python/flatshare_vllm/src/flatshare_vllm/serve/flatshare_copy.py) instead of the copy engine, which vLLM 0.32.0
-# chooses for the box's 64 KiB pages: on this card's PCIe 3.0 x8 link a load on the copy engine holds a concurrent step's
-# inputs until the whole load ends, about 200 ms per 1.46 GB, which beside the queue's loads delayed the calls' first
-# tokens; with 4 programs the kernel moves 6.1 GB/s and the step beside it takes 6.1 ms against 5.7 alone. Measured in
-# benchmarks/results/2026-11-08-envelope. 0 turns it off.
+
+# The agents' queue: the least left to compute goes first, and a quarter of the prefill goes to whoever has waited
+# longest. 1.0 is arrival order. The rounds of [n] ran an earlier bound on the wait in its place. [q]
+queue_oldest_share = 0.25
+
+# The copy: loads from the CPU tier go through the compute kernel in 4 programs, 6.1 GB/s beside a step it slows by
+# 0.4 ms. On this card's PCIe 3.0 x8, the copy engine delays that step by 200 ms. 0 where CUDA is absent. [n]
 sm_load_programs = 4
-# The step cap the sweep chose for the change, with no long-prefill threshold (the records above): the variant passes
-# both over engine.yaml's, and serving.json holds the engine to them.
-max_num_batched_tokens = 256
-long_prefill_token_threshold = 0
-# The KV pool that kv_cache_memory's 5 GiB gives Qwen3-4B, 2,275 blocks of 16 tokens, and vLLM's own request slots and
-# asynchronous scheduling on this card, which engine.yaml leaves to vLLM: as W5's engine.json records them [measured].
+
+# What vLLM derives on this card from the values above, which serving-check holds the engine to.
 block_size = 16
 pool_tokens = 36400
 max_num_seqs = 256
 async_scheduling = true
-# The module build.py writes from make-room's patches on vLLM 0.32.0's scheduler, as python/flatshare_vllm's
-# test_build.py builds it from v0.32.0's source. With retention off it schedules as the one Phastform's engine built on
-# 2026-10-27 (0d24d178977f3c1b), which the records above measured, wherever the budget cap is off and no KV connector
-# runs; otherwise the PRs' revisions of 3 and 5 November 2026 change the schedule (make test-trace with TRACE_REFERENCE set
-# to that module: 1,080 of 1,264 configurations differ with the cap on, and 98 of 772 with it off, all with a
-# KV connector; REPORT §4). Retention, which this profile turns on, is
-# measured in benchmarks/results/2026-11-01-engine-points.
+# The scheduler module the build writes from vLLM 0.32.0 and the patches (python/flatshare_vllm/tests/test_build.py).
 scheduler_module_sha256 = "ebdeef5ed5072979c70923f3c20347446b23f7ac18a982069ab328dd85c8c399"
-# The calls the voice worker takes at once in serve mode: two, the calls of E2's discriminating scenario, at which the
-# sweep's screens and the confirmation rounds measured this configuration (the records above).
+
+# The calls the voice worker takes at once.
 max_calls = 2
-# The agents' sessions a node that carries the calls runs beside them at most: the card's envelope on this
-# configuration, the most session trees at which at most 5% of the calls' replies, pooled over three rounds, are over
-# each round's SLO. With the waiting queue and the SM copy above, 3 of 177 replies were over beside 24 trees, the most
-# the rounds measured, and 4 of 177 beside 12, where the profile through version 1.23 qualified at 4 (5 of 177; 31 of
-# 177 beside 8) (benchmarks/results/2026-11-08-envelope, 2026-10-28-rounds). At 24 the agents' time to first token at
-# p99 is 133 s, the queue's bound and more; a node may hold fewer. The gateway's [[nodes]] hold a node to theirs
-# (max_agents), and each release holds the running gateway to this one (deploy/bin/serving-check --nodes).
+# The most agent sessions at which at most 5% of the replies are late: 3 of 177 at 24. The gateway's [[nodes]] hold a
+# node to its own number. [n]
 max_agents = 24
-# The voice worker's audio configuration in serve mode: real callers' microphones, which the benchmark's synthetic
-# callers do not measure (python/flatshare_voice/README.md).
+# The worker's audio settings for real microphones. The benchmark's callers are synthetic.
 audio = "microphone"

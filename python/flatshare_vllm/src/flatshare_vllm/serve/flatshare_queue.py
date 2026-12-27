@@ -1,19 +1,23 @@
-"""flatshare_queue: within a priority, the waiting request with the least prefill left, net of what is cached, goes first.
+"""flatshare_queue: which waiting agent request the engine admits next.
 
-First come first served over an LRU CPU tier is the tier's cyclic worst case: under load a session's next request waits
-longer than the tier keeps its prefix, so each request computes its context again, which makes the queue longer. On the
-card 89.5% of the prompt tokens beside 24 agent sessions, nearly all of them the agents', were computed again although
-they had been computed a turn before (benchmarks/results/2026-11-08-envelope). Taking first the request with the least
-left to compute, counting what the GPU pool and the CPU tier hold now, serves the sessions whose prefix is still cached,
-which keeps it cached. A request that has waited ``max_wait_s`` goes ahead of the rest, the longest waiting first, so
-that a long prompt is not starved; the rounds measured a bound of 120 s. The wait counts from the request's arrival, so a
-request preempted after running counts its running time too.
+In arrival order an LRU cache tier serves agents worst once their contexts together exceed it. Each session's next turn
+waits longer than the tier keeps its prefix, so it computes the whole context again, and the queue grows. On the card
+89.5% of the prompt tokens beside 24 sessions were computed again (benchmarks/results/2026-11-08-envelope).
 
-The serve module (flatshare_make_room_serve) installs it as the scheduler's waiting queue where the engine's additional
-config gives ``flatshare_queue.max_wait_s`` above 0 (the serving profile's queue_max_wait_s), and fixes its order at the
-start of each step. Priorities stay strict; only requests of priority 1 or more (the agents, not the calls) are ordered
-this way, and the calls keep their arrival order, so traffic of priority 0 alone is served as by vLLM's queue. Under a KV
-connector other than the OffloadingConnector, or none, the count is the GPU pool's alone.
+Two rules, applied within each priority below the calls':
+
+- **Least prefill left first**, counting what the GPU pool and the CPU tier hold now. The sessions whose prefix is still
+  cached keep running, which keeps it cached, and a session that lost its prefix waits for room.
+- **A share for the longest wait.** ``oldest_share`` of the prefill goes to whoever has waited longest, so every session
+  gets in. Each admission credits that share of its tokens to an account. While the account is not in debt the oldest
+  request goes next, and pays with its own tokens.
+
+A share bounds what fairness costs. A deadline does not: past it every waiting request is overdue, the queue is back in
+arrival order, and throughput falls to half when the agents need more than the card has (crates/flatshare-sim,
+``--queue``). A share of 1 is arrival order, vLLM's own queue, which is then left in place.
+
+The serve module installs the queue and calls ``begin_step`` before each step. Priorities stay strict, and the calls
+(priority 0) keep their arrival order.
 """
 
 from __future__ import annotations
@@ -26,54 +30,39 @@ from vllm.v1.core.sched.request_queue import RequestQueue
 from vllm.v1.kv_offload.base import LookupResult
 
 FROM_PRIORITY = 1
-"""The priorities ordered by what is left to compute: the agents'. Priority 0, the calls, keeps arrival order."""
-REFRESH_S = 0.25
-"""How long a request's count of cached tokens stands before it is looked up again."""
-REFRESH_PER_STEP = 2
-"""How many counts a step may refresh, the never counted and then the stalest first: a count costs the host 1.0-2.5 ms at
-20-30k tokens held on the GPU and every one of 24 at once 24-60 ms (benchmarks/results/2026-11-08-envelope/count-cost.out),
-which in one step would hold a call's next decode back."""
+"""The first priority ordered this way: the agents'. Below it are the calls."""
+COUNT_S = 0.25
+"""How long a count of cached tokens stands."""
+COUNTS_PER_STEP = 2
+"""The counts a step may take. One costs the host 1.0-2.5 ms at 20-30k tokens (count-cost.out in the same record), so
+counting every waiting request would hold a call's next decode back."""
 
 
-def max_wait_s(config: Any) -> int:
-    """The bound the engine's additional config gives the queue, in seconds; 0 where it asks for vLLM's own queue."""
-    queue = (config.additional_config or {}).get("flatshare_queue") or {}
-    bound = int(queue.get("max_wait_s", 0))
-    if bound < 0:
-        raise ValueError(f"flatshare_queue.max_wait_s must be 0 (off) or more, not {bound}")
-    return bound
-
-
-def realtime_present(scheduler: Any) -> bool:
-    """Whether a realtime request (priority 0) waits or runs, or a call's announced turn holds."""
-    if scheduler._hint_until and time.monotonic() < scheduler._hint_until:
-        return True
-    for queue in (scheduler.running, scheduler.kv_holding_waiting):
-        if any(request.priority == 0 for request in queue):
-            return True
-    # The queue's own list, unordered: its order is what the caller is fixing.
-    waiting = scheduler.waiting
-    return isinstance(waiting, CacheAwareQueue) and any(
-        request.priority == 0 for request in waiting._items
-    )
+def oldest_share(config: Any) -> float:
+    """The share the engine's additional config asks for; 1, vLLM's own queue, where it asks for none."""
+    table = (config.additional_config or {}).get("flatshare_queue") or {}
+    if unknown := sorted(set(table) - {"oldest_share"}):
+        raise ValueError(f"flatshare_queue has no key {', '.join(unknown)}")
+    share = float(table.get("oldest_share", 1))
+    if not 0 < share <= 1:
+        raise ValueError(f"flatshare_queue.oldest_share must be above 0 and at most 1, not {share}")
+    return share
 
 
 def tier_tokens(scheduler: Any, request: Any, local: int = 0) -> int:
-    """The tokens of ``request``'s prefix the GPU pool and the CPU tier hold together, as vLLM 0.32.0's own lookup
-    counts them (OffloadingConnectorScheduler._maximal_prefix_lookup): the tier's chunks from the one the block-aligned
-    GPU hit of ``local`` tokens ends in, up to the first it misses; 0 where the tier holds none of them. A turn that finds
-    part of its prefix on the GPU refreshes in the tier's LRU only the chunks it loads or stores, so a prefix can lose a
-    run of chunks in its middle while its tail stays: vLLM loads nothing past the hole, and nothing past it is counted.
-    A chunk whose lookup is pending or to be retried counts as held, where vLLM defers the request until it knows; the
-    box's CPUOffloadingManager answers hit or miss. update_offload_keys() fills the request's keys, which vLLM does only
-    when the scheduler first tries the request."""
+    """The tokens of ``request``'s prefix that the GPU pool and the CPU tier hold together, 0 where the tier adds none.
+
+    As vLLM's own lookup (OffloadingConnectorScheduler._maximal_prefix_lookup), it walks the tier's chunks from the one
+    the GPU's hit of ``local`` tokens ends in and stops at the first miss. A bisection would be wrong: an LRU tier can
+    lose the middle of a prefix and keep its end. A lookup still pending counts as held, because vLLM defers the request
+    until it knows."""
     if request.skip_reading_prefix_cache:
         return 0
     connector = getattr(getattr(scheduler, "connector", None), "connector_scheduler", None)
     status = getattr(connector, "_req_status", {}).get(request.request_id) if connector else None
     if status is None:
         return 0
-    status.update_offload_keys()
+    status.update_offload_keys()  # vLLM fills the keys only when it first tries the request
     keys = status.group_states[0].offload_keys
     chunk = connector.config.kv_group_configs[0].tokens_per_chunk
     start = (local - local % scheduler.block_size) // chunk
@@ -86,9 +75,7 @@ def tier_tokens(scheduler: Any, request: Any, local: int = 0) -> int:
 
 
 def cached_tokens(scheduler: Any, request: Any) -> int:
-    """The tokens of a waiting ``request`` that need not be computed: what the GPU pool holds, extended by what the CPU
-    tier holds beyond it. A request that has computed tokens already waits in the scheduler's kv_holding_waiting, not in
-    this queue, and a preempted one starts again from none; the first branch keeps the count right if one does come."""
+    """The tokens a waiting ``request`` would not compute if it were admitted now."""
     if request.num_computed_tokens:
         return request.num_computed_tokens
     hit = scheduler._local_prefix_hit(request)
@@ -96,71 +83,84 @@ def cached_tokens(scheduler: Any, request: Any) -> int:
     return max(local, tier_tokens(scheduler, request, local))
 
 
+def arrival(request: Any) -> tuple[float, str]:
+    return request.arrival_time, request.request_id
+
+
 class CacheAwareQueue(RequestQueue):
-    """A priority queue, ordered within a priority by what is left to compute. The scheduler's waiting loop peeks a
-    request and pops it later in the step, so the order stands for a step: begin_step() fixes each request's key, and a
-    request added meanwhile takes its key once. Not a PriorityRequestQueue, whose heap make-room reads."""
+    """vLLM's waiting queue in the order above. The head holds from ``peek`` to ``pop``, whatever joins in between."""
 
-    def __init__(
-        self, scheduler: Any, max_wait_s: float, refresh_per_step: int = REFRESH_PER_STEP
-    ) -> None:
-        self._items: list[Any] = []
+    def __init__(self, scheduler: Any, share: float) -> None:
         self.scheduler = scheduler
-        self.max_wait_s = max_wait_s
-        self.refresh_per_step = refresh_per_step
-        self._cached: dict[str, tuple[float, int]] = {}
-        self._keys: dict[str, tuple] = {}
-
-    def _compute_key(self, request: Any) -> tuple:
-        if request.priority < FROM_PRIORITY:
-            return (request.priority, 0.0, request.arrival_time, request.request_id)
-        waited = max(0.0, time.time() - request.arrival_time)
-        if waited >= self.max_wait_s:
-            # Past the bound, the longest waiting first, ahead of the rest.
-            left = -1e12 - waited
-        else:
-            left = request.num_tokens - self._cached.get(request.request_id, (None, 0))[1]
-        return (request.priority, left, request.arrival_time, request.request_id)
-
-    def _key(self, request: Any) -> tuple:
-        key = self._keys.get(request.request_id)
-        if key is None:
-            key = self._keys[request.request_id] = self._compute_key(request)
-        return key
+        self.oldest_share = share
+        self._requests: dict[str, Any] = {}
+        self._counted: dict[str, tuple[float, int]] = {}
+        """When each request's cached tokens were counted, and how many there were."""
+        self._credit: dict[int, float] = {}
+        """By priority, the tokens the oldest request is owed. It never exceeds one request's tokens either way."""
+        self._taken: dict[str, float] = {}
+        """What this step's admissions changed the credit by, for a request the scheduler puts back."""
+        self._head: Any = None
 
     def begin_step(self) -> None:
-        """Fix the step's order. A few stale counts are refreshed first, the never counted and then the stalest, and none
-        while a realtime request waits or runs or a call's announced turn holds: a count's host time would delay the
-        call's next step. Meanwhile a request never counted is ordered by its whole prompt, as if nothing were cached."""
-        waiting = {request.request_id for request in self._items}
-        self._cached = {key: value for key, value in self._cached.items() if key in waiting}
-        if self.refresh_per_step and not realtime_present(self.scheduler):
+        """Fix the step's order: forget the requests that left, and count a few again."""
+        self._head = None
+        self._taken.clear()
+        self._counted = {key: at for key, at in self._counted.items() if key in self._requests}
+        if self._requests and not self._calls_present():
             now = time.monotonic()
-            stale = [
-                (self._cached.get(request.request_id, (float("-inf"), 0))[0], request)
-                for request in self._items
+            due = [
+                (self._counted.get(key, (float("-inf"), 0))[0], request)
+                for key, request in self._requests.items()
                 if request.priority >= FROM_PRIORITY
             ]
-            stale = [entry for entry in stale if now - entry[0] >= REFRESH_S]
-            stale.sort(key=lambda entry: entry[0])
-            for _, request in stale[: self.refresh_per_step]:
-                self._cached[request.request_id] = (now, cached_tokens(self.scheduler, request))
-        self._keys = {request.request_id: self._compute_key(request) for request in self._items}
+            due = sorted((d for d in due if now - d[0] >= COUNT_S), key=lambda d: d[0])
+            for _, request in due[:COUNTS_PER_STEP]:
+                self._counted[request.request_id] = now, cached_tokens(self.scheduler, request)
 
-    def add_request(self, request: Any) -> None:
-        self._items.append(request)
+    def _calls_present(self) -> bool:
+        """Whether a call waits, runs, or has announced a turn: a count would then delay its next step."""
+        scheduler = self.scheduler
+        if scheduler._hint_until and time.monotonic() < scheduler._hint_until:
+            return True
+        groups = (self._requests.values(), scheduler.running, scheduler.kv_holding_waiting)
+        return any(request.priority < FROM_PRIORITY for group in groups for request in group)
 
-    def pop_request(self) -> Any:
-        if not self._items:
-            raise IndexError("pop from empty queue")
-        request = min(self._items, key=self._key)
-        self._items.remove(request)
-        return request
+    def _left(self, request: Any) -> int:
+        """The prefill ``request`` has left, its whole prompt until it is first counted."""
+        return request.num_tokens - self._counted.get(request.request_id, (0, 0))[1]
+
+    def _oldest_next(self, priority: int) -> bool:
+        return priority < FROM_PRIORITY or self._credit.get(priority, 0.0) >= 0
+
+    def _first(self, priority: int) -> Any:
+        """The next request of ``priority``."""
+        peers = (r for r in self._requests.values() if r.priority == priority)
+        if self._oldest_next(priority):
+            return min(peers, key=arrival)
+        return min(peers, key=lambda r: (self._left(r), arrival(r)))
 
     def peek_request(self) -> Any:
-        if not self._items:
-            raise IndexError("peek from empty queue")
-        return min(self._items, key=self._key)
+        if not self._requests:
+            raise IndexError("peek from an empty queue")
+        if self._head is None:
+            self._head = self._first(min(r.priority for r in self._requests.values()))
+        return self._head
+
+    def pop_request(self) -> Any:
+        request = self.peek_request()
+        self.remove_request(request)
+        if (priority := request.priority) >= FROM_PRIORITY:
+            left = self._left(request)
+            taken = self.oldest_share * left - (left if self._oldest_next(priority) else 0)
+            self._credit[priority] = self._credit.get(priority, 0.0) + taken
+            self._taken[request.request_id] = taken
+        return request
+
+    def add_request(self, request: Any) -> None:
+        self._requests[request.request_id] = request
+        if (taken := self._taken.pop(request.request_id, None)) is not None:
+            self._credit[request.priority] -= taken  # popped this step to be skipped, not admitted
 
     def prepend_request(self, request: Any) -> None:
         self.add_request(request)
@@ -170,17 +170,26 @@ class CacheAwareQueue(RequestQueue):
             self.add_request(request)
 
     def remove_request(self, request: Any) -> None:
-        self._items.remove(request)
+        del self._requests[request.request_id]
+        if self._head is request:
+            self._head = None
 
     def remove_requests(self, requests: Iterable[Any]) -> None:
-        gone = requests if isinstance(requests, set) else set(requests)
-        self._items = [request for request in self._items if request not in gone]
+        for request in requests:
+            if request.request_id in self._requests:
+                self.remove_request(request)
 
     def __bool__(self) -> bool:
-        return bool(self._items)
+        return bool(self._requests)
 
     def __len__(self) -> int:
-        return len(self._items)
+        return len(self._requests)
 
     def __iter__(self) -> Iterator[Any]:
-        return iter(sorted(self._items, key=self._key))
+        """Each priority in turn: the request it admits next, then the rest by what they have left."""
+        for priority in sorted({r.priority for r in self._requests.values()}):
+            first = self._first(priority)
+            yield first
+            rest = [r for r in self._requests.values() if r.priority == priority and r is not first]
+            calls = priority < FROM_PRIORITY
+            yield from sorted(rest, key=lambda r: (0 if calls else self._left(r), arrival(r)))

@@ -28,12 +28,13 @@ flowchart TD
 ```
 
 The portable engine can preempt up to two background requests per step and hold agent prefill during the first
-48 tokens of a realtime reply. Speech runs outside that scheduler. On the measured Mac, MLX Audio shares the GPU
-with the language model. Size the call limit and KV pool with all three models resident.
+48 tokens of a realtime reply. It serves the agents by the least prefill left, with a quarter of the prefill for the
+longest wait. Speech runs outside that scheduler. On the measured Mac, MLX Audio shares the GPU with the language
+model. Size the call limit and KV pool with all three models resident.
 
 | Host | Engine | Available evidence |
 |---|---|---|
-| Apple Silicon | vLLM-Metal 0.33.0 on macOS 15+ arm64 | Matched scheduler runs and LiveKit voice calls on an M5 Max. [Measurements](../../benchmarks/results/2026-12-02-mlx/README.md) |
+| Apple Silicon | vLLM-Metal 0.33.0 on macOS 15+ arm64 | Matched scheduler runs, LiveKit voice calls and the agents' queue on an M5 Max. [Scheduler and calls](../../benchmarks/results/2026-12-02-mlx/README.md) · [Queue](../../benchmarks/results/2026-12-26-queue/README.md) |
 | NVIDIA | Native CUDA vLLM 0.32.0 or 0.33.0 | RTX 5060 Ti and A100 SXM4 records for the CUDA reference configurations. [Hardware guide](../../docs/HARDWARE.md) |
 | AMD or Intel | Native ROCm or XPU vLLM 0.33.0 | Linux install plans resolve and the released wheels produce the same scheduler module. Hardware qualification remains open. [Wheel checks](../../benchmarks/results/2026-12-02-mlx/README.md#wheel-compatibility) |
 
@@ -119,6 +120,14 @@ target/release/flatshare-gateway --config "$node/gateway.toml"
 `serve.py` builds the scheduler against the engine's interpreter and reclaims the socket on restart. SIGINT
 or SIGTERM gives vLLM up to 50 seconds to drain. Its supervisor owns the node lock and shuts down the GPU
 workers if the launcher or frontend exits.
+
+To verify a runtime before loading weights, pass `--backend mlx`, `--backend cuda`, `--backend rocm`
+or `--backend xpu` before `"$node"`. The launcher checks the selected platform and evaluates a matrix
+product on device zero, then replaces the probe process with vLLM. A successful probe establishes
+device access. Qualify the model under load separately.
+
+Dotted `--additional-config.make_room.budget_cap_tokens 64` overrides preserve the other rules in
+`engine.yaml`. A complete `--additional-config` JSON object replaces the mapping.
 
 Check readiness, list models through the private socket, then send a streaming request as a coding client.
 The loopback port defaults to 18080. Set it with `init.py --port` when creating the node.
@@ -286,7 +295,7 @@ cap when the model, host or client mix changes. [Step-cap measurements](../../be
    for both arms of a pair and a new seed for the next pair.
 3. Run `flatshare-vllm-tail ENGINE 240 pool fresh --reply 48` for reply latency, failed turns and completed
    agent work. `ENGINE` can be `unix:$node/engine.sock`. Then measure voice-to-voice p95 at the intended load
-   with the LiveKit callers. [Probe installation](../../python/flatshare_vllm/README.md#run-the-probes) ·
+   with the LiveKit callers. [Probe installation](../../python/flatshare_vllm/README.md#probe-an-engine) ·
    [Measurement callers](../../python/flatshare_voice/README.md#measurement-callers)
 4. Change one of the step cap, protected window or admitted concurrency at a time. A shorter step can reduce the
    wait for a newly arrived turn and can also reduce prompt throughput. A longer protected window delays agent

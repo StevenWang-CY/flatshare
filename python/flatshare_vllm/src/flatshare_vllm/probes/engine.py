@@ -30,7 +30,9 @@ class Engine:
         return self.num_gpu_blocks * self.block_size
 
 
-async def chunks(response: aiohttp.ClientResponse) -> AsyncIterator[dict]:
+async def chunks(
+    response: aiohttp.ClientResponse, *, require_done: bool = False
+) -> AsyncIterator[dict]:
     """Read the JSON events vLLM emits, ending at its stream terminator."""
     async for line in response.content:
         if not line.startswith(b"data:"):
@@ -42,6 +44,8 @@ async def chunks(response: aiohttp.ClientResponse) -> AsyncIterator[dict]:
         if not isinstance(chunk, dict) or "error" in chunk:
             raise ValueError(f"engine stream error: {chunk}")
         yield chunk
+    if require_done:
+        raise ValueError("stream ended before [DONE]")
 
 
 def token_count(usage: dict, field: str) -> int:

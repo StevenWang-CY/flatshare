@@ -125,6 +125,62 @@ def test_engine_group_releases_worker_resources(tmp_path, stop):
             launcher.kill()
 
 
+@pytest.mark.parametrize(
+    ("backend", "hip", "target"),
+    [("cuda", None, "cuda:0"), ("rocm", "7.2", "cuda:0"), ("xpu", None, "xpu:0")],
+)
+def test_native_probe_uses_the_first_visible_device(monkeypatch, backend, hip, target):
+    from types import SimpleNamespace
+
+    device = load("device")
+    platform = SimpleNamespace(device_name=backend, is_out_of_tree=lambda: False)
+    device.check_platform(platform, backend)
+    with pytest.raises(ValueError, match="vLLM selected"):
+        device.check_platform(platform, "mlx")
+
+    class Matrix:
+        def __matmul__(self, other):
+            return {(0, 0): SimpleNamespace(item=lambda: 16.0)}
+
+    def ones(shape, *, device):
+        assert shape == (16, 16) and device == target
+        return Matrix()
+
+    props = SimpleNamespace(name="test GPU", total_memory=8 << 30)
+    runtime = SimpleNamespace(is_available=lambda: True, get_device_properties=[props].__getitem__)
+    torch = SimpleNamespace(ones=ones, version=SimpleNamespace(hip=hip), __version__="test")
+    setattr(torch, target.split(":")[0], runtime)
+    monkeypatch.setitem(sys.modules, "torch", torch)
+    assert device.check_torch(backend) == ("test GPU", 8 << 30, 16)
+    if backend == "rocm":
+        with pytest.raises(ValueError, match="does not match cuda"):
+            device.check_torch("cuda")
+    runtime.is_available = lambda: False
+    with pytest.raises(ValueError, match="no visible"):
+        device.check_torch(backend)
+
+
+def test_metal_uses_the_plugin_and_requires_gpu_execution(monkeypatch):
+    from types import SimpleNamespace
+
+    class MetalPlatform:
+        __module__ = "vllm_metal.platform"
+        device_name = "cpu"
+
+        def is_out_of_tree(self):
+            return True
+
+    device = load("device")
+    device.check_platform(MetalPlatform(), "mlx")
+    cpu = SimpleNamespace(device_name="cpu", is_out_of_tree=lambda: False)
+    with pytest.raises(ValueError, match="vLLM selected"):
+        device.check_platform(cpu, "mlx")
+    envs = SimpleNamespace(VLLM_METAL_BACKEND="mlx", VLLM_MLX_DEVICE="cpu")
+    monkeypatch.setitem(sys.modules, "vllm_metal", SimpleNamespace(envs=envs))
+    with pytest.raises(ValueError, match="VLLM_MLX_DEVICE=gpu"):
+        device.check_mlx()
+
+
 def test_interactive_credentials_are_separate_and_bounded(tmp_path):
     directory = tmp_path / "node"
     load("init").initialize(directory, 18080)

@@ -3,6 +3,7 @@
 import argparse
 import errno
 import fcntl
+import json
 import os
 import signal
 import socket
@@ -66,7 +67,25 @@ def run_engine(command: list[str], env: dict[str, str], lock_fd: int) -> int:
                 signal.signal(sig, handler)
 
 
-def serve(directory: Path, model: str, flags: list[str]) -> int:
+def engine_flags(flags: list[str]) -> list[str]:
+    """Keep the profile's scheduler switches when tuning one field on the CLI."""
+    profile = HERE / "engine.yaml"
+    args = ["--config", str(profile)]
+    keys = [flag.partition("=")[0].replace("_", "-") for flag in flags if flag.startswith("--")]
+    if any(key.startswith("--additional-config.") for key in keys):
+        if "--additional-config" in keys:
+            raise ValueError("use either --additional-config JSON or dotted overrides")
+        import yaml
+
+        # vLLM merges dotted arguments with one another, then replaces the
+        # entire YAML mapping. Seed that merge with the same profile.
+        defaults = yaml.safe_load(profile.read_text())["additional-config"]
+        for key, value in defaults.items():
+            args.extend([f"--additional-config.{key}", json.dumps(value)])
+    return [*args, *flags]
+
+
+def serve(directory: Path, model: str, flags: list[str], backend: str | None = None) -> int:
     directory = directory.resolve()
     if directory.stat().st_uid != os.getuid() or directory.stat().st_mode & 0o077:
         raise ValueError(f"{directory} must be a private directory owned by the serving user")
@@ -85,16 +104,16 @@ def serve(directory: Path, model: str, flags: list[str]) -> int:
         env["PYTHONPATH"] = os.pathsep.join(filter(None, (str(modules), env.get("PYTHONPATH"))))
         env["VLLM_SERVER_DEV_MODE"] = "0"
         env.setdefault("VLLM_NO_USAGE_STATS", "1")
+        preflight = [str(HERE / "device.py"), backend] if backend else []
         return run_engine(
             [
                 sys.executable,
+                *preflight,
                 "-m",
                 "vllm.entrypoints.cli.main",
                 "serve",
                 model,
-                "--config",
-                str(HERE / "engine.yaml"),
-                *flags,
+                *engine_flags(flags),
                 "--uds",
                 str(path),
             ],
@@ -104,7 +123,12 @@ def serve(directory: Path, model: str, flags: list[str]) -> int:
 
 
 if __name__ == "__main__":
+    from device import BACKENDS
+
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--backend", choices=BACKENDS, help="verify vLLM and execute a GPU operation before serving"
+    )
     parser.add_argument("directory", type=Path, help="private directory created by init.py")
     parser.add_argument("model", help="checkpoint path or Hugging Face model ID")
     parser.add_argument(
@@ -112,6 +136,6 @@ if __name__ == "__main__":
     )
     args = parser.parse_args()
     try:
-        sys.exit(serve(args.directory, args.model, args.vllm_flags))
+        sys.exit(serve(args.directory, args.model, args.vllm_flags, args.backend))
     except (OSError, ValueError, subprocess.CalledProcessError) as error:
         parser.exit(1, f"{parser.prog}: {error}\n")

@@ -81,9 +81,17 @@ def test_another_pool_or_context_sizes_the_requests_from_it(
     assert 0.99 < share <= 1.0
 
 
-def test_a_context_without_room_for_the_decode_is_refused(probe):
+def test_a_short_context_has_room_for_the_prompt_and_the_decode(probe):
+    for case in ("kv", "prefill"):
+        count, prompt = probe.background(case, 2275, 16, 4096)
+        assert count > 1 and 0 < prompt <= 2048
+        assert probe.decode_tokens(4096) == 2048
+        assert prompt + probe.decode_tokens(4096) <= 4096
+
+
+def test_a_context_without_room_for_one_block_is_refused(probe):
     with pytest.raises(ValueError, match="no room"):
-        probe.background("kv", 2275, 16, 4096)
+        probe.background("kv", 2275, 16, 16)
 
 
 def run(probe, engine, case: str, reply: int | None = None) -> None:

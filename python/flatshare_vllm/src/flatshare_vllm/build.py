@@ -1,40 +1,36 @@
-"""Build vLLM's scheduler with an engine variant's change, as an importable module for ``--scheduler-cls``.
+"""Build Flatshare's scheduler from the vLLM that is installed.
 
-``python build.py VARIANT OUT_DIR [--source-tree [--release R]]`` reads the installed vLLM's ``vllm/v1/core/sched/scheduler.py`` and
-``async_scheduler.py``, applies the variant's patches to the scheduler, appends the stock ``AsyncScheduler``, and
-writes ``OUT_DIR/flatshare_<variant>_scheduler.py``. The engine then runs with ``PYTHONPATH=OUT_DIR`` and
-``--scheduler-cls flatshare_<variant>_scheduler.AsyncScheduler``; the installed vLLM is never modified. Each variant's
-``flatshare-engine.conf`` (deploy/phastform/variants) runs this at every engine start, with the engine's Python: it
-needs only the standard library, and finding vLLM through ``importlib.util.find_spec`` does not import it, so it runs
-without torch or a GPU.
+    python build.py VARIANT OUT_DIR [--source-tree [--release R]]
 
-The variants, one directory of patches each beside this file:
+It copies vLLM's scheduler, applies the variant's patches and writes ``OUT_DIR/flatshare_<variant>_scheduler.py``. For
+``make-room`` it also copies the modules of ``serve``, which add the agents' queue, late planning and the copy. vLLM
+itself is never modified. An engine with ``OUT_DIR`` on its ``PYTHONPATH`` picks its scheduler with ``--scheduler-cls``:
 
-- ``make-room``: vLLM #65282 and #65283 backported to v0.32.0 (``63350.patch``, ``63351.patch``, named for their
-  first numbers, #63350 and #63351), then what only the variant has (``variant.patch``): the switches from
-  ``--additional-config``'s ``make_room`` table, the reserve, and the counters' log line. Each patch is the
-  ``scheduler.py`` part of a branch of commits on v0.32.0 in a vLLM clone, the PRs' commits cherry-picked and, where
-  v0.32.0 needs it, adapted; ``scripts/make-room-patches.sh`` writes them, and a patch's header names its commits and
-  says how any was adapted. ``make-room/v0.33.0`` holds the same commits cherry-picked onto v0.33.0, for vLLM 0.33.0.
-- ``pr54530``: vLLM PR #54530, ported to v0.32.0 by hand (``pr54530.patch``).
+- ``flatshare_make_room_serve.AsyncScheduler``: everything, each part off until ``--additional-config`` sets it.
+- ``flatshare_make_room_scheduler.AsyncScheduler``: the patches alone.
 
-Every hunk must apply at its stated line, with its context and removed lines exactly as they are there: a release's
-patches match its source line for line, so the build refuses an installed version that no patches are written
-against, and a source that differs fails it, naming the hunk. ``--source-tree`` lets the tests build from a source
-checkout, which has no package metadata to check: the release is the one whose patches apply to it, and exactly one
-must, or ``--release`` names it.
+``.Scheduler`` of either is for engines that run one step at a time, such as vLLM-Metal.
 
-The change targets ``Scheduler.schedule``, which vLLM's ``AsyncScheduler`` inherits, and the frozen box schedules
-asynchronously (vLLM's default for its configuration). So the module also defines ``AsyncScheduler``: the stock class,
-appended after the patched ``Scheduler``, extends it instead of importing the stock one, and the variant loads that
-one. With and without the change, the module differs by the change alone.
+The patches are one directory for each variant, beside this file:
 
-The generated module is vLLM's code (Apache-2.0, Copyright contributors to the vLLM project; its SPDX lines are kept)
-with the change; this script and the patches, like the rest of the repository, are Apache-2.0.
+- ``make-room``: ``63350.patch`` and ``63351.patch`` are vLLM #65282 and #65283, under the numbers they were first
+  opened with, and ``variant.patch`` adds what only Flatshare has. ``make-room/v0.33.0`` holds the same for vLLM 0.33.0.
+  ``scripts/make-room-patches.sh`` writes them from a vLLM clone, and each one's header names its commits.
+- ``pr54530``: vLLM #54530, a baseline of the evaluation.
+
+A hunk applies only at its stated line and on the exact text it was written for. An installed version without patches,
+or a source that differs from its release, fails the build with the hunk's name. A source checkout has no version to
+check, so ``--source-tree`` finds the release whose patches apply, or takes ``--release``.
+
+The generated module also holds vLLM's ``AsyncScheduler``, so that it extends the patched ``Scheduler``. It is vLLM's
+code with the change: Apache-2.0, Copyright contributors to the vLLM project.
+
+This file needs only the standard library, and finds vLLM without importing it: every engine start runs it first.
 """
 
 from __future__ import annotations
 
+import argparse
 import importlib.metadata
 import importlib.util
 import os
@@ -47,6 +43,7 @@ VLLM_VERSION = "0.32.0"
 """The release the serving profile runs, whose patches are in each variant's directory."""
 SCHEDULER = "vllm/v1/core/sched/scheduler.py"
 HERE = Path(__file__).resolve().parent
+SERVE = HERE / "serve"
 
 # Each variant's patches, in the order they apply, and what its module says it is.
 VARIANTS: dict[str, tuple[tuple[str, ...], str]] = {
@@ -206,51 +203,59 @@ def module_source(sched: Path, patches: Iterable[Path]) -> str:
     return source + "\n\n" + async_source
 
 
+def write_whole(target: Path, text: str) -> None:
+    """``text`` to ``target``, whole or not at all: an engine that starts meanwhile imports the previous module or this
+    one, never a part. The staged file's name is no module's."""
+    staged = target.with_name(f".{target.name}.{os.getpid()}")
+    try:
+        staged.write_text(text)
+        staged.replace(target)
+    except BaseException:
+        staged.unlink(missing_ok=True)
+        raise
+
+
 def build(
     variant: str, out_dir: Path, source_tree: bool = False, release: str | None = None
 ) -> Path:
-    """``variant``'s module in ``out_dir``. ``release``, with ``source_tree``, names the checkout's release instead of
-    finding it: the build then fails, naming the hunk, where that release's patches do not apply."""
-    what = VARIANTS[variant][1]
+    """``variant``'s module in ``out_dir``, for make-room with those of ``serve`` beside it. ``release``, with
+    ``source_tree``, names the checkout's release: the build then fails on the first hunk that does not apply."""
     name = f"flatshare_{variant.replace('-', '_')}_scheduler"
     sched, installed = sched_dir(variant, source_tree)
-    if release is not None and (installed is not None or release not in RELEASES[variant]):
-        sys.exit(
-            f"build.py: --release names one of {', '.join(RELEASES[variant])} for a source checkout"
-        )
     release = installed or release or source_release(variant, sched)
     try:
         source = module_source(sched, patch_paths(variant, release))
     except PatchError as error:
         sys.exit(f"build.py: {variant}: {error}")
-    header = (
-        f'"""vLLM v1 Scheduler and AsyncScheduler with {what},\n'
+    module = (
+        f'"""vLLM v1 Scheduler and AsyncScheduler with {VARIANTS[variant][1]},\n'
         'generated by python/flatshare_vllm/src/flatshare_vllm/build.py. Do not edit."""\n'
-    )
-    compile(header + source, f"{name}.py", "exec")
+    ) + source
+    compile(module, f"{name}.py", "exec")
     out_dir.mkdir(parents=True, exist_ok=True)
-    target = out_dir / f"{name}.py"
-    # Whole or not at all: an engine that starts while this writes, or after a write was cut short, imports the
-    # previous module or this one, never a part. The staged file's name is no module's.
-    staged = out_dir / f".{name}.py.{os.getpid()}"
-    try:
-        staged.write_text(header + source)
-        staged.replace(target)
-    except BaseException:
-        staged.unlink(missing_ok=True)
-        raise
-    return target
+    for path in sorted(SERVE.glob("*.py")) if variant == "make-room" else ():
+        write_whole(out_dir / path.name, path.read_text())
+    write_whole(out_dir / f"{name}.py", module)
+    return out_dir / f"{name}.py"
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        prog="build.py", description="Build Flatshare's scheduler from the vLLM that is installed."
+    )
+    parser.add_argument("variant", choices=VARIANTS)
+    parser.add_argument("out_dir", type=Path, metavar="OUT_DIR")
+    parser.add_argument(
+        "--source-tree", action="store_true", help="take a source checkout, which names no version"
+    )
+    parser.add_argument("--release", metavar="R", help="the checkout's release, with --source-tree")
+    args = parser.parse_args()
+    if args.release and not (args.source_tree and args.release in RELEASES[args.variant]):
+        parser.error(
+            f"--release names one of {', '.join(RELEASES[args.variant])}, with --source-tree"
+        )
+    print(build(args.variant, args.out_dir, args.source_tree, args.release))
 
 
 if __name__ == "__main__":
-    args = sys.argv[1:]
-    source_tree = "--source-tree" in args
-    args = [arg for arg in args if arg != "--source-tree"]
-    release = None
-    if "--release" in args and args.index("--release") + 1 < len(args):
-        at = args.index("--release")
-        release = args[at + 1]
-        del args[at : at + 2]
-    if len(args) != 2 or args[0] not in VARIANTS or (release is not None and not source_tree):
-        sys.exit(f"usage: build.py {{{','.join(VARIANTS)}}} OUT_DIR [--source-tree [--release R]]")
-    print(build(args[0], Path(args[1]), source_tree, release))
+    main()

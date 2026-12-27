@@ -51,8 +51,8 @@ def flags(serving: dict, config: Path = ENGINE_CONFIG) -> list[str]:
     for key, value in jit["step_cost"].items():
         args += [f"--additional-config.flatshare_jit.step_cost.{key}", json.dumps(value)]
     args += [
-        "--additional-config.flatshare_queue.max_wait_s",
-        json.dumps(engine["queue"]["max_wait_s"]),
+        "--additional-config.flatshare_queue.oldest_share",
+        json.dumps(engine["queue"]["oldest_share"]),
     ]
     args += [
         "--additional-config.flatshare_copy.sm_load_programs",

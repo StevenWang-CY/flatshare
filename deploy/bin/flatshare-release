@@ -1136,8 +1136,8 @@ def describe_serving(serving: dict) -> list[str]:
     )
     queue, copy = engine["queue"], engine["copy"]
     waiting = (
-        f"the agents by the prefill each has left net of the cache, any first after {queue['max_wait_s']} s"
-        if queue["max_wait_s"]
+        f"the agents by the prefill each has left net of the cache, {queue['oldest_share']:.0%} of it for the longest wait"
+        if queue["oldest_share"] < 1
         else "first come first served (off)"
     )
     loads = (

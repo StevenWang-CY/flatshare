@@ -83,15 +83,11 @@ def scheduler(cls, model, num_blocks=48, jit=JIT):
 @pytest.mark.parametrize("workload", ["suite", "pressure"])
 def test_it_schedules_as_make_rooms_async_scheduler(modules, model, workload, num_blocks):
     make_room, serve = modules
-    # The class defines its constructor and schedule(), which fixes flatshare_queue's order where the profile installs
-    # it and is make-room's otherwise: every other method is make-room's. Without flatshare_queue and flatshare_copy,
-    # as here, it schedules as make-room's step for step.
-    assert serve.AsyncScheduler.__mro__[1] is make_room.AsyncScheduler
-    defined = [
-        name
-        for name, value in vars(serve.AsyncScheduler).items()
-        if callable(value) or isinstance(value, staticmethod | classmethod | property)
-    ]
+    # Its two classes add a constructor and schedule(), which fixes flatshare_queue's order where the profile installs
+    # it, and nothing else. Without flatshare_queue and flatshare_copy, as here, they schedule as make-room's do.
+    assert serve.AsyncScheduler.__mro__[1:3] == (serve._Serving, make_room.AsyncScheduler)
+    assert serve.Scheduler.__mro__[1:3] == (serve._Serving, make_room.Scheduler)
+    defined = [name for name, value in vars(serve._Serving).items() if callable(value)]
     assert defined == ["__init__", "schedule"]
     requests = {"suite": T.workload, "pressure": TR.pressure_workload}[workload]
     seen = [
@@ -165,7 +161,7 @@ def test_it_writes_the_configuration_it_was_built_with(modules, written, tmp_pat
     )
     # The suite's scheduler asks for neither: vLLM's queue, vLLM's copy.
     assert written["queue"] == {
-        "max_wait_s": 0,
+        "oldest_share": 1,
         "waiting_queue": "vllm.v1.core.sched.request_queue.PriorityRequestQueue",
     }
     assert written["copy"] == {"sm_load_programs": 0}

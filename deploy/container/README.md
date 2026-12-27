@@ -1,11 +1,8 @@
 # The serving engine in a container
 
-The box's engine as an image, for a stack that runs vLLM's image rather than the box's systemd units. It is vLLM
-0.32.0's own image, `docker.io/vllm/vllm-openai:v0.32.0`, with make-room's scheduler at the serving profile's settings.
-make-room runs the pull requests proposed to vLLM,
-[vllm-project/vllm#65282](https://github.com/vllm-project/vllm/pull/65282) and
-[#65283](https://github.com/vllm-project/vllm/pull/65283), as [`python/flatshare_vllm`](../../python/flatshare_vllm)
-builds them. The box itself keeps its units ([`deploy/phastform`](../phastform)), and both run the same engine.
+The reference deployment's engine as an image: vLLM 0.32.0's own, `docker.io/vllm/vllm-openai:v0.32.0`, with
+[Flatshare's scheduler](../../python/flatshare_vllm/README.md) at the serving profile's settings. The reference hosts run
+the same engine as systemd units ([`deploy/phastform`](../phastform)).
 
 ## Build
 
@@ -30,7 +27,7 @@ docker run --gpus all --shm-size 24g --stop-timeout 90 \
 ```
 
 - **Shared memory.** `--shm-size 24g` holds the KV cache's CPU tier, a 21.47 GB file in `/dev/shm`, which a
-  container's default 64 MB cannot ([HARDWARE.md's rule R3](../../docs/HARDWARE.md#the-rules)).
+  container's default 64 MB cannot ([rule R3](../a100/README.md#the-rules)).
 - **The engine's flags** come from the serving profile. Flags after the image's name follow them, such as a port, as
   above, or `--uds /run/flatshare/sock/engine.sock` with a directory mounted there, as the box serves.
 - **Stopping.** The engine stops on SIGINT, as the unit's `KillSignal` says, and `serve.py` passes `docker stop`'s
@@ -45,7 +42,7 @@ docker run --gpus all --shm-size 24g --stop-timeout 90 \
 `serve.py`, the entrypoint, gives `vllm serve` the flags that `deploy/phastform/serving.json` sets, the effective
 configuration that `deploy/profile.py` renders from [the serving profile](../profiles/rtx-5060-ti-serve.toml). Once the
 engine has written the configuration it runs with, [`deploy/bin/serving-check`](../bin/serving-check) holds it to
-`serving.json`: the scheduler module's hash, the switches, the KV pool, the CPU tier, and the patches. An engine that
+`serving.json`: the scheduler module's hash, the switches, the KV cache, the CPU tier, and the patches. An engine that
 runs anything else is stopped, and the container exits 1, as the unit's start fails.
 [`test_container.py`](../../python/flatshare_vllm/tests/test_container.py) holds the entrypoint's flags to the
 make-room-serve drop-in's, and the image's caches to the A100 profile's and the CUDA driver's.
@@ -54,15 +51,15 @@ make-room-serve drop-in's, and the image's caches to the A100 profile's and the 
 
 The recipe ran on 2026-10-30, at v1.13, on the box's RTX 5060 Ti 16 GB (driver 580.173.02), with rootless podman 5.8.8
 and the GPU through the NVIDIA Container Toolkit 1.20.1's CDI specification. Each run had no network, the engine on a
-Unix socket and the Hugging Face cache read-only. The profile has since gained the engine's additions, the cache-aware
-queue and the SM copy, whose flags `serve.py` takes from `serving.json` like the others. Docker did not run, since the
+Unix socket and the Hugging Face cache read-only. The profile has gained settings since, among
+them the agents' queue and the copy, which `serve.py` takes from `serving.json` like the others. Docker did not run, since the
 box has none, and the `docker run` above is the same run with Docker's flags.
 
 - **It served.** The check passed with the serving profile's flags, `/health` answered 200, and a completion and a
   chat completion at priority 0 answered.
 - **The start**, from the container's start to the check, took 708 s with the cache volume empty, 90 s with it filled,
   and 431 s with every cache warm but the CUDA driver's. The box's unit starts its engine in 531.8 s with empty caches
-  and 88.8 s with warm ones ([HARDWARE.md's preflight, note 5](../../docs/HARDWARE.md#the-preflight)).
+  and 88.8 s with warm ones ([the preflight, note 5](../a100/README.md#the-preflight)).
 - **It stopped** in 8.1 to 8.3 s on `podman stop -t 90` in each of four runs, and the GPU's memory went back to 2 MiB.
 - **A changed engine was refused.** Started with `--max-num-batched-tokens 512` after the profile's flags, the engine
   came up, the check named `engine.scheduler.max_num_batched_tokens  256  DIFFERS: runs 512` as its one difference,

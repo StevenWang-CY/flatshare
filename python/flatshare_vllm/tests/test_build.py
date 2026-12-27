@@ -90,6 +90,11 @@ def test_build_applies_the_patches_and_appends_the_stock_async_scheduler(
     assert "# SPDX-License-Identifier: Apache-2.0\n" + async_scheduler == stock_async.replace(
         "from vllm.v1.core.sched.scheduler import Scheduler\n", ""
     ).replace("logger = init_logger(__name__)\n", "")
+    # The serve modules are beside make-room's alone, as they are in the source.
+    beside = {path.name: path.read_text() for path in tmp_path.glob("*.py")}
+    del beside[f"{MODULES[variant]}.py"]
+    served = {path.name: path.read_text() for path in builder.SERVE.glob("*.py")}
+    assert beside == (served if variant == "make-room" else {})
     assert module.count("\nclass Scheduler(") == 1
     assert module.count("\nclass AsyncScheduler(Scheduler):") == 1  # over the patched Scheduler
     loggers = [line for line in module.splitlines() if line.startswith("logger = ")]
@@ -257,7 +262,8 @@ def test_a_build_cut_short_leaves_the_previous_module_whole(tmp_path, builder, m
     assert [path.name for path in tmp_path.iterdir()] == [target.name]
     monkeypatch.setattr(Path, "write_text", write)
     assert builder.build("make-room", tmp_path, source_tree=True) == target
-    assert [path.name for path in tmp_path.iterdir()] == [target.name]
+    modules = {target.name} | {path.name for path in builder.SERVE.glob("*.py")}
+    assert {path.name for path in tmp_path.iterdir()} == modules
     compile(target.read_text(), target.name, "exec")
 
 
@@ -265,17 +271,14 @@ def test_build_names_its_variants(tmp_path):
     result = subprocess.run(
         [sys.executable, str(BUILD), "make_room", str(tmp_path)], capture_output=True, text=True
     )
-    assert result.returncode != 0
-    assert (
-        "usage: build.py {make-room,pr54530} OUT_DIR [--source-tree [--release R]]" in result.stderr
-    )
+    assert result.returncode == 2 and "invalid choice: 'make_room'" in result.stderr
     # --release names a source checkout's release, so it comes with --source-tree alone.
     result = subprocess.run(
         [sys.executable, str(BUILD), "make-room", str(tmp_path), "--release", "0.32.0"],
         capture_output=True,
         text=True,
     )
-    assert result.returncode != 0 and "usage: build.py" in result.stderr
+    assert result.returncode == 2 and "with --source-tree" in result.stderr
 
 
 DIFF = "diff --git a/vllm/v1/core/sched/scheduler.py b/vllm/v1/core/sched/scheduler.py\n"

@@ -1,7 +1,6 @@
-"""flatshare_queue (src/flatshare_vllm/serve/flatshare_queue.py) as the serve module installs it, on vLLM's real scheduler on
-CPU: the order of the waiting queue, net of what the GPU pool and a stand-in CPU tier hold; priorities stay strict; the
-bound puts the longest waiting first; a step refreshes few counts and none beside a call; the order stands for a step;
-and the control, no flatshare_queue table or a bound of 0, is vLLM's queue."""
+"""flatshare_queue, as the serve module installs it, on vLLM's real scheduler on CPU: the least prefill left goes first, net
+of what the GPU pool and a stand-in CPU tier hold; the longest wait gets its share; the calls keep arrival order; a step
+counts little, and nothing beside a call; and the controls: a share of 1 installs nothing, and schedules as vLLM's queue."""
 
 import importlib
 import sys
@@ -21,9 +20,6 @@ from vllm.v1.kv_offload.base import LookupResult
 SERVE = Path(__file__).resolve().parents[1] / "src/flatshare_vllm/serve"
 SWITCHES = {"max_preemptions_per_step": 2, "budget_cap": True, "budget_cap_tokens": 48}
 SERVED = ("flatshare_copy", "flatshare_jit", "flatshare_queue", "flatshare_make_room_serve")
-NEVER = 10**10
-"""A bound no request here reaches: most arrive at the epoch's first seconds, which a bound of 120 s puts past it, all
-of them, so that the order would be the longest waiting first (the bound's own tests use times near now)."""
 
 
 @pytest.fixture
@@ -36,7 +32,7 @@ def serve(module, monkeypatch):  # noqa: F811
     return importlib.import_module("flatshare_make_room_serve")
 
 
-def make(serve, model, max_wait_s=NEVER, **kwargs):
+def make(serve, model, share=0.25, **kwargs):
     return scheduler(
         serve.AsyncScheduler,
         model,
@@ -45,42 +41,46 @@ def make(serve, model, max_wait_s=NEVER, **kwargs):
         max_num_batched_tokens=64,
         max_model_len=4096,
         prefix_caching=True,
-        additional={"flatshare_queue": {"max_wait_s": max_wait_s}},
+        additional={"flatshare_queue": {"oldest_share": share}},
         **kwargs,
     )
 
 
-@pytest.mark.parametrize("additional", [None, {"flatshare_queue": {"max_wait_s": 0}}])
-def test_without_a_bound_it_is_vllms_queue(serve, model, additional):
-    """The negative control: no table, or the profile's off (0), leaves make-room's queue in place."""
+def in_debt(sched):
+    """The account in debt, so that the order is by what is left until it is paid."""
+    sched.waiting._credit = {1: -1e9, 2: -1e9}
+
+
+def names(queue) -> list[str]:
+    return [r.request_id for r in queue]
+
+
+@pytest.mark.parametrize("additional", [None, {"flatshare_queue": {"oldest_share": 1}}])
+def test_a_share_of_one_is_vllms_queue(serve, model, additional):
+    """The control: no table, or a share of 1, leaves make-room's queue in place."""
     sched = scheduler(
         serve.AsyncScheduler, model, 512, dict(SWITCHES), max_model_len=4096, additional=additional
     )
     assert type(sched.waiting) is PriorityRequestQueue
-    assert serve.effective(sched)["queue"]["max_wait_s"] == 0
+    assert serve.effective(sched)["queue"]["oldest_share"] == 1
 
 
-def test_a_negative_bound_is_refused(serve, model):
-    with pytest.raises(ValueError, match="max_wait_s"):
-        make(serve, model, max_wait_s=-1)
+@pytest.mark.parametrize("share", [0, -0.5, 1.5])
+def test_a_share_that_starves_or_exceeds_the_whole_is_refused(serve, model, share):
+    with pytest.raises(ValueError, match="oldest_share"):
+        make(serve, model, share=share)
 
 
-def test_the_shortest_goes_first_and_priorities_stay_strict(serve, model):
+def test_the_least_left_goes_first_and_priorities_stay_strict(serve, model):
     sched = make(serve, model)
     assert type(sched.waiting) is serve.flatshare_queue.CacheAwareQueue
-    assert serve.effective(sched)["queue"] == {
-        "max_wait_s": NEVER,
-        "waiting_queue": "flatshare_queue.CacheAwareQueue",
-    }
+    in_debt(sched)
     sched.add_request(request("long", 800, 2, 1.0, token=1))
     sched.add_request(request("short", 64, 2, 2.0, token=2))
     sched.add_request(request("call", 400, 0, 3.0, token=3))
     sched.waiting.begin_step()
-    assert [r.request_id for r in sched.waiting] == ["call", "short", "long"]
-    assert sched.waiting.peek_request().request_id == "call"
-    assert sched.waiting.pop_request().request_id == "call"
-    assert sched.waiting.pop_request().request_id == "short"
-    assert sched.waiting.pop_request().request_id == "long"
+    assert names(sched.waiting) == ["call", "short", "long"]
+    assert [sched.waiting.pop_request().request_id for _ in range(3)] == ["call", "short", "long"]
 
 
 def test_the_calls_keep_their_arrival_order(serve, model):
@@ -88,7 +88,50 @@ def test_the_calls_keep_their_arrival_order(serve, model):
     sched.add_request(request("call-long", 800, 0, 1.0, token=1))
     sched.add_request(request("call-short", 64, 0, 2.0, token=2))
     sched.waiting.begin_step()
-    assert [r.request_id for r in sched.waiting] == ["call-long", "call-short"]
+    assert names(sched.waiting) == ["call-long", "call-short"]
+
+
+def test_the_longest_wait_gets_its_share_and_no_more(serve, model):
+    """Two long prompts wait ahead of many short ones. The first goes at once and leaves the account 0.75 x 1,000 tokens
+    in debt, which 30 admissions of 100 tokens pay at a quarter each; then the second goes. Without the share, the
+    negative control, it goes last."""
+    sched = make(serve, model)
+    queue = sched.waiting
+    for i in range(2):
+        queue.add_request(request(f"long-{i}", 1000, 2, float(i), token=1))
+    for i in range(60):
+        queue.add_request(request(f"short-{i}", 100, 2, 10.0 + i, token=2))
+    order = [queue.pop_request().request_id for _ in range(62)]
+    assert (order.index("long-0"), order.index("long-1")) == (0, 31)
+    for i in range(2):
+        queue.add_request(request(f"long-{i}", 1000, 2, float(i), token=1))
+    queue.add_request(request("short", 100, 2, 90.0, token=2))
+    in_debt(sched)
+    assert [queue.pop_request().request_id for _ in range(3)] == ["short", "long-0", "long-1"]
+
+
+def test_each_priority_keeps_its_own_account(serve, model):
+    sched = make(serve, model)
+    for name, priority in (("background", 2), ("interactive", 1)):
+        sched.waiting.add_request(request(name, 400, priority, 1.0, token=1))
+    assert sched.waiting.pop_request().request_id == "interactive"
+    assert sched.waiting._credit == {1: -300.0}
+
+
+def test_a_request_the_scheduler_puts_back_pays_nothing(serve, model):
+    """The waiting loop pops a request it cannot place this step and returns it at the end of the step."""
+    sched = make(serve, model)
+    queue = sched.waiting
+    skipped, other = request("old", 400, 2, 1.0, token=1), request("new", 80, 2, 2.0, token=2)
+    queue.add_request(skipped)
+    queue.add_request(other)
+    queue.begin_step()
+    assert queue.pop_request() is skipped and queue.pop_request() is other
+    queue.prepend_requests([skipped])
+    assert queue._credit == {2: 20.0}  # the one admission: a quarter of 80
+    queue.begin_step()
+    assert queue.pop_request() is skipped  # an admission now, so it is charged
+    assert queue._credit == {2: -280.0}
 
 
 def test_what_the_gpu_holds_is_not_left_to_compute(serve, model):
@@ -101,8 +144,9 @@ def test_what_the_gpu_holds_is_not_left_to_compute(serve, model):
     # 320 tokens of the same prefix against 200 new ones: the longer prompt has less left.
     sched.add_request(request("fresh", 200, 2, 2.0, token=2))
     sched.add_request(request("again", 336, 2, 3.0, token=1))
+    in_debt(sched)
     sched.waiting.begin_step()
-    assert [r.request_id for r in sched.waiting] == ["again", "fresh"]
+    assert names(sched.waiting) == ["again", "fresh"]
 
 
 def tier(sched, held, chunks=50):
@@ -188,35 +232,18 @@ def test_what_the_tier_holds_is_not_left_to_compute(serve, model):
     other = request("other", 400, 2, 2.0, token=2)
     sched.waiting.add_request(loaded)
     sched.waiting.add_request(other)
-    sched.waiting.refresh_per_step = 8
+    in_debt(sched)
     sched.waiting.begin_step()
     # 800 - 640 = 160 left against 400; without the tier's count, the negative control, 800 against 400.
     assert sched.waiting.peek_request().request_id == "loaded"
     tier(sched, 0)
-    sched.waiting._cached.clear()
+    sched.waiting._counted.clear()
     sched.waiting.begin_step()
     assert sched.waiting.peek_request().request_id == "other"
 
 
-def test_the_bound_puts_the_longest_waiting_first(serve, model):
-    sched = make(serve, model, max_wait_s=60)
-    now = time.time()
-    sched.waiting.add_request(request("short", 64, 2, now, token=2))
-    sched.waiting.add_request(request("long", 800, 2, now - 30.0, token=1))
-    sched.waiting.begin_step()
-    assert sched.waiting.peek_request().request_id == "short"
-    sched.waiting.add_request(request("older", 900, 2, now - 90.0, token=3))
-    sched.waiting.add_request(request("oldest", 2000, 2, now - 120.0, token=4))
-    sched.waiting.begin_step()
-    assert [r.request_id for r in sched.waiting][:2] == ["oldest", "older"]
-    # A realtime request still goes first.
-    sched.waiting.add_request(request("call", 400, 0, now, token=5))
-    sched.waiting.begin_step()
-    assert sched.waiting.peek_request().request_id == "call"
-
-
-def test_a_step_refreshes_few_counts_and_none_beside_a_call(serve, model, monkeypatch):
-    """A step counts at most REFRESH_PER_STEP requests, the never counted first, and none while a call waits or runs."""
+def test_a_step_counts_little_and_nothing_beside_a_call(serve, model, monkeypatch):
+    """A step counts at most COUNTS_PER_STEP requests, the never counted first, and none while a call waits."""
     sched = make(serve, model)
     calls = []
     monkeypatch.setattr(
@@ -240,7 +267,7 @@ def test_a_step_refreshes_few_counts_and_none_beside_a_call(serve, model, monkey
     assert sched.waiting.peek_request().request_id == "call"
 
 
-def test_a_running_call_or_an_announced_turn_stops_the_refresh(serve, model, monkeypatch):
+def test_a_running_call_or_an_announced_turn_stops_the_counts(serve, model, monkeypatch):
     sched = make(serve, model)
     calls = []
     monkeypatch.setattr(
@@ -261,24 +288,16 @@ def test_a_running_call_or_an_announced_turn_stops_the_refresh(serve, model, mon
     assert calls == ["agent"]
 
 
-def test_the_order_stands_for_a_step(serve, model):
-    """The waiting loop peeks a request and pops it later in the step: what changes meanwhile moves nothing until the
-    next step."""
+def test_the_head_holds_until_it_is_popped(serve, model):
+    """The waiting loop peeks a request and pops it later: a request preempted in between does not take its place."""
     sched = make(serve, model)
-    now = time.time()
-    sched.waiting.add_request(request("a", 64, 2, now, token=1))
-    sched.waiting.add_request(request("b", 800, 2, now, token=2))
+    in_debt(sched)
+    sched.waiting.add_request(request("b", 400, 2, 1.0, token=2))
     sched.waiting.begin_step()
     peeked = sched.waiting.peek_request()
-    assert peeked.request_id == "a"
-    sched.waiting._cached["b"] = (
-        time.monotonic(),
-        800,
-    )  # b has nothing left: the next step's order differs
+    sched.waiting.prepend_request(request("a", 64, 2, 2.0, token=1))
     assert sched.waiting.peek_request() is peeked and sched.waiting.pop_request() is peeked
-    sched.waiting.add_request(peeked)
-    sched.waiting.begin_step()
-    assert sched.waiting.peek_request().request_id == "b"
+    assert sched.waiting.peek_request().request_id == "a"
 
 
 def test_schedule_fixes_the_order_each_step(serve, model, monkeypatch):
@@ -302,11 +321,10 @@ def test_make_room_sees_a_lower_priority_anywhere_in_the_queue(serve, model):
     assert not sched._has_lower_priority_than(sched.waiting, 2)
 
 
-@pytest.mark.parametrize("max_wait_s", [1, 10**10])
-def test_it_runs_as_a_queue_in_the_scheduler(serve, model, max_wait_s):
-    """Every request ends, whatever the order (the requests arrived at the epoch's first seconds: past a bound of 1 s,
-    within one of 10**10), and a request removed while waiting leaves no state behind."""
-    sched = make(serve, model, max_wait_s=max_wait_s)
+@pytest.mark.parametrize("share", [0.05, 0.5])
+def test_it_runs_as_a_queue_in_the_scheduler(serve, model, share):
+    """Every request ends, whatever the share, and one removed while waiting leaves no state behind."""
+    sched = make(serve, model, share=share)
     reqs = [
         request(f"r{i}", 64 * (1 + i % 5), 2 + i % 2, float(i), token=i + 1, max_tokens=2)
         for i in range(12)
@@ -320,9 +338,8 @@ def test_it_runs_as_a_queue_in_the_scheduler(serve, model, max_wait_s):
             break
         step(sched)
     assert all(r.is_finished() for r in reqs)
-    assert not sched.waiting
     step(sched)
-    assert not sched.waiting._keys and not sched.waiting._cached
+    assert not sched.waiting and not sched.waiting._counted and not sched.waiting._taken
 
 
 def test_it_runs_beside_make_rooms_preemption(serve, model):
@@ -339,12 +356,12 @@ def test_it_runs_beside_make_rooms_preemption(serve, model):
         max_num_batched_tokens=128,
         long_prefill_token_threshold=64,
         prefix_caching=True,
-        additional={"flatshare_queue": {"max_wait_s": NEVER}},
+        additional={"flatshare_queue": {"oldest_share": 0.25}},
     )
     pending = TR.pressure_workload()
     reqs = [req for _, req in pending]
     preempted = 0
-    for n in range(8 * TR.STEPS):  # 1,123 steps here; vLLM's own queue, 1,062
+    for n in range(8 * TR.STEPS):
         while pending and pending[0][0] == n:
             sched.add_request(pending.pop(0)[1])
         preempted += len(step(sched).preempted_req_ids or ())
@@ -352,48 +369,19 @@ def test_it_runs_beside_make_rooms_preemption(serve, model):
             break
     assert all(req.is_finished() for req in reqs)
     assert preempted > 0
-    assert not sched.waiting
     step(sched)
-    assert not sched.waiting._keys and not sched.waiting._cached
+    assert not sched.waiting and not sched.waiting._counted
 
 
 @pytest.mark.parametrize("workload", ["suite", "pressure"])
-def test_past_its_bound_it_schedules_as_vllms_queue(serve, model, workload):
-    """Past the bound every request goes in arrival order within its priority, which is vLLM's priority queue: with a
-    bound of 1 s, which these requests' arrival times (the epoch's first seconds) are all past, the queue schedules as
-    make-room's own queue, step for step, preemptions and skips included. Its contract with the scheduler (peek, pop,
-    prepend, removal) is vLLM's queue's."""
+def test_at_a_share_of_one_it_schedules_as_vllms_queue(serve, model, workload):
+    """With the whole prefill going to the longest wait the order is arrival within a priority, vLLM's own: the queue
+    then schedules as vLLM's, step for step, preemptions and skips included, so its contract with the scheduler (peek,
+    pop, prepend, removal) is vLLM's queue's. The negative control: at a quarter the schedule differs."""
     import test_trace as TR
 
-    requests = {"suite": TR.T.workload, "pressure": TR.pressure_workload}[workload]
-    seen = [
-        TR.trace(
-            scheduler(
-                serve.AsyncScheduler,
-                model,
-                48,
-                dict(SWITCHES),
-                max_num_batched_tokens=128,
-                long_prefill_token_threshold=64,
-                prefix_caching=True,
-                additional=additional,
-            ),
-            requests(),
-            sync=True,
-        )
-        for additional in (None, {"flatshare_queue": {"max_wait_s": 1}})
-    ]
-    first = next((i for i, (a, b) in enumerate(zip(*seen, strict=True)) if a != b), None)
-    assert first is None, (
-        f"first divergence at step {first}: {seen[0][first]} against {seen[1][first]}"
-    )
-    if workload == "pressure":
-        # Its waiting agents of one priority do not compete in the 240 traced steps, so both orders schedule alike
-        # there (they part later: all its requests end at step 1,123 against 1,062 for vLLM's queue).
-        return
-    # The negative control: within the bound's reach (10**10 s), the order is by what is left, and the schedule differs.
-    ordered = TR.trace(
-        scheduler(
+    def trace(share):
+        sched = scheduler(
             serve.AsyncScheduler,
             model,
             48,
@@ -401,12 +389,17 @@ def test_past_its_bound_it_schedules_as_vllms_queue(serve, model, workload):
             max_num_batched_tokens=128,
             long_prefill_token_threshold=64,
             prefix_caching=True,
-            additional={"flatshare_queue": {"max_wait_s": NEVER}},
-        ),
-        requests(),
-        sync=True,
-    )
-    assert ordered != seen[0]
+        )
+        if share is not None:
+            sched.waiting = serve.flatshare_queue.CacheAwareQueue(sched, share)
+        return TR.trace(sched, requests(), sync=True)
+
+    requests = {"suite": TR.T.workload, "pressure": TR.pressure_workload}[workload]
+    vllms, whole = trace(None), trace(1.0)
+    first = next((i for i, (a, b) in enumerate(zip(vllms, whole, strict=True)) if a != b), None)
+    assert first is None, f"first divergence at step {first}: {vllms[first]} against {whole[first]}"
+    if workload == "suite":  # the pressure workload's waiting agents of one priority do not compete
+        assert trace(0.25) != vllms
 
 
 def test_the_effective_file_records_the_queue_installed(serve, model, tmp_path, monkeypatch):
@@ -415,19 +408,19 @@ def test_the_effective_file_records_the_queue_installed(serve, model, tmp_path, 
 
     path = tmp_path / "engine-effective.json"
     monkeypatch.setenv("FLATSHARE_ENGINE_EFFECTIVE", str(path))
-    make(serve, model, max_wait_s=120)
+    make(serve, model)
     written = json.loads(path.read_text())
     assert written["queue"] == {
-        "max_wait_s": 120,
+        "oldest_share": 0.25,
         "waiting_queue": "flatshare_queue.CacheAwareQueue",
     }
-    # The negative control: without the table, vLLM's queue, written as off.
+    # The negative control: without the table, vLLM's queue, written as a share of 1.
     scheduler(serve.AsyncScheduler, model, 512, dict(SWITCHES), max_model_len=4096)
-    assert json.loads(path.read_text())["queue"]["max_wait_s"] == 0
+    assert json.loads(path.read_text())["queue"]["oldest_share"] == 1
 
 
-def test_a_request_holding_kv_stops_the_refresh(serve, model, monkeypatch):
-    """A call whose KV load is done waits in kv_holding_waiting, not in the queue: it stops the refresh as well."""
+def test_a_call_holding_kv_stops_the_counts(serve, model, monkeypatch):
+    """A call whose KV load is done waits in kv_holding_waiting, not in the queue: it stops the counts as well."""
     sched = make(serve, model)
     calls = []
     monkeypatch.setattr(

@@ -38,10 +38,8 @@ class Response:
         status: int,
         lines: list[bytes] | None = None,
         error: Exception | None = None,
-        payload=None,
     ):
         self.status, self.lines, self.error = status, lines or [], error
-        self.payload = payload
 
     async def __aenter__(self):
         if self.error is not None:
@@ -53,9 +51,6 @@ class Response:
 
     async def read(self) -> bytes:
         return b""
-
-    async def json(self):
-        return self.payload
 
     def raise_for_status(self):
         if self.status >= 400:
@@ -167,22 +162,54 @@ def test_an_agent_stops_at_its_first_failed_request(tail, box):
         assert ran is False and not session.responses
 
 
-def completion(prompt, output):
-    return {
-        "choices": [{"finish_reason": "length"}],
-        "usage": {"prompt_tokens": prompt, "completion_tokens": output},
-    }
+def completion(prompt, output, **details) -> list[bytes]:
+    """An agent's stream as vLLM sends it: its text, its finish, then its usage."""
+    usage = {"prompt_tokens": prompt, "completion_tokens": output, **details}
+    chunks = [
+        {"choices": [{"text": " t", "finish_reason": None}]},
+        {"choices": [{"text": "", "finish_reason": "length"}]},
+        {"choices": [], "usage": usage},
+    ]
+    return [f"data: {json.dumps(chunk)}\n".encode() for chunk in chunks] + [b"data: [DONE]\n"]
 
 
 @pytest.mark.parametrize(
-    "incomplete", [completion(91, 7), completion(91, True), {}, {"error": "failed"}]
+    "incomplete",
+    [
+        completion(91, 7),
+        completion(91, True),
+        [b"data: [DONE]\n"],
+        [b'data: {"error": "failed"}\n'],
+    ],
 )
 def test_agent_work_counts_engine_usage_for_completed_requests(tail, box, monkeypatch, incomplete):
     monkeypatch.setattr(tail, "AGENT_THINK_S", (0, 0))
     work = tail.AgentWork()
-    session = Session(Response(200, payload=completion(79, 48)), Response(200, payload=incomplete))
+    session = Session(Response(200, completion(79, 48)), Response(200, incomplete))
     assert not asyncio.run(tail.agent(session, box, 100, float("inf"), False, work))
-    assert work == tail.AgentWork(requests=1, prompt_tokens=79, output_tokens=48)
+    assert (work.requests, work.prompt_tokens, work.output_tokens) == (1, 79, 48)
+    assert work.cached_tokens is None and not work.unserved
+
+
+def test_agent_waits_include_the_one_the_run_ends(tail, box, monkeypatch):
+    """The engine reports 60 of 80 tokens cached on the first request. The second is still waiting at the deadline."""
+    monkeypatch.setattr(tail, "AGENT_THINK_S", (0, 0))
+
+    class Waiting(Response):
+        async def __aenter__(self):
+            await asyncio.sleep(60)
+
+    work = tail.AgentWork()
+    details = {"prompt_tokens_details": {"cached_tokens": 60}}
+    session = Session(Response(200, completion(80, 48, **details)), Waiting(200))
+    assert asyncio.run(tail.agent(session, box, 100, time.monotonic() + 0.2, False, work))
+    assert (work.requests, work.unserved, len(work.waits_s)) == (1, 1, 2)
+    assert work.waits_s[0] < 0.1 < work.waits_s[1]
+    assert re.fullmatch(
+        r"agents' first tokens: mean 0\.1 p50 0\.1 p90 0\.[12] max 0\.2 s, 1 still waiting at the end;"
+        r" 25\.0% of the prompt computed",
+        work.waited(),
+    )
 
 
 def test_a_hint_cannot_schedule_a_turn_past_the_end_of_the_run(tail, box, monkeypatch):
@@ -207,7 +234,7 @@ def test_the_summary_counts_failed_turns_at_the_timeout_and_stopped_agents(tail)
 def prompts(tail, monkeypatch, engine, seed: int, fresh: bool, requests: int) -> list[int]:
     """The prompt lengths an agent sends, its first ``requests`` requests answered and the next one failed."""
     monkeypatch.setattr(tail, "AGENT_THINK_S", (0, 0))
-    session = Session(*[Response(200, payload=completion(91, 48))] * requests, Response(503))
+    session = Session(*[Response(200, completion(91, 48))] * requests, Response(503))
     assert not asyncio.run(tail.agent(session, engine, seed, float("inf"), fresh, tail.AgentWork()))
     assert {body["model"] for body in session.bodies} == {engine.model}
     return [len(body["prompt"]) for body in session.bodies[:requests]]
@@ -341,7 +368,10 @@ def test_a_run_prints_what_the_renderer_reads(tail, monkeypatch, capsys):
     assert int(summary[1]) == len(turns) >= 4 and summary.groups()[1:] == ("0", "0", "12")
     assert re.match(
         r"^agents: \d+ requests in 1 s, [\d.]+ a second, with [\d,]+ prompt and [\d,]+ output",
-        lines[-2],
+        lines[-3],
+    )
+    assert re.match(
+        r"^agents' first tokens: mean [\d.]+ p50 .* still waiting at the end$", lines[-2]
     )
     calls = [body for body in engine.bodies if "messages" in body]
     assert {body["max_tokens"] for body in calls} == {16} and not any(
@@ -362,10 +392,14 @@ def test_whole_replies_on_a_short_context(tail, monkeypatch, capsys):
     assert turns and all(
         re.search(r"ttft +\d+ ms, 16 tokens +\d+ ms, 40 tokens +\d+ ms$", line) for line in turns
     )
-    assert re.match(r"^replies: \d+ turns, 16 tokens p50 \d+ .* 40 tokens p50 \d+ ", lines[-3])
-    assert lines[-4] == f"reply outcomes: 0 of {len(turns)} turns missed 40 tokens"
+    assert re.match(r"^replies: \d+ turns, 16 tokens p50 \d+ .* 40 tokens p50 \d+ ", lines[-4])
+    assert lines[-5] == f"reply outcomes: 0 of {len(turns)} turns missed 40 tokens"
     assert lines[-1].endswith("; agents: 0 of 13 stopped early") and engine.rejected == 0
     calls = [body for body in engine.bodies if "messages" in body]
+    assert all(
+        body["truncate_prompt_tokens"] == 16344 and body["truncation_side"] == "left"
+        for body in calls
+    )
     assert all(body["max_tokens"] == 40 and body["ignore_eos"] for body in calls)
 
 
@@ -420,3 +454,24 @@ def test_cli_requires_a_finite_run(tail, monkeypatch, capsys, options):
         tail.cli()
     assert error.value.code == 2
     assert "must be a finite" in capsys.readouterr().err
+
+
+def test_round_seed_replays_the_same_work_without_changing_default(tail, box):
+    def first(seed):
+        session = Session(Response(503))
+        assert not asyncio.run(
+            tail.agent(session, box, 101, float("inf"), True, tail.AgentWork(), round_seed=seed)
+        )
+        return session.bodies[0]["prompt"]
+
+    assert first(7) == first(7)
+    assert first(7) != first(8) and first(7) != first(0)
+
+
+def test_oversized_voice_reply_stops_before_dispatch(tail, monkeypatch):
+    from fake_engine import FakeEngine
+
+    engine = FakeEngine(max_model_len=4096)
+    with pytest.raises(ValueError, match="no room"):
+        run(tail, monkeypatch, engine, 1.0, 1, False, 4096)
+    assert not engine.bodies

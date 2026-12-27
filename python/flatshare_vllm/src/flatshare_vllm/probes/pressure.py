@@ -42,16 +42,22 @@ CALL = (
 )
 
 
+def decode_tokens(max_model_len: int) -> int:
+    """Keep at least half of a short context available for prefill."""
+    return min(DECODE_TOKENS, max_model_len // 2)
+
+
 def background(
     case: str, num_gpu_blocks: int, block_size: int, max_model_len: int
 ) -> tuple[int, int]:
     """The priority-2 requests' count and prompt tokens, for a pool of ``num_gpu_blocks`` blocks as vLLM reports it
     (its null block included) and a context of ``max_model_len`` tokens. A prompt leaves room in the context for its
     decoded tokens; where the fewest requests could not, more of them share the same blocks."""
-    longest = (max_model_len - DECODE_TOKENS) // block_size  # the most blocks a prompt may take
+    decode = decode_tokens(max_model_len)
+    longest = (max_model_len - decode) // block_size
     if longest < 1:
         raise ValueError(
-            f"a context of {max_model_len} tokens leaves no room for {DECODE_TOKENS} decoded tokens"
+            f"a context of {max_model_len} tokens leaves no room for {decode} decoded tokens"
         )
     if case == "kv":
         fill = num_gpu_blocks - 1 - FREE_TOKENS // block_size  # less vLLM's null block
@@ -159,7 +165,7 @@ async def main(address: str, case: str, reply: int | None, seed: int | None = No
             {
                 "model": model,
                 "prompt": [rng.choice(engine.token_ids) for _ in range(prompt_tokens)],
-                "max_tokens": DECODE_TOKENS,
+                "max_tokens": decode_tokens(engine.max_model_len),
                 "ignore_eos": True,
                 "priority": 2,
             }
@@ -179,6 +185,12 @@ async def main(address: str, case: str, reply: int | None, seed: int | None = No
             response.raise_for_status()
             voice_tokens = (await response.json())["count"]
 
+        output = reply or 2 * FIRST_TOKENS
+        if voice_tokens + output > engine.max_model_len:
+            raise ValueError(
+                f"voice prompt ({voice_tokens}) and reply ({output}) exceed the "
+                f"{engine.max_model_len}-token context"
+            )
         if case == "kv" and voice_tokens <= FREE_TOKENS:
             raise ValueError(
                 f"the voice prompt ({voice_tokens} tokens) fits inside the KV headroom"
@@ -192,11 +204,11 @@ async def main(address: str, case: str, reply: int | None, seed: int | None = No
                 await asyncio.gather(*(event.wait() for event in started))
 
             state = await wait_for_pressure(session, engine, case, tasks, started)
-            body = {"model": model, "messages": messages, "priority": 0}
-            if reply is None:
-                marks, body["max_tokens"] = (FIRST_TOKENS,), 2 * FIRST_TOKENS
-            else:
-                marks, body["max_tokens"], body["ignore_eos"] = (FIRST_TOKENS, reply), reply, True
+            body = {"model": model, "messages": messages, "priority": 0, "max_tokens": output}
+            marks = (FIRST_TOKENS,)
+            if reply is not None:
+                marks += (reply,)
+                body["ignore_eos"] = True
             decoding_at_dispatch = sum(event.is_set() for event in started)
             ttft, *marked = await stream(session, url, "/v1/chat/completions", body, marks)
             if reply is not None and marked[-1] is None:
