@@ -1,48 +1,37 @@
 #!/usr/bin/env python3
-"""host.py: one host that is both the GPU node and the control host (single-host mode, docs/HARDWARE.md).
+"""host.py: sets up, checks and warms one host that is both GPU node and control host (deploy/a100/README.md).
 
-    host.py env NODE                  write NODE/env.sh, which every command on this host sources (the supervisor)
-    host.py units NODE                link the node's units and cyan's into the user manager, with this host's drop-ins
-    host.py config NODE               write the control plane's configuration, keeping what exists
-    host.py jit-check NODE [--arch X.Y]   build FlashInfer's sampling module as the engine's first start would
-    host.py preflight NODE [--gpu] [--out FILE]   check the host; write NODE/preflight.json
-    host.py warm NODE [--configs FILE]    start the engine once per compile configuration; write cache/warm.json
-    host.py with-engine-env NODE CMD...   run CMD with the engine unit's environment (profile.py check-vllm)
+    host.py env NODE                     write NODE/env.sh, which every command on this host sources
+    host.py supervisor NODE              print what runs the units: systemd or flatshare-svc
+    host.py units NODE                   link the GPU units and the control plane's, with this host's drop-ins
+    host.py config NODE                  write the control plane's configuration, keeping what exists
+    host.py jit-check NODE [--arch X.Y] [--if-stale]
+                                         build FlashInfer's sampler as the engine's first start would
+    host.py preflight NODE [--gpu] [--out FILE]
+                                         check the host, and write NODE/preflight.json
+    host.py warm NODE [--configs FILE]   start the engine once per compile configuration, and write cache/warm.json
+    host.py warmed NODE                  whether each of them has started
+    host.py headers PYTHON               whether PYTHON has Python.h
+    host.py with-engine-env NODE CMD...  run CMD with the engine unit's environment
 
-NODE is the node's directory as deploy/a100/bootstrap.sh makes it: profile.py's rendering (node.json, the engine and
-STT configs, the GPU units) and host.json, the host's facts (profile.py detect).
+deploy/a100/bootstrap.sh runs them, and benchmarks/a100/run.sh `warmed`. NODE is the node's directory, ~/flatshare/node:
+what profile.py renders, with host.json, the host's facts.
 
-`env` writes NODE/env.sh: nothing where systemd's user manager, outliving the session (lingering), runs the units; else
-deploy/bin/flatshare-svc runs them, and env.sh puts its systemctl and journalctl shims first on PATH and gives
-XDG_RUNTIME_DIR flatshare-svc's own directory where the session has none. FLATSHARE_SUPERVISOR=flatshare-svc makes
-flatshare-svc run them where systemd could (a host whose kernel refuses the voice plane's namespace, with no sudo to
-allow it: the voice plane then runs in the host's namespace, degraded, where under systemd the preflight refuses), and
-env.sh keeps the choice; FLATSHARE_SUPERVISOR=auto (or unset) lets the host's facts decide. `units` links the node's GPU
-units and cyan's control-plane units (deploy/cyan/systemd: the gateway and its socket unit, LiveKit, the voice-plane
-namespace and the voice worker; no tunnel, flatshare-tunnel@, since the GPU servers are this host's) into
-~/.config/systemd/user, with drop-ins it writes into NODE/single-host: the cores of the node's core plan for the gateway
-and the voice plane; the voice worker's STT and TTS on this host's own sockets ($XDG_RUNTIME_DIR/flatshare/stt.sock and
-tts.sock, where cyan has the tunnel's phastform-stt.sock and -tts.sock); the voice plane in the host's network namespace
-where unprivileged user namespaces are refused; and the vad-turns worker variant, which E2 points need. `config` writes
-~/.config/flatshare: gateway.toml from deploy/cyan/gateway.example.toml with the upstream on the engine's own socket,
-the voice plane's socket under this host's runtime directory and the digests of new tenant keys (kept in
-gateway-keys.env), livekit.env, the cache-salt secret, the metrics key, and e2-host.toml, which points flatshare-bench
-e2 run at the engine's and the gateway's sockets, the core plan's load-generator cores, the node's profile and its
-preflight. Secrets are written once, mode 600, and never replaced.
+FLATSHARE_SUPERVISOR says what runs the units. `auto`, the default, is systemd's user manager where it outlives the
+session and flatshare-svc elsewhere, and `flatshare-svc` is that even where systemd could. env.sh keeps the choice.
 
-`jit-check` builds FlashInfer's top-k/top-p sampler, the kernel the engine JIT-compiles at its first start on this
-card (vLLM 0.32.0 samples with FlashInfer on CUDA cards of more than 16 SMs), with the engine unit's environment and
-the GPU's architecture, into the engine's own FlashInfer workspace: a check of the compiler, its headers and the link
-that needs no GPU, and so runs before the billed clock. `preflight` checks what the campaign depends on
-(docs/HARDWARE.md, the preflight): each check ok, degraded with a named reason and what that changes in what results
-mean, refused, or pending (it needs the GPU or the engine's first start); with --gpu it also runs the checks that
-need the card. `warm` starts
-the GPU units once per compile configuration the campaign uses (vLLM's compile cache is keyed by the step cap, not
-by the scheduler class, so make-room shares the frozen engine's), each to ready, and keeps each start's time, the
-engine log's kernel, attention and cache lines, /server_info's scheduler and /metrics' cache geometry, with the
-measurement drop-in on (variant.sh measure on: /server_info is a development route).
+`units` writes this host's drop-ins into NODE/single-host. They give the gateway and the voice plane their cores, point
+the voice worker at this host's own speech servers, and put every server in the host's network namespace where the
+kernel refuses unprivileged user namespaces.
 
-Standard library only, so that it runs before any venv exists.
+`config` writes ~/.config/flatshare: gateway.toml, the tenants' keys, LiveKit's key, the cache-salt secret, the metrics
+key, and e2-host.toml, which describes this host to flatshare-bench e2 run. A key or secret is written once, mode 600,
+and never replaced.
+
+Exit status: 1 when a check is refused, a build or a start fails, or `warmed` or `headers` finds something missing, and
+2 when a command cannot run, such as on a directory that is no rendered node.
+
+Needs only Python's standard library, so that it runs before any environment exists.
 """
 
 from __future__ import annotations
@@ -73,7 +62,7 @@ GIB = 1 << 30
 
 
 def _profile_module():
-    """deploy/profile.py, once (the tests load it by the same name)."""
+    """deploy/profile.py as a module, loaded once and by the name that the tests use too."""
     if module := sys.modules.get("flatshare_profile"):
         return module
     spec = importlib.util.spec_from_file_location("flatshare_profile", DEPLOY / "profile.py")
@@ -92,20 +81,18 @@ CONTROL = (
     "flatshare-voicenet.service",
     "flatshare-voice-worker.service",
 )
-"""cyan's units that a single host runs beside the GPU node's: not SMG (E2 arm 8b's), nor a tunnel (flatshare-tunnel@),
-since the control plane reaches this host's GPU servers on their own sockets."""
+"""The control host's units that a single host runs. It needs no tunnel, since the GPU servers' sockets are its own."""
 WORKER_VARIANTS = ("vad-turns",)
-"""cyan's worker variants linked for good: every E2 point runs with fixed endpointing (ops/RUNBOOK.md)."""
+"""The voice worker's variants that are always linked: the evaluation runs with fixed endpointing."""
 SUPERVISORS = ("auto", "flatshare-svc", "systemd")
-"""FLATSHARE_SUPERVISOR's values: auto, the host's facts decide; flatshare-svc, deploy/bin/flatshare-svc runs the units
-where systemd could. env.sh records the supervisor a stage chose, flatshare-svc or systemd, which the later stages keep
-(bootstrap.sh)."""
+"""FLATSHARE_SUPERVISOR's values. An operator gives auto or flatshare-svc, and env.sh records what a stage chose,
+flatshare-svc or systemd, for the later stages."""
 PRIVATE_SERVERS = ("flatshare-engine.service", "flatshare-stt.service", "flatshare-tts.service")
-"""The GPU node's servers, each of which deploy/bin/in-private-net runs in a network namespace of its own."""
+"""The GPU servers, each of which deploy/bin/in-private-net runs in a network namespace of its own."""
 UNITS = ("flatshare.target", *PRIVATE_SERVERS, *CONTROL)
-"""Every unit of this host's: the GPU node's and the control plane's."""
+"""Every unit of this host."""
 GATEWAY_URL = "http://127.0.0.1:18080"
-"""The gateway's TCP listener, AIPerf's way in (gateway.toml's first [[listen]])."""
+"""The gateway's TCP listener, which AIPerf uses (gateway.toml's first [[listen]])."""
 WARM = (
     ("frozen", "frozen", ()),
     (
@@ -129,23 +116,22 @@ WARM = (
         ),
     ),
 )
-"""The core's compile configurations: the frozen box's 512-token step cap, vLLM's default 2,048/0, the time-equivalent
-cap (docs/HARDWARE.md's R4, its central value; T = B/2), and make-room at the PRs' values (block 3, every E2 round's
-make-room point, the batch arm's "on"), which compiles its own graphs at the box's cap: vLLM 0.32.0 hashes
-additional_config into the compile key (config/vllm.py), so make-room shares no graph with the frozen box."""
+"""The engine's configurations in the campaign, each of which compiles at its first start: the baseline's step cap of
+512 tokens, vLLM's own 2,048, the cap whose steps last on an A100 as long as the baseline's on its card (rule R4 in
+deploy/a100/README.md), and Flatshare's scheduler at the pull requests' settings. The last shares no compiled graph with
+the baseline, since vLLM 0.32.0 hashes --additional-config into the compile key."""
 ENGINE_LINES = re.compile(
     r"Selected \S+ for Fp8LinearMethod|native support for FP8|Using \S+ attention backend|"
     r"Using FlashAttention version|Using \S+ KV cache layout|cudaHostRegister|top-p & top-k sampling|"
     r"Building JIT module|torch\.compile takes|init engine .* took|Free memory on device|CUDA error"
 )
-"""The engine log's lines a warm start keeps: the linear kernel, attention backend, FlashAttention version and KV
-layout as selected, pinned memory, the sampler, the JIT and compile work and the start's own account."""
+"""The lines of the engine's log that a warm start keeps: the kernels, attention backend and KV layout that vLLM
+selected, pinned memory, the sampler, and what compiled and for how long."""
 STATUSES = ("ok", "degraded", "refused", "pending")
 SOCKET_PATH = 107
 """The longest path a Unix socket may have, in bytes: Linux's sun_path holds 108 with the NUL."""
 ZMQ_SOCKET = "flatshare/engine.zmq/" + "0" * 36
-"""The longest of the GPU units' socket paths under %t: vLLM's ZMQ sockets, which its unit keeps in a directory of
-its own (VLLM_RPC_BASE_PATH, %t/flatshare/engine.zmq, and stt.zmq for the STT), each named by a uuid4."""
+"""The longest path of a GPU unit's socket under %t: vLLM names its ZMQ sockets by a uuid4, in VLLM_RPC_BASE_PATH."""
 
 
 class HostError(Exception):
@@ -181,6 +167,8 @@ def _run(cmd: list[str], **kwargs) -> subprocess.CompletedProcess[str]:
 
 @dataclass
 class Node:
+    """A rendered node: its directory, its node.json and its host's facts."""
+
     dir: Path
     node: dict
     host: dict
@@ -209,13 +197,12 @@ class Node:
 
 
 def engine_address(host: dict) -> str:
-    """The engine's own socket, as the GPU units serve it (%t/flatshare/engine.sock), as an address."""
+    """The address of the engine's socket, %t/flatshare/engine.sock."""
     return f"unix:{runtime_dir(host) / 'flatshare' / 'engine.sock'}"
 
 
 def chosen() -> str:
-    """FLATSHARE_SUPERVISOR: auto (or unset), flatshare-svc, or the systemd that env.sh records once a stage chose
-    it."""
+    """FLATSHARE_SUPERVISOR's value, auto where it is unset."""
     value = os.environ.get("FLATSHARE_SUPERVISOR") or "auto"
     if value not in SUPERVISORS:
         raise HostError(f"FLATSHARE_SUPERVISOR is auto or flatshare-svc, not {value!r}")
@@ -223,8 +210,7 @@ def chosen() -> str:
 
 
 def overridden() -> bool:
-    """Whether flatshare-svc is chosen whatever the facts say (FLATSHARE_SUPERVISOR=flatshare-svc: the operator's
-    choice, or an earlier stage's that env.sh keeps); auto or unset lets the facts decide."""
+    """Whether FLATSHARE_SUPERVISOR chooses flatshare-svc, whatever the host's facts say."""
     return chosen() == "flatshare-svc"
 
 
@@ -234,10 +220,9 @@ def manager_usable(host: dict) -> bool:
 
 
 def supervisor(host: dict) -> str:
-    """What runs the units: deploy/bin/flatshare-svc with FLATSHARE_SUPERVISOR=flatshare-svc; the user manager with
-    FLATSHARE_SUPERVISOR=systemd (env.sh's record of an earlier stage's choice, kept even should the facts change: the
-    preflight then refuses); with auto, the user manager where the host has one that outlives the session, else
-    flatshare-svc."""
+    """What runs the units: what FLATSHARE_SUPERVISOR names, or with auto the user manager where it outlives the session
+    and flatshare-svc elsewhere. The systemd that env.sh recorded is kept even when the facts have changed since, and
+    the preflight then refuses."""
     value = chosen()
     if value == "auto":
         return "systemd" if manager_usable(host) else "flatshare-svc"
@@ -251,7 +236,8 @@ def flatshare_svc_runtime() -> Path:
 
 
 def runtime_dir(host: dict) -> Path:
-    """%t as the units will see it: XDG_RUNTIME_DIR; else systemd's /run/user/UID, or deploy/bin/flatshare-svc's own."""
+    """%t as the units will see it: XDG_RUNTIME_DIR, or else systemd's /run/user/UID or flatshare-svc's own
+    directory."""
     if value := os.environ.get("XDG_RUNTIME_DIR"):
         return Path(value)
     if supervisor(host) == "systemd":
@@ -260,11 +246,11 @@ def runtime_dir(host: dict) -> Path:
 
 
 def write_env(node: Node, home: Path | None = None) -> Path:
-    """NODE/env.sh, which every command on this host sources: under flatshare-svc its shims and runtime directory."""
+    """Writes NODE/env.sh: the supervisor, the lent GPU and the hub cache, and under flatshare-svc its shims and runtime
+    directory."""
     home = home or _home()
     path = node.dir / "env.sh"
     if supervisor(node.host) == "systemd":
-        # The choice is kept: the later stages run the units where this one did (bootstrap.sh).
         _write(
             path,
             "# Sourced before any command on this host (deploy/a100/host.py env writes it): systemd runs the units.\n"
@@ -288,7 +274,6 @@ def write_env(node: Node, home: Path | None = None) -> Path:
         "# through the systemctl and journalctl shims.",
         f"export XDG_RUNTIME_DIR=${{XDG_RUNTIME_DIR:-{run}}}",
         f"export PATH={DEPLOY / 'bin' / 'shims'}:$PATH",
-        # The choice is kept: the later stages run the units where this one did (bootstrap.sh).
         "export FLATSHARE_SUPERVISOR=flatshare-svc",
     ]
     _write(path, "\n".join(lines) + "\n" + _gpu_line(node.host))
@@ -296,15 +281,11 @@ def write_env(node: Node, home: Path | None = None) -> Path:
 
 
 def _gpu_line(host: dict) -> str:
-    """env.sh's lines naming the lent GPU, for the later stages (detect reads it) and the GPU sampler, and the hub
-    cache the units read, for the later stages and every script that loads a model's files."""
-    # Its UUID once the facts chose it; before the card is visible, the operator's FLATSHARE_GPU_ID as given, which the
-    # gpu stage's facts resolve.
+    """env.sh's lines for the lent GPU, for measuring on a MIG slice, and for the hub cache that the units read."""
+    # The GPU's UUID, or before the card is visible what the operator gave, which the gpu stage resolves.
     chosen = lent_gpu(host) or (None if host.get("gpu") else os.environ.get("FLATSHARE_GPU_ID"))
     lines = f"export FLATSHARE_GPU_ID={chosen}\n" if chosen else ""
-    if (
-        os.environ.get("FLATSHARE_ALLOW_MIG") == "1"
-    ):  # the operator's choice to measure on a MIG slice
+    if os.environ.get("FLATSHARE_ALLOW_MIG") == "1":
         lines += "export FLATSHARE_ALLOW_MIG=1\n"
     if cache := host.get("hf_hub_cache"):
         lines += f"export HF_HUB_CACHE={shlex.quote(cache)}\n"
@@ -312,8 +293,8 @@ def _gpu_line(host: dict) -> str:
 
 
 def active_elsewhere(host: dict) -> tuple[str, list[str]]:
-    """The supervisor that does not run this host's units, and those of its units that run under it: an earlier
-    stage's, which a split control plane leaves (the gateway's port held by one, the journal read from the other)."""
+    """The supervisor that should not run this host's units, and those that run under it all the same, which an earlier
+    stage left there."""
     if supervisor(host) == "systemd":
         other = "flatshare-svc"
         command = [sys.executable, str(DEPLOY / "bin" / "flatshare-svc"), "systemctl"]
@@ -336,8 +317,8 @@ def active_elsewhere(host: dict) -> tuple[str, list[str]]:
 
 
 def drop_ins(node: Node) -> dict[str, str]:
-    """This host's drop-in for each unit that needs one: the control plane's cores and, where the kernel refuses
-    unprivileged user namespaces, the voice plane's and the GPU servers' mark for the host's network namespace."""
+    """This host's drop-in for each unit that needs one: the control plane's cores, the voice worker's speech servers,
+    and the host's network namespace where the kernel refuses unprivileged user namespaces."""
     plan = node.plan
     header = "# Single host (deploy/a100/host.py units, from the node's core plan in node.json).\n"
     cores = lambda cpus: f"CPUAffinity=\nCPUAffinity={cpus}\n"  # noqa: E731
@@ -367,7 +348,7 @@ def drop_ins(node: Node) -> dict[str, str]:
 
 
 def install_units(node: Node, units: Path | None = None, systemctl: str = "systemctl") -> list[str]:
-    """Links the units and the drop-ins; returns the links made."""
+    """Links the units and their drop-ins, and returns the links."""
     units = units or _home() / ".config" / "systemd" / "user"
     links: list[tuple[Path, Path]] = []
     for path in sorted((node.dir / "systemd").iterdir()):
@@ -385,14 +366,13 @@ def install_units(node: Node, units: Path | None = None, systemctl: str = "syste
         links.append((conf, units / "flatshare-voice-worker.service.d" / f"variant-{variant}.conf"))
     for target, link in links:
         _link(target, link)
-    # Links to units the repository no longer has (the tunnels' before flatshare-tunnel@) go, as
-    # deploy/cyan/install.sh's.
+    # A link to a unit that the repository no longer has goes.
     for link in units.glob("*"):
         if link.is_symlink() and not link.exists():
             target = Path(os.readlink(link))
             if target.parent in (CYAN / "systemd", node.dir / "systemd"):
                 link.unlink()
-    # A drop-in this host no longer needs (the voice plane's, once namespaces are allowed) goes.
+    # So does a drop-in that this host no longer needs, such as once user namespaces are allowed.
     for stale in units.glob("*.d/single-host.conf"):
         if stale.parent.name.removesuffix(".d") not in wanted:
             stale.unlink()
@@ -412,7 +392,7 @@ def _replace_once(text: str, old: str, new: str, what: str) -> str:
 
 
 def gateway_toml(home: Path, runtime: Path, keys: dict[str, str]) -> str:
-    """cyan's gateway.toml for this host: its home's files, its runtime directory's sockets, the engine's own."""
+    """gateway.toml for this host, from cyan's example: this home's files and this host's own sockets."""
     text = (CYAN / "gateway.example.toml").read_text()
     head, sep, rest = text.partition("\n\n")
     if not head.startswith("# flatshare-gateway on cyan"):
@@ -448,7 +428,7 @@ def gateway_toml(home: Path, runtime: Path, keys: dict[str, str]) -> str:
         f"unix = {json.dumps(str(runtime / 'flatshare' / 'gateway.sock'))}",
         "voice socket",
     )
-    # The rest of cyan's runtime directory, in the commented examples, is this host's too.
+    # The commented examples name cyan's runtime directory too.
     text = text.replace("/run/user/1007/", f"{runtime}/")
     for tenant in ("agents", "bench"):
         digest = hashlib.sha256(
@@ -470,7 +450,8 @@ def _read_env(path: Path) -> dict[str, str]:
 
 
 def write_config(node: Node, home: Path | None = None) -> list[str]:
-    """Writes the control plane's configuration where it is missing, and e2-host.toml; returns the files written."""
+    """Writes the control plane's configuration where it is missing, and e2-host.toml always. Returns the files
+    written."""
     home = home or _home()
     config = home / ".config" / "flatshare"
     written = []
@@ -548,8 +529,8 @@ def unit_environment(unit: Path, home: Path) -> dict[str, str]:
 
 
 def arch(node: Node, override: str | None = None) -> str:
-    """The GPU's compute capability as FlashInfer's FLASHINFER_CUDA_ARCH_LIST takes it: the card's, else the
-    profile's (before the GPU is visible)."""
+    """The compute capability to build for: ``override``, else the card's, else the profile's while no card is
+    visible."""
     cap = (
         override
         or (node.host.get("gpu") or {}).get("compute_cap")
@@ -575,7 +556,8 @@ print(json.dumps({"library": str(spec.get_library_path()), "workspace": str(env.
 
 
 def jit_check(node: Node, home: Path | None = None, cap: str | None = None) -> dict:
-    """Builds FlashInfer's sampler with the engine unit's environment; writes cache/jit-check.json."""
+    """Builds FlashInfer's sampler, which the engine compiles at its first start, with the engine unit's environment.
+    This tests the compiler, its headers and the link before there is a GPU. Writes cache/jit-check.json."""
     home = home or _home()
     unit = node.dir / "systemd" / "flatshare-engine.service"
     env = {"HOME": str(home), "LANG": "C.UTF-8"} | unit_environment(unit, home)
@@ -603,9 +585,8 @@ def jit_check(node: Node, home: Path | None = None, cap: str | None = None) -> d
 
 
 def jit_current(node: Node, home: Path | None = None) -> tuple[bool, str]:
-    """Whether cache/jit-check.json's build is for the compiler the engine unit names (its CUDA_HOME) and the card's
-    compute capability, and if not, why: the gpu stage can change both (a cu129 lock and CUDA 12.9's toolkit where
-    the stage rendered cu130; the card's own capability where the stage had the profile's)."""
+    """Whether the sampler was built with the compiler that the engine unit names now and for this card, and if not,
+    why. The gpu stage can change both."""
     home = home or _home()
     record = _json(home / "flatshare" / "cache" / "jit-check.json")
     if record is None:
@@ -642,8 +623,8 @@ class _UnixConnection(http.client.HTTPConnection):
 
 
 def _get(address: str, path: str, timeout: float = 10) -> str | None:
-    """GET ``path`` from the server at ``address`` (``http://host:port``, or ``unix:`` and its socket's path, as
-    flatshare-bench's addresses): the body of a 2xx answer, else None."""
+    """The body of a 2xx answer to GET ``path``, else None. ``address`` is http://host:port, or unix: and a socket's
+    path."""
     try:
         if address.startswith("unix:"):
             connection: http.client.HTTPConnection = _UnixConnection(
@@ -664,8 +645,8 @@ def _get(address: str, path: str, timeout: float = 10) -> str | None:
 
 
 def engine_facts(address: str) -> dict:
-    """What the running engine at ``address`` says of its scheduler and cache: async scheduling, the linear
-    backend (/server_info, the measurement drop-in's), the block size and the pool's blocks."""
+    """What the running engine says of itself: async scheduling and the linear backend, from /server_info, and the block
+    size and the number of blocks, from /metrics."""
     facts: dict = {}
     if info := _get(address, "/server_info?config_format=json"):
         try:
@@ -689,7 +670,7 @@ def engine_facts(address: str) -> dict:
 
 
 def configurations(path: Path | None) -> list[tuple[str, str, tuple[str, ...]]]:
-    """WARM, or one configuration a line from `path`: NAME VARIANT [FLAG...]; # starts a comment."""
+    """WARM, or the configurations in the file ``path``, one a line: NAME VARIANT [FLAG...], with comments after #."""
     if path is None:
         return list(WARM)
     found = []
@@ -708,8 +689,8 @@ def warm(
     home: Path | None = None,
     engine: str | None = None,
 ) -> dict:
-    """Starts the GPU units once for each configuration (variant.sh use), in order, with the measurement drop-in
-    on (variant.sh measure on); writes cache/warm.json."""
+    """Starts the engine once for each configuration, in order, and keeps each start's time, log lines and facts in
+    cache/warm.json. It turns the measurement drop-in on, since /server_info is a development route."""
     home = home or _home()
     engine = engine or engine_address(node.host)
     measure = _run(["bash", str(node.dir / "variant.sh"), "measure", "on"], timeout=2400)
@@ -826,8 +807,7 @@ def _public_addresses() -> list[str]:
 
 
 def hub_cache(host: dict, home: Path) -> Path:
-    """The Hugging Face hub cache the units read: the one the facts recorded (bootstrap.sh resolves it once, from the
-    operator's HF_HOME or HF_HUB_CACHE at the first stage); the default under HOME for facts from before."""
+    """The Hugging Face hub cache that the units read: the one in the host's facts, else the default under HOME."""
     return Path(host.get("hf_hub_cache") or home / ".cache" / "huggingface" / "hub")
 
 
@@ -842,14 +822,13 @@ DATA = {
     "weka-x32": ("*.json", "traces"),
     "callers": ("*.wav", "clips"),
 }
-"""The campaign's data under ~/flatshare/data (deploy/a100/push.sh copies them): each directory's files that the
-campaign reads, and what they are. The callers' corpus also needs its manifest.json (flatshare-voice bots reads it)."""
+"""The campaign's data under ~/flatshare/data, which deploy/a100/push.sh copies: each directory's files, and what they
+are. The callers need their manifest.json too."""
 
 
 def data_check(root: Path, data: dict[str, tuple[str, str]] | None = None) -> Check:
-    """The preflight's corpus row: every directory of ``data`` under ROOT/data holds its files, and each resolves to
-    a regular file this user can read. A copy of a workstation's links (long_traces.py links its traces by their
-    absolute paths) dangles here, and AIPerf would fail on it only at the first agent point, hours in."""
+    """Checks that every directory of ``data`` under ROOT/data holds its files, and that each is a file this user can
+    read. A link copied from the workstation dangles here, and AIPerf would fail on it only hours into the campaign."""
     found, wrong = [], []
     for name, (pattern, kind) in (DATA if data is None else data).items():
         directory = root / "data" / name
@@ -892,7 +871,7 @@ def _yaml_model(path: Path) -> tuple[str, str] | None:
 
 
 def lent_gpu(host: dict) -> str | None:
-    """The UUID of the GPU this host lends, once its facts chose one (profile.py detect, FLATSHARE_GPU_ID)."""
+    """The UUID of the GPU that this host lends, once its facts name one."""
     card = host.get("gpu") or {}
     return card.get("uuid") if card.get("chosen") else None
 
@@ -918,9 +897,9 @@ HEADERS_PROBE = (
 
 
 def python_headers(python: Path) -> tuple[bool, str] | None:
-    """Whether ``python`` has its headers (Python.h in its sysconfig include directory), which Triton compiles its
-    CUDA launcher against at the engine's first start, and that directory; None where there is no such interpreter.
-    uv's own Python has them; a system Python 3.12 has them only with its -dev package."""
+    """Whether ``python`` has Python.h, which Triton compiles against at the engine's first start, and the directory it
+    belongs in. None where there is no such interpreter. uv's own Python has it, a system's only with its -dev
+    package."""
     if not python.exists():
         return None
     try:
@@ -939,10 +918,9 @@ def _series(words: list[str], conjunction: str = "and") -> str:
 
 
 def outside_linker(node: Node, home: Path) -> tuple[str, list[str]] | None:
-    """The directory of the driver's libcuda.so.1 where the facts found that the dynamic linker does not search it
-    (profile.py detect's driver_libs: Colab's container keeps it in /usr/lib64-nvidia, which only its shells'
-    LD_LIBRARY_PATH reaches), and the GPU units whose environment does not name it on LD_LIBRARY_PATH, as theirs must,
-    having none of the operator's; None where the linker finds it, or the facts found none."""
+    """Where the dynamic linker does not search the directory of the driver's libcuda.so.1 (``driver_libs`` in the
+    host's facts): that directory, and the GPU units that do not name it on LD_LIBRARY_PATH. None where the linker finds
+    the library, or the facts found none."""
     libs = node.host.get("driver_libs") or {}
     if not libs.get("path") or libs.get("linker"):
         return None
@@ -959,7 +937,7 @@ TORCH_PROBE = (
     "print(torch.version.cuda, torch.cuda.get_device_name(0), torch.cuda.get_device_capability(0))"
 )
 NO_DRIVER = "Found no NVIDIA driver"
-"""torch's error where the CUDA runtime cannot load the driver's libcuda.so.1 (cudaDriverGetVersion gives 0)."""
+"""What torch says where the CUDA runtime cannot load the driver's libcuda.so.1."""
 
 
 def torch_on_gpu(node: Node, home: Path) -> tuple[bool, str]:
@@ -984,7 +962,7 @@ def preflight(
     data: dict[str, tuple[str, str]] | None = None,
     gateway_url: str = GATEWAY_URL,
 ) -> list[Check]:
-    """Every check, in docs/HARDWARE.md's order (the preflight)."""
+    """Every check. deploy/a100/README.md#the-preflight says what each one means for the results."""
     home = home or _home()
     root = home / "flatshare"
     host, values = node.host, node.node["values"]
@@ -1017,9 +995,8 @@ def preflight(
                 "vLLM 0.32.0 needs compute capability 7.5 or newer",
             )
         else:
-            # The path is the kernel the engine's start selected; before a start, the one the card is expected to
-            # take: vLLM 0.32.0's block-FP8 kernels ahead of Marlin need sm90, so below it this checkpoint goes to
-            # Marlin's W8A16 (kernels/linear/__init__.py), from it to FP8 W8A8.
+            # The kernel the engine's start selected, or before a start the expected one: in vLLM 0.32.0 this checkpoint
+            # takes FP8 W8A8 from sm90 on, and Marlin's W8A16 below it.
             selected = kernel.group(1) if kernel else None
             expected = "" if selected else ", expected (the engine's first start shows its kernel)"
             effect = "within-card comparisons unchanged; across cards only in regime coordinates"
@@ -1085,8 +1062,8 @@ def preflight(
     value = f"driver {card.get('driver') or 'not seen'}, {path or 'no install path'}" + (
         f" (venv: {built})" if built else ""
     )
-    # The driver's libraries where the linker does not search them, which every GPU unit must name: their environment
-    # has no LD_LIBRARY_PATH of the operator's.
+    # Where the linker does not search the driver's libraries, every GPU unit must name them, since a unit does not get
+    # the operator's LD_LIBRARY_PATH.
     outside = outside_linker(node, home)
     unsearched = (
         outside
@@ -1417,7 +1394,7 @@ def preflight(
             )
     mig = card.get("mig")
     if mig and mig.lower() == "enabled":
-        # A slice is one GPU to the host, but the profile's budgets and the forecast are the whole card's.
+        # A slice looks like one GPU to the host, but the profile's memory budgets are the whole card's.
         slices = card.get("mig_devices") or []
         off = "turn MIG off (nvidia-smi -mig 0, root and a GPU reset)"
         if len(slices) == 1:
@@ -1506,9 +1483,8 @@ def preflight(
             "the voice plane in a network namespace of its own, and each GPU server in one of its own",
         )
     else:
-        # The voice plane in the host's namespace, under either supervisor: smoke.sh's listener audit
-        # (deploy/bin/audit-listeners) accepts what it holds there by the FLATSHARE_VOICENET=host that in-voicenet marks
-        # its processes with, and refuses anything else of ours, as it does in the namespaced path.
+        # The voice plane then runs in the host's namespace, where the listener audit accepts what it holds by the
+        # FLATSHARE_VOICENET=host that in-voicenet sets for its processes.
         public = _public_addresses()
         add(
             "User namespaces",
@@ -1530,7 +1506,7 @@ def preflight(
             "bootstrap.sh stage)",
             "none on latency; isolation differs",
         )
-    # smoke.sh (block 0) audits the listening sockets with ss on the GPU node.
+    # smoke.sh's listener audit reads the sockets with ss.
     add(
         "Listener audit",
         "ok" if shutil.which("ss") else "refused",
@@ -1649,11 +1625,11 @@ def main(argv: list[str] | None = None) -> int:
     for name, text in (
         (
             "env",
-            "write NODE/env.sh, with the supervisor's shims where flatshare-svc runs the units",
+            "write NODE/env.sh, which every command on this host sources",
         ),
         (
             "supervisor",
-            "print what runs the units: flatshare-svc or systemd (FLATSHARE_SUPERVISOR and the facts)",
+            "print what runs the units: systemd or flatshare-svc",
         ),
         ("units", "link the units and this host's drop-ins"),
         ("config", "write the control plane's configuration"),
@@ -1679,10 +1655,13 @@ def main(argv: list[str] | None = None) -> int:
     p = commands.add_parser("warm", help="start the engine once per compile configuration")
     p.add_argument("node", type=Path, help=node_help)
     p.add_argument(
-        "--configs", type=Path, help="NAME VARIANT [FLAG...] lines instead of the core's three"
+        "--configs",
+        type=Path,
+        help="a file of NAME VARIANT [FLAG...] lines, in place of the campaign's",
     )
     p = commands.add_parser(
-        "warmed", help="whether every core compile configuration started (exit status 1 if not)"
+        "warmed",
+        help="whether each of the campaign's configurations started (exit status 1 if not)",
     )
     p.add_argument("node", type=Path, help=node_help)
     p = commands.add_parser("headers", help="whether PYTHON has Python.h (exit status 1 if not)")

@@ -6,7 +6,7 @@ Documentation=https://github.com/StevenWang-CY/flatshare/blob/main/ops/RUNBOOK.m
 Type=exec
 ExecStartPre=/usr/bin/install -d -m 0700 %t/flatshare
 ExecStart=%h/flatshare/src/deploy/bin/voicenet-holder %t/flatshare/voicenet.pid
-# Started means the pid file exists, so units that enter the namespace never race its creation.
+# The unit counts as started once the pid file exists, so that no other unit enters the namespace before it is there.
 ExecStartPost=/usr/bin/timeout 10 /bin/sh -c 'until [ -s "$0" ]; do sleep 0.1; done' %t/flatshare/voicenet.pid
 ExecStopPost=/usr/bin/rm -f %t/flatshare/voicenet.pid
 Restart=on-failure

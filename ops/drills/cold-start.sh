@@ -31,9 +31,9 @@ mkdir -p "$out"
 log() { echo "[$(date -u +%FT%TZ)] $*" | tee -a "$out/drill.log"; }
 
 $ssh "$gpu" 'systemctl --user is-active --quiet flatshare-engine' || { log "the engine is not running"; exit 1; }
-# The restart would break an E2 point or a drill: they hold this lock on cyan while they run. The check is advisory:
+# The restart would break a measurement or a drill: they hold this lock on cyan while they run. The check is advisory:
 # the lock is not held through the restart, so start nothing else meanwhile.
-$ssh "$cyan" 'flock -n ~/flatshare/runs/.flatshare-bench-e2.lock true' || { log "an E2 point or a drill is running"; exit 1; }
+$ssh "$cyan" 'flock -n ~/flatshare/runs/.flatshare-bench-e2.lock true' || { log "a measurement or a drill is running"; exit 1; }
 restore() { # with --cold: remove the drop-in and its caches, and start the engine warm, whatever happened before
   $ssh "$gpu" "rm -f $dropin && rm -rf $caches && systemctl --user daemon-reload && systemctl --user restart flatshare-engine" &&
     log "the drop-in and its caches removed; the engine restarted warm" ||

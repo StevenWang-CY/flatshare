@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
-# build-gateway.sh BUILD_HOST [OUT]: build this repository's commit of flatshare-gateway on BUILD_HOST, a Linux host with
-# rustup whose glibc is not newer than the control host's (peacock and cyan run Ubuntu 22.04), and copy it to OUT
-# (default build/flatshare-gateway-ID, ID the commit's 12-character abbreviation) beside OUT.json, its provenance: the
-# commit and its `git describe`, the build host, the toolchain (rust-toolchain.toml's, as rustc names itself), the
-# SHA-256 of Cargo.lock and of the binary, and its --version. The build is `git archive HEAD` in a directory of its
-# own, `cargo build --release --locked -p flatshare-gateway`, with a target directory kept across builds; a tree with
-# changes that the archive would not carry is refused, as deploy.sh refuses one. deploy.sh cyan --gateway OUT puts the
-# binary in cyan's release, and refuses one built from another commit. FLATSHARE_SSH is the ssh command, as for
-# deploy.sh.
+# build-gateway.sh BUILD_HOST [OUT]: builds this repository's commit of flatshare-gateway on BUILD_HOST, and copies it
+# to OUT (default build/flatshare-gateway-ID, where ID is the commit's 12-character abbreviation).
+#
+# BUILD_HOST is a Linux host with rustup, whose glibc is not newer than the control host's (cyan runs Ubuntu 22.04).
+#
+# OUT.json records the commit, the build host, the toolchain, and the SHA-256 of Cargo.lock and of the binary.
+# `deploy.sh cyan --gateway OUT` puts the binary in a release, and refuses one built from another commit.
+#
+# The build is of `git archive HEAD`, so a tree with uncommitted changes is refused. FLATSHARE_SSH is the ssh command,
+# as in deploy.sh.
 set -euo pipefail
 build_host=${1:?usage: build-gateway.sh BUILD_HOST [OUT]}
 repo=$(cd "$(dirname "$0")/.." && pwd)

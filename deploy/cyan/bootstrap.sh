@@ -1,13 +1,11 @@
 #!/usr/bin/env bash
-# bootstrap.sh: prepare cyan, the control host, once a release is deployed there: deploy/deploy.sh's release builds the
-# Python environments from the lock files (venvs/voice, flatshare-voice-worker and flatshare-voice, from
-# python/flatshare_voice/uv.lock; venvs/bench, flatshare-bench and the AIPerf plugins, from python/flatshare_bench/uv.lock;
-# venvs/smg, SMG 1.13.0 for E2's arm 8b, from requirements/smg.txt; deploy/bin/flatshare-release), which this reads
-# through ~/flatshare/venvs. Safe to re-run.
-#   bin/livekit-server                  LiveKit server 1.13.10
-#   ~/.config/flatshare/livekit.env     API key pair for the local LiveKit server and the voice worker
-#   ~/.ssh/flatshare_tunnel_{engine,stt,tts}_ed25519 the tunnel keys, one per socket of a GPU node; authorize them
-#                                       on each node with deploy/authorize-tunnel.sh
+# bootstrap.sh: prepares the control host. Deploy a release there first (deploy/deploy.sh): it builds the Python
+# environments that this uses. It can run again, and replaces no key. It writes
+#
+#   ~/flatshare/bin/livekit-server                    LiveKit server 1.13.10
+#   ~/.config/flatshare/livekit.env                   the API key pair of the LiveKit server and the voice worker
+#   ~/.ssh/flatshare_tunnel_{engine,stt,tts}_ed25519  the tunnels' keys, one for each server of a GPU node, which
+#                                                     deploy/authorize-tunnel.sh lets into each node
 set -euo pipefail
 root=$HOME/flatshare
 for env in voice bench smg; do
@@ -24,9 +22,8 @@ if ! "$root/bin/livekit-server" --version 2>/dev/null | grep -q "$livekit"; then
     tar -xz -C "$root/bin" livekit-server
 fi
 
-# The worker's models ship in its wheels (the v1-mini end-of-turn model in livekit-local-inference, Silero's ONNX
-# file in its plugin), so there is nothing to download. Check that they load offline, as flatshare-voice-worker.service
-# runs them (HF_HUB_OFFLINE=1, inside a namespace with no route out).
+# The worker's models come in its wheels (the end-of-turn model in livekit-local-inference, Silero's in its plugin).
+# Check that they load offline, since flatshare-voice-worker.service has no route out.
 HF_HUB_OFFLINE=1 "$root/venvs/voice/bin/python" -c \
   'from livekit.local_inference import init_eot; init_eot(); from livekit.plugins import silero; silero.VAD.load()'
 

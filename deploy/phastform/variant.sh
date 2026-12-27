@@ -1,29 +1,25 @@
 #!/usr/bin/env bash
-# variant.sh on|off NAME: apply or remove a variant of the frozen box, then restart it.
-# variant.sh use NAME|frozen [FLAG...]: make NAME the box's only variant (frozen: none) and FLAG... the engine's extra
-# flags, restarting only what that changes; benchmarks/e2/campaign.sh switches the box this way before each point.
-# variant.sh measure on|off: link or remove the measurement drop-in (measure/flatshare-engine.conf, vLLM's development
-# routes, which E2 and the drills read) as flatshare-engine.service.d/measure.conf, restarting a running engine when
-# that changes it. use, on and off keep it as it is.
-# A variant is a directory variants/NAME/ of systemd drop-ins, one UNIT.conf per unit it changes. Each is linked into
-# ~/.config/systemd/user/UNIT.service.d/ as variant-NAME.conf. Engine flags go into a generated drop-in,
-# flatshare-engine.service.d/variant-flags.conf, that sets FLATSHARE_ENGINE_FLAGS: they beat engine.yaml and the
-# variant's own flags. A restart takes ~2 min with warm caches (variants/README.md lists the variants).
-# The box's variant drop-ins are the GPU units' only (gpu below, every unit a variant here changes): on a single host
-# the control plane's units share the directory, and their drop-ins (cyan's variants, linked by deploy/a100/host.py
-# units and flatshare-bench e2 run) are not the box's to switch.
-# A variant may keep a GPU unit from running: its drop-in for that unit holds the line `ConditionPathExists=!/`, which
-# never holds, so systemd skips the unit (agents-only keeps the STT and the TTS off the card). While such a drop-in is
-# linked the box runs without that unit, and every check here holds the others active and it stopped; the variant that
-# follows starts it again (use frozen restores the frozen box).
+# variant.sh use NAME|frozen [FLAG...]  run variant NAME alone (frozen: none), with FLAG... as further engine flags;
+#                                       restart only what that changes
+# variant.sh on|off NAME                add or remove one variant; restart the GPU units
+# variant.sh measure on|off             open or close vLLM's development routes (measure/flatshare-engine.conf), which
+#                                       the evaluation and the drills read; restart a running engine if that changes it
+#
+# A variant is a directory variants/NAME of systemd drop-ins, UNIT.conf for each GPU unit that it changes
+# (variants/README.md). Each is linked as ~/.config/systemd/user/UNIT.service.d/variant-NAME.conf. FLAG... go into a
+# generated drop-in there, variant-flags.conf, and win over engine.yaml and the variant's own flags. A restart takes
+# about 2 minutes with warm caches.
+#
+# This changes only the GPU units' drop-ins. On a single host the control plane's are in the same directory, and stay.
+#
+# Exit status: 0 when the GPU units are active.
 set -euo pipefail
 action=${1:?on|off|use|measure} name=${2:?variant name}
 shift 2
 [[ $action == on || $action == off || $action == use || $action == measure ]] ||
   { echo "variant: action must be on, off, use or measure" >&2; exit 2; }
 here=$(cd "$(dirname "$0")" && pwd)
-# Drop-ins link through ~/flatshare/src, current's release, never into one release's own directory, which a later
-# release prunes (deploy/bin/flatshare-release): whichever path ran this, its links name the one through src.
+# Link through ~/flatshare/src, the current release, wherever this runs from: a later release removes old directories.
 case $here in "$HOME"/flatshare/releases/*/deploy/*) here=$HOME/flatshare/src/deploy/${here#"$HOME"/flatshare/releases/*/deploy/} ;; esac
 units=$HOME/.config/systemd/user
 gpu=(flatshare-engine flatshare-stt flatshare-tts)
@@ -42,7 +38,7 @@ if [[ $action == measure ]]; then
     exit
   fi
   systemctl --user daemon-reload
-  # A stopped engine takes it at its next start; a running one restarts, keeping the audio servers.
+  # A stopped engine takes it at its next start. A running one restarts, and the audio servers keep running.
   if systemctl --user is-active -q flatshare-engine; then
     systemctl --user reset-failed flatshare-engine 2>/dev/null || true
     systemctl --user restart flatshare-engine
@@ -53,7 +49,7 @@ fi
 [[ $action == use && $name == frozen ]] || [[ -d $here/variants/$name ]] ||
   { echo "variant: no such variant: $here/variants/$name" >&2; exit 2; }
 
-link() { # link NAME: link NAME's drop-ins into their units
+link() { # link NAME: links NAME's drop-ins into their units
   local conf unit
   for conf in "$here/variants/$1"/*.conf; do
     unit=$(basename "$conf" .conf)
@@ -61,33 +57,11 @@ link() { # link NAME: link NAME's drop-ins into their units
     ln -sf "$conf" "$units/$unit.service.d/variant-$1.conf"
   done
 }
-# The units' crash-loop guard (StartLimitBurst=3 in 30 min) counts every start; a switch is no crash, so it clears the
-# counters before starting (a unit not loaded keeps none).
+# The units stop restarting after 3 starts in 30 minutes (StartLimitBurst). A switch is not a crash, so clear the count.
 clear_start_limits() { systemctl --user reset-failed flatshare-engine flatshare-stt flatshare-tts 2>/dev/null || true; }
-# Whether every named unit is active: `systemctl is-active` given several units succeeds when any one of them is, so a
-# box half stopped by a pause, or with a failed engine beside running audio servers, would pass for running.
+# Whether every named unit is active. `systemctl is-active` with several units succeeds when any one of them is.
 all_active() { local u; for u; do systemctl --user is-active -q "$u" || return 1; done; }
-# Whether none of the named units is active (none named: true).
-none_active() { local u; for u; do ! systemctl --user is-active -q "$u" || return 1; done; }
-# The GPU units the linked variant drop-ins keep from running (ConditionPathExists=!/), into off; the others into on.
-off=() on=()
-kept_off() {
-  local u f
-  off=() on=()
-  for u in "${gpu[@]}"; do
-    for f in "$units/$u.service.d"/variant-*.conf; do
-      if [[ -e $f ]] && grep -qx 'ConditionPathExists=!/' "$f"; then
-        off+=("$u")
-        continue 2
-      fi
-    done
-    on+=("$u")
-  done
-}
-# Whether the box runs as its linked drop-ins say: each unit they leave on active, each they keep off stopped. A stop of
-# a unit kept off is no failure of the box.
-runs_as_linked() { kept_off; all_active ${on[@]+"${on[@]}"} && none_active ${off[@]+"${off[@]}"}; }
-# Print each GPU unit's state, as the box's start leaves them (systemctl is-active exits 0 while any one is active).
+# Prints each GPU unit's state.
 states() { systemctl --user is-active "${gpu[@]}" || true; }
 
 if [[ $action != use ]]; then
@@ -101,7 +75,7 @@ if [[ $action != use ]]; then
   clear_start_limits
   systemctl --user start flatshare.target
   states
-  runs_as_linked
+  all_active "${gpu[@]}"
   exit
 fi
 
@@ -109,8 +83,8 @@ for flag in "$@"; do
   [[ $flag =~ ^[A-Za-z0-9._:/=,+-]+$ ]] || { echo "variant: not a plain engine flag: $flag" >&2; exit 2; }
 done
 flags_line="Environment=\"FLATSHARE_ENGINE_FLAGS=$*\""
-# The box's variant drop-ins, one line each (a link with its target, the generated flags with their line), as they
-# are and as NAME and FLAG... want them.
+# The variant drop-ins as they are (current) and as NAME and FLAG... ask for (wanted), one line each: a link with its
+# target, the generated flags with their line.
 current() {
   local u f
   for u in "${gpu[@]}"; do
@@ -133,12 +107,11 @@ wanted() {
   if (($#)); then echo "flatshare-engine.service.d/variant-flags.conf: $flags_line"; fi
 }
 changed=$(comm -3 <(current | sort) <(wanted "$@" | sort) | sed 's/^[[:space:]]*//; s/\.service\.d\/.*//' | sort -u)
-if [[ -z $changed ]] && runs_as_linked; then
-  echo "variant: the box already runs $name $*"
+if [[ -z $changed ]] && all_active "${gpu[@]}"; then
+  echo "variant: $name $* runs already"
   exit
 fi
-# Only the engine restarts when only its drop-ins change and the audio servers run; anything else (re)starts the box,
-# which stops a unit the new variant keeps off and starts one the old variant kept off.
+# Restart only the engine if only its drop-ins change and the audio servers run, and else all of the units.
 restart=("${box[@]}")
 if [[ $changed == flatshare-engine ]] && all_active flatshare-stt flatshare-tts; then restart=(flatshare-engine); fi
 systemctl --user stop "${restart[@]}"
@@ -153,4 +126,4 @@ systemctl --user daemon-reload
 clear_start_limits
 systemctl --user start "${restart[0]}" # flatshare.target or flatshare-engine; returns once /health answers
 states
-runs_as_linked
+all_active "${gpu[@]}"

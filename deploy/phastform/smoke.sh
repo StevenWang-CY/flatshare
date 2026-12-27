@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# smoke.sh [ENGINE] [STT] [TTS]: end-to-end check of the frozen box, on the GPU node or through its tunnel. Each server
-# is an address, http://host:port or unix: and its socket's path; the defaults are the GPU node's sockets,
-# unix:$XDG_RUNTIME_DIR/flatshare/engine.sock, stt.sock and tts.sock (through the tunnel on cyan, phastform-engine.sock
-# and so on). Speaks a question with the TTS, transcribes it with the STT, asks the LLM, and speaks the reply; prints
-# each stage's latency. On the GPU node it also prints GPU memory and audits the listening sockets (deploy/bin/
-# audit-listeners): the servers on the sockets given, and no TCP listener of the box's units.
+# smoke.sh [ENGINE] [STT] [TTS]: checks the three GPU servers end to end, on the GPU node or through its tunnel. It
+# speaks a question with the TTS, transcribes it with the STT, asks the LLM and speaks the reply, and prints each step's
+# time. On the GPU node it also prints the GPU's memory and runs deploy/bin/audit-listeners. The exit status is 0 only
+# if every step passes.
+#
+# Each server is an address, http://HOST:PORT or unix: and its socket's path. The defaults are the GPU node's sockets in
+# $XDG_RUNTIME_DIR/flatshare: engine.sock, stt.sock and tts.sock. On the control host, a tunnel's are NODE-engine.sock
+# and so on.
 set -euo pipefail
 socket_dir=unix:${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/flatshare
 engine=${1:-$socket_dir/engine.sock}
@@ -28,7 +30,7 @@ at() {
 
 for server in "$engine" "$stt" "$tts"; do at "$server" /health -fsS -m 5 -o /dev/null; done
 stage health ok
-model=$(at "$engine" /v1/models -fsS -m 5 | field '["data"][0]["id"]') # the engine's own model
+model=$(at "$engine" /v1/models -fsS -m 5 | field '["data"][0]["id"]')
 
 t=$(at "$tts" /v1/audio/speech -fsS -o "$work/question.wav" -w '%{time_total}' -H 'Content-Type: application/json' \
   -d '{"model":"kokoro","voice":"af_heart","response_format":"wav","input":"What is the capital of France?"}')
@@ -55,7 +57,7 @@ t=$(at "$tts" /v1/audio/speech -fsS -o "$work/reply.pcm" -w '%{time_starttransfe
   -H 'Content-Type: application/json' -d @"$work/speak.json")
 stage "tts reply (first/total)" "${t}s, $(wc -c <"$work/reply.pcm") bytes"
 
-# Only on the GPU node: the audit reads the host it runs on, and through a tunnel the servers are another host's.
+# Only on the GPU node: through a tunnel, the servers are on another host than the one that the audit reads.
 if command -v nvidia-smi >/dev/null; then
   stage "gpu memory" "$(nvidia-smi --query-gpu=memory.used,memory.total --format=csv,noheader)"
   expect=()

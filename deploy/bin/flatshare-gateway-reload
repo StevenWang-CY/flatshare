@@ -1,14 +1,14 @@
 #!/bin/sh
-# flatshare-gateway-reload UNIT PID: the gateway unit's ExecReload. SIGHUP makes the gateway at PID start its successor
-# on the same listening sockets, from the binary and the configuration on disk; the successor tells systemd that it is
-# UNIT's main process once it serves (MAINPID=), and the old process drains and exits (crates/flatshare-gateway,
-# handover). This waits until UNIT's main process is no longer PID, and fails after 15 s
-# (FLATSHARE_GATEWAY_RELOAD_WAIT_S): the successor did not take over within the gateway's 10 s (its error is in the
-# journal), the gateway stopped it, and the old process serves on. Its exit status is the reload's.
+# flatshare-gateway-reload UNIT PID: the gateway unit's ExecReload. On SIGHUP, the gateway at PID starts its successor
+# on the same listening sockets, from the binary and the configuration on disk. The successor becomes UNIT's main
+# process once it serves, and the old process drains and exits.
+#
+# This waits until UNIT's main process is no longer PID. It fails after 15 s (FLATSHARE_GATEWAY_RELOAD_WAIT_S), which is
+# more than the 10 s that the gateway gives its successor. The old process then serves on, and the journal has the
+# successor's error.
 set -eu
-# A stop that arrives mid-reload signals the unit's whole cgroup, this script included: systemd skips ExecStop while
-# the unit reloads, and both gateways drain under its wait for the cgroup to empty. The reload's control process must
-# not turn that into a failed unit (result 'signal') by dying of the SIGTERM.
+# A stop during a reload sends SIGTERM to the unit's whole cgroup, this script included. If this died of it, systemd
+# would mark the unit as failed.
 trap 'exit 0' TERM
 unit=$1 old=$2
 wait_s=${FLATSHARE_GATEWAY_RELOAD_WAIT_S:-15}

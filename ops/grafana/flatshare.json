@@ -104,7 +104,7 @@
           "refId": "B"
         }
       ],
-      "description": "From the gateway's receipt of a voice request to the engine's first byte. The objective: 95% within 250 ms (docs/SLO.md)."
+      "description": "From the gateway's receipt of a voice request to the engine's first byte. The objective: 95% within 250 ms (docs/PRODUCTION.md)."
     },
     {
       "type": "timeseries",

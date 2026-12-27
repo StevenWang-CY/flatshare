@@ -1,18 +1,15 @@
 #!/usr/bin/env python3
-"""node-report [since=EPOCH]: what a soak reads of a GPU node at each of its checks, one JSON object on stdout.
+"""node-report [since=EPOCH]: prints what a soak reads of a GPU node at each of its checks, as one JSON object.
 
-The soak's guard key runs this and nothing else on the node, whatever its session asks (deploy/authorize-guard.sh):
+The control host's guard key may run this on the node and nothing else (deploy/authorize-guard.sh). It reports
 
-- ``gpu_guard``: the GPU's compute processes, each the box's own or another's (deploy/bin/gpu-guard --list): its exit
-  status, which node-report exits with (0 clear, 1 another's process holds the GPU, 2 nvidia-smi could not list
-  them), its output and the end of its errors;
-- ``journal``, given ``since`` (the session's command, SSH_ORIGINAL_COMMAND under the key's forced command, or the first
-  argument): the user manager's journal lines about the node's flatshare units from then on, their starts, stops,
-  restarts and failures, at most MAX_LINES, a failure's with the unit's own last lines (the request lines of a server
-  left out).
+- ``gpu_guard``: the GPU's compute processes, each the deployment's own or another's, as deploy/bin/gpu-guard --list
+  prints them, and its exit status, which is this program's too;
+- ``journal``, given ``since``: the user manager's lines about the flatshare units from then on, at most MAX_LINES. A
+  failure comes with the unit's own last lines, without a server's request lines.
 
-Anything else asked is ignored, and nothing on the node changes. It runs with the node's /usr/bin/python3, so it uses
-nothing a Python 3.10's standard library lacks.
+``since`` is the SSH session's command, or the first argument. Anything else asked for is ignored, and nothing on the
+node changes. Needs only the standard library of the node's python3, 3.10 or newer.
 """
 
 import json
@@ -30,7 +27,7 @@ TIMEOUT_S = 20.0
 
 
 def since_asked(argv, env):
-    """The time the soak asks the journal from: ``since=EPOCH``, its session's command or the first argument."""
+    """The time to read the journal from, by ``since=EPOCH``, or None."""
     asked = env.get("SSH_ORIGINAL_COMMAND") or (argv[1] if len(argv) > 1 else "")
     found = SINCE.fullmatch(asked.strip())
     return float(found.group(1)) if found else None
@@ -68,7 +65,7 @@ def is_failure(message):
 
 
 def own_lines(unit, at):
-    """The unit's own last lines up to a second after ``at``, the servers' request lines left out."""
+    """The unit's own last lines up to a second after ``at``, without a server's request lines."""
     _, out, _ = run(
         ["journalctl", "--user", f"_SYSTEMD_USER_UNIT={unit}", "--since", f"@{at - 120:.6f}",
          "--until", f"@{at + 1:.6f}", "-o", "cat", "-n", str(OWN_LINES * 5), "--no-pager"]
@@ -82,8 +79,8 @@ def own_lines(unit, at):
 
 
 def journal(names, since):
-    """The user manager's lines about ``names`` from ``since`` on (USER_UNIT is its field for the unit a line is
-    about; a unit's own output carries _SYSTEMD_USER_UNIT)."""
+    """The user manager's lines about ``names`` from ``since`` on. USER_UNIT is the unit that a line is about, and
+    _SYSTEMD_USER_UNIT the one that wrote it."""
     if not names:
         return []
     _, out, _ = run(

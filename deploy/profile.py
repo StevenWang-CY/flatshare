@@ -1,19 +1,19 @@
 #!/usr/bin/env python3
-"""profile.py: a GPU node's deployment from a hardware profile, deploy/profiles/NAME.toml.
+"""profile.py: renders a GPU node's deployment from a hardware profile, deploy/profiles/NAME.toml.
 
-    profile.py detect [--out host.json] [--peer HOST]
-    profile.py render PROFILE [--host host.json] --out DIR
-    profile.py check PROFILE [--against DIR]
-    profile.py update PROFILE
-    profile.py effective PROFILE
-    profile.py check-vllm DIR [FLAG...]
+    profile.py detect [--out FILE] [--peer HOST]        print this host's facts as JSON
+    profile.py render PROFILE [--host FILE] --out DIR   write a node's directory from a profile and a host's facts
+    profile.py check PROFILE [--against DIR]            compare a rendering with its repository copy
+    profile.py update PROFILE                           write a rendering into its repository copy
+    profile.py effective PROFILE                        print a serving profile's serving.json
+    profile.py check-vllm DIR [FLAG...]                 parse a rendered node's configs with vLLM's own parser
 
-It records a host's facts, renders a node's directory from a profile and those facts, holds a profile's rendering to
-its repository copy, prints a serving profile's serving.json, and parses a rendered node's configs with vLLM's own
-parser. deploy/a100/README.md states the rules it renders by, and deploy/phastform/variants/README.md what a serving
-profile adds.
+A profile's "auto" values come from the host's facts by the rules R1 to R8 in deploy/a100/README.md.
+deploy/phastform/variants/README.md says what a serving profile adds.
 
-Standard library only (Python 3.11 or newer), so that a bare host runs it before any venv exists.
+Exit status: 1 when `check` finds a difference, and 2 when a profile or a host is refused.
+
+Needs only the standard library of Python 3.11 or newer, so that it runs on a host before any environment exists.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ RENDERED = (
     "systemd/flatshare-tts.service",
     "variants/make-room/flatshare-engine.conf",
 )
-"""The files a node's directory renders from deploy/templates."""
+"""The files that every profile renders from deploy/templates."""
 COPIED = (
     "variant.sh",
     "install.sh",
@@ -61,77 +61,68 @@ COPIED = (
     "variants/mps/flatshare-stt.conf",
     "variants/mps/flatshare-tts.conf",
 )
-"""The files it takes from the box's directory as they are: they name nothing of a node's own."""
+"""The files that a node takes from deploy/phastform as they are, since nothing in them is particular to a node."""
 SERVED = (
     "variants/make-room-serve/flatshare-engine.conf",
     "serving.json",
 )
-"""The files a serving profile renders beside RENDERED: its variant's drop-in, from deploy/templates, and serving.json,
-written by serving_config."""
+"""The files that a serving profile renders too: its variant's drop-in, from deploy/templates, and serving.json, from
+serving_config()."""
 BOX_ONLY = {
-    "bootstrap.sh": "the box's own setup; another node's is its own",
-    "requirements/*": "the engine's and TTS's locks, which a node's bootstrap installs from the source tree",
-    "variants/README.md": "the variants' documentation",
-    "smoke.sh": "the end-to-end check, which runs from the source tree beside deploy/bin's listener audit and asks "
-    "the engine for its model",
-    "systemd/flatshare-engine-proxy.*": (
-        "the sglang variant's socket in front of its TCP port, measured on the box only"
-    ),
-    "variants/agents-only/*": (
-        "the dedicated background card's engine, its pool grown into the speech servers' memory on the box's card, "
-        "for the resource gate's two RTX 5060 Ti cards only"
-    ),
-    "variants/pr54530/*": "E2 arm 7a's variant, measured on the box only",
-    "variants/sglang/*": "E2 arm 7b's variant, measured on the box only",
+    "bootstrap.sh": "sets up phastform; a rented host has its own",
+    "requirements/*": "the lock files, which a node's bootstrap reads from the source tree",
+    "variants/README.md": "documentation",
+    "smoke.sh": "runs from the source tree",
+    "systemd/flatshare-engine-proxy.*": "the sglang variant's socket",
+    "variants/pr54530/*": "evaluated on this card only",
+    "variants/sglang/*": "evaluated on this card only",
 }
-"""The box's files that a node's directory does not take, and why. Every file of the box's directory is
-rendered, copied or here (a test holds it), so that a file another change adds to the box, a unit or a
-drop-in, is not silently left out of other nodes: it fails the test until it is placed."""
+"""The files of deploy/phastform that another node does not take, and why. A test holds that each file there is
+rendered, copied or named here, so that a new unit or drop-in is not left out of the other nodes unnoticed."""
 
 VLLM_PACKAGE = REPO / "python" / "flatshare_vllm" / "src" / "flatshare_vllm"
 SERVE_MODULE = VLLM_PACKAGE / "serve" / "flatshare_make_room_serve.py"
-"""The scheduler class the serving variant loads: make-room's, which writes the configuration the engine runs."""
+"""The module that the serving variant loads. It extends the patched scheduler and writes the configuration in
+effect."""
 SERVE_HELPERS = tuple(
     VLLM_PACKAGE / "serve" / f"{name}.py"
     for name in ("flatshare_copy", "flatshare_jit", "flatshare_queue")
 )
-"""The modules the serve module installs from (the just-in-time schedule, the waiting queue, the CPU tier's load
-path), which serving.json pins beside it."""
+"""The modules of its other parts: the copy, late planning and the agents' queue. serving.json pins each by its hash."""
 SCHEDULER_MODULE = "flatshare_make_room_scheduler"
-"""The module build.py writes for make-room, which the serve module extends."""
+"""The patched scheduler, as build.py names the module it writes."""
 
 PLACEHOLDER = re.compile(r"\{\{([a-z0-9_]+\.[a-z0-9_]+)\}\}")
 ALONE = re.compile(r"\{\{([a-z0-9_]+\.[a-z0-9_]+)\}\}\n?")
 
 CORES = (("engine", 8), ("audio", 4), ("gateway", 2), ("voice", 8), ("aiperf", 8), ("callers", 4))
-"""R7's components and the CPUs each wants. Half of every want is its minimum."""
+"""What shares a single host's CPUs, and how many each wants (rule R7). Each needs at least half of that."""
 CORE_FLOOR = sum(want for _, want in CORES) // 2
 
 GIB = 1 << 30
 VENV_CUDA = "%h/flatshare/venvs/engine/lib/python3.12/site-packages/nvidia/cu13"
-"""The CUDA 13 toolkit the engine venv carries (nvidia-cuda-nvcc, pinned by the engine lock), Gray's CUDA_HOME."""
+"""The CUDA 13 compiler that the engine's environment carries (nvidia-cuda-nvcc)."""
 HOME_CUDA = "%h/flatshare/cuda-12.9"
-"""Where bootstrap.sh installs CUDA 12.9.1's toolkit for the cu129 lock on a host without one."""
+"""Where deploy/a100/bootstrap.sh installs CUDA 12.9.1's toolkit, on a host that needs it and has none."""
 COMPAT = "/usr/local/cuda-13.0/compat"
 """Where cuda-compat-13-0 puts CUDA 13.0's forward-compatibility libraries."""
 COMPAT_BRANCHES = (535, 570)
 """The driver branches cuda-compat-13-0 runs CUDA 13.0 on, on data-center GPUs only."""
 LIBCUDA = "libcuda.so.1"
-"""The driver's CUDA library, by the soname the CUDA runtime loads; where it cannot, torch finds "no NVIDIA driver"."""
+"""The driver's CUDA library, by the name the CUDA runtime loads it by. Where it cannot, torch finds no NVIDIA
+driver."""
 DRIVER_DIRS = ("/usr/lib64-nvidia", "/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu")
-"""Where a host keeps the driver's libraries, for facts that find them neither in the linker's cache nor on the
-operator's LD_LIBRARY_PATH: Colab's container's directory, and Debian's multiarch ones, where the driver's packages
-put them."""
+"""Where to look for the driver's libraries when neither the linker's cache nor LD_LIBRARY_PATH leads to them: Colab's
+directory and Debian's multiarch ones."""
 LINKER_DIRS = (
     "/lib/x86_64-linux-gnu",
     "/usr/lib/x86_64-linux-gnu",
     "/lib/aarch64-linux-gnu",
     "/usr/lib/aarch64-linux-gnu",
 )
-"""Debian's multiarch library directories, which its dynamic linker searches whether or not its cache lists them
-(`ld.so --help`'s system search path)."""
+"""The directories that Debian's dynamic linker searches whether or not its cache lists them (`ld.so --help`)."""
 LIBC6 = {"x86_64": "x86-64", "aarch64": "AArch64"}
-"""ldconfig -p's mark of a machine's own libraries ("libc6,x86-64"), by its architecture, beside a 32-bit one's."""
+"""How `ldconfig -p` marks the libraries of each architecture, as in "libc6,x86-64"."""
 
 
 class ProfileError(Exception):
@@ -204,9 +195,8 @@ def _mig_devices(uuid: str) -> list[dict]:
 
 
 def _gpu(sysfs: Path) -> dict | None:
-    """The GPU's facts: on a host with several, the one FLATSHARE_GPU_ID names (nvidia-smi's index or the GPU's UUID);
-    with one, it. ``chosen`` says whether one is: several and none named leave GPU 0's facts and chosen false, which the
-    preflight refuses."""
+    """The facts of the host's one GPU, or of the one that FLATSHARE_GPU_ID names by its index or UUID. Where that
+    leaves none or several, they are the first GPU's and ``chosen`` is false, which the preflight refuses."""
     done = _run(["nvidia-smi", f"--query-gpu={GPU_QUERY}", "--format=csv,noheader,nounits"])
     if done is None or done.returncode != 0 or not done.stdout.strip():
         return None
@@ -240,7 +230,7 @@ def _gpu(sysfs: Path) -> dict | None:
         "mig_devices": _mig_devices(uuid) if mig.lower() == "enabled" else [],
         "power_limit_w": number(power),
         "ecc": ecc,
-        # Default lets the STT, the TTS and the engine each hold a CUDA context; Exclusive_Process one at a time.
+        # The three servers each hold a CUDA context, which only the Default mode allows at once.
         "compute_mode": mode,
         "bus_id": bus,
         "numa_node": int(node) if node is not None and node.strip().lstrip("-").isdigit() else None,
@@ -248,8 +238,8 @@ def _gpu(sysfs: Path) -> dict | None:
 
 
 def gpu_select(gpu: dict) -> str:
-    """The GPU units' lines that run them on the lent GPU alone, by UUID (on its MIG slice where MIG is on and
-    allowed), and tell gpu-guard which GPU's processes to read; none until one is chosen."""
+    """The lines of a GPU unit that show it the lent GPU alone, or that GPU's one MIG slice, and that name the GPU for
+    gpu-guard. Empty until a GPU is chosen."""
     if not gpu.get("chosen") or not gpu.get("uuid"):
         return ""
     slices = gpu.get("mig_devices") or []
@@ -339,12 +329,12 @@ def _cuda_toolkits(local: Path) -> list[dict]:
 
 
 def _driver_libs(root: Path) -> dict | None:
-    """Where the driver's libcuda.so.1 is, and whether the dynamic linker finds it there by itself, as the GPU units
-    need it to: their environment has no LD_LIBRARY_PATH of the operator's. Listed in the linker's cache (ldconfig
-    -p), it does; else on the operator's LD_LIBRARY_PATH (a container's shell, as Colab's, reaching a directory that
-    the cache does not list), cuda-compat's directories aside, whose libcuda.so.1 is not the driver's; else in
-    DRIVER_DIRS. Found on either, the linker finds it only in a directory it searches anyway (LINKER_DIRS). None where
-    none of them holds it: no driver, or a container started without the NVIDIA runtime."""
+    """Where the driver's libcuda.so.1 is, and whether the dynamic linker finds it there by itself, since a GPU unit
+    does not get the operator's LD_LIBRARY_PATH.
+
+    It looks in the linker's cache, then on LD_LIBRARY_PATH, but not in cuda-compat's directories, whose libcuda.so.1 is
+    not the driver's, and then in DRIVER_DIRS. None where the library is in none of them: the host has no driver, or its
+    container was started without the NVIDIA runtime."""
     ldconfig = shutil.which("ldconfig") or next(
         (str(p) for p in (root / "sbin" / "ldconfig", root / "usr/sbin/ldconfig") if p.is_file()),
         None,
@@ -359,7 +349,7 @@ def _driver_libs(root: Path) -> dict | None:
                 "linker": True,
                 "via": "the linker's cache",
             }
-    # glibc splits LD_LIBRARY_PATH at colons and semicolons; a relative entry is the working directory's.
+    # glibc splits LD_LIBRARY_PATH at colons and semicolons. A relative entry depends on the working directory.
     path = [
         os.path.normpath(p)
         for p in re.split(r"[:;]", os.environ.get("LD_LIBRARY_PATH", ""))
@@ -374,7 +364,8 @@ def _driver_libs(root: Path) -> dict | None:
 
 
 def _userns() -> bool | None:
-    """Whether an unprivileged user and network namespace can make a link, as voicenet-holder does."""
+    """Whether this user can make a user and network namespace with a link in it, as deploy/bin/voicenet-holder does.
+    None where the tools to try it are missing."""
     if shutil.which("unshare") is None or shutil.which("ip") is None:
         return None
     done = _run(
@@ -417,8 +408,8 @@ def hub_cache() -> str:
 
 
 def detect(peer: str | None = None) -> dict:
-    """The host's facts. FLATSHARE_ROOTFS, FLATSHARE_SYSFS, FLATSHARE_PROCFS and FLATSHARE_SHM put /, /sys, /proc and
-    /dev/shm elsewhere (for tests)."""
+    """The host's facts. In the tests, FLATSHARE_ROOTFS, FLATSHARE_SYSFS, FLATSHARE_PROCFS and FLATSHARE_SHM stand in
+    for /, /sys, /proc and /dev/shm."""
     root = Path(os.environ.get("FLATSHARE_ROOTFS", "/"))
     sysfs = Path(os.environ.get("FLATSHARE_SYSFS", "/sys"))
     procfs = Path(os.environ.get("FLATSHARE_PROCFS", "/proc"))
@@ -455,8 +446,6 @@ def detect(peer: str | None = None) -> dict:
         "cuda_compat": str(compat)
         if (compat := root / COMPAT.lstrip("/")).joinpath(LIBCUDA).exists()
         else None,
-        # The units' environment has no LD_LIBRARY_PATH of the operator's: they name this directory where the linker
-        # does not search it (Colab's container's /usr/lib64-nvidia).
         "driver_libs": _driver_libs(root),
         # Triton builds its launchers with a C compiler, and nvcc needs a host C++ compiler.
         "cc": shutil.which("cc") or shutil.which("gcc"),
@@ -467,7 +456,7 @@ def detect(peer: str | None = None) -> dict:
             str(Path.home() / ".local/bin/uv") if (Path.home() / ".local/bin/uv").exists() else None
         ),
         "python": sys.version.split()[0],
-        # Where bootstrap.sh downloads the models and the units, offline, read them (bootstrap.sh resolves it once).
+        # Where bootstrap.sh downloads the models, and the units read them offline.
         "hf_hub_cache": hub_cache(),
     }
     if peer:
@@ -479,13 +468,12 @@ def detect(peer: str | None = None) -> dict:
 
 
 CARD_SHARE = 0.95
-"""R2's ceiling: the share of a card's memory, as nvidia-smi shows it, that one budget, or the two vLLM servers'
-budgets and the TTS's share together, may take. vLLM's total is the card's memory less the driver's reserve: on the
-box 15,852 of nvidia-smi's 16,311 MiB."""
+"""The most of a card's memory that one budget, or the three servers' together, may take (rule R2). vLLM counts less
+memory than nvidia-smi shows, since the driver reserves some: 15,852 of 16,311 MiB on an RTX 5060 Ti."""
 
 
 def utilization(budget_gib: float, memory_mib: int) -> str:
-    """R2: `budget_gib` of a card of `memory_mib`, rounded up to 0.01."""
+    """``budget_gib`` as a share of a card of ``memory_mib``, rounded up to 0.01 (rule R2)."""
     u = math.ceil(budget_gib / (memory_mib / 1024) * 100 - 1e-9) / 100
     if u > CARD_SHARE:
         raise ProfileError(
@@ -495,9 +483,9 @@ def utilization(budget_gib: float, memory_mib: int) -> str:
 
 
 def card_share(profile: dict, values: dict[str, str], memory_mib: int | str | None) -> str:
-    """R2: the share of a card of `memory_mib` that the engine's and the STT's budgets (their resolved
-    gpu_memory_utilization) and the TTS's share take together. The three servers start at once, so the last to
-    check its free memory may find the other two resident: above CARD_SHARE, the profile is refused."""
+    """The share of a card that the engine's, the STT's and the TTS's memory take together (rule R2). The servers start
+    at once, so the last to check for free memory may find the other two loaded. A profile over CARD_SHARE is
+    refused."""
     name = values["profile.name"]
     tts_gib = profile.get("budgets", {}).get("tts_gib")
     missing = [
@@ -522,7 +510,8 @@ def card_share(profile: dict, values: dict[str, str], memory_mib: int | str | No
 
 
 def install_path(host: dict) -> tuple[str, str]:
-    """R8: the engine venv's CUDA build (cu130, cu130-compat or cu129) by the host's driver, and why."""
+    """The CUDA build of the engine's environment that the host's driver runs, cu130, cu130-compat or cu129, and why
+    (rule R8)."""
     gpu = host.get("gpu") or {}
     driver = gpu.get("driver") or ""
     m = re.match(r"(\d+)\.", driver)
@@ -549,8 +538,8 @@ def install_path(host: dict) -> tuple[str, str]:
 
 
 def compat_eligible(host: dict) -> bool:
-    """Whether the host's driver and card can run CUDA 13.0 through cuda-compat-13-0: R535 or R570 on a data-center
-    GPU (NVIDIA's table; GeForce and workstation cards get error 803)."""
+    """Whether the host's driver and card can run CUDA 13.0 through cuda-compat-13-0: a driver R535 or R570 with a
+    data-center GPU. GeForce and workstation cards get error 803."""
     gpu = host.get("gpu") or {}
     m = re.match(r"(\d+)\.", gpu.get("driver") or "")
     consumer = re.search(r"GeForce|TITAN|Quadro|RTX", gpu.get("name") or "")
@@ -558,7 +547,8 @@ def compat_eligible(host: dict) -> bool:
 
 
 def compiler(host: dict, install: str) -> tuple[str, str]:
-    """R8: the CUDA_HOME FlashInfer's JIT compiles with, and the middle of the comment sentence that says so."""
+    """The CUDA_HOME that FlashInfer's JIT compiles with (rule R8), and the part of a sentence that says so, which the
+    profile's text.cuda completes."""
     want = "12.9" if install == "cu129" else "13.0"
     toolkits = host.get("cuda_toolkits")
     if toolkits is None:
@@ -579,10 +569,9 @@ def compiler(host: dict, install: str) -> tuple[str, str]:
 
 
 def library_path(driver: str | None, compat: str | None, libs: str | None) -> str:
-    """A GPU unit's LD_LIBRARY_PATH line and the comment that says why, or nothing: cuda-compat-13-0's libraries where
-    the install path runs on them (R8), first, so that their libcuda.so.1 is the one loaded, then the directory of the
-    driver's own libraries where the dynamic linker does not search it (``libs``), which the unit's environment would
-    not otherwise reach, having no LD_LIBRARY_PATH of the operator's (Colab's container: /usr/lib64-nvidia)."""
+    """A GPU unit's LD_LIBRARY_PATH line with the comment that says why, or nothing. cuda-compat's libraries come first,
+    so that their libcuda.so.1 is the one loaded, and then ``libs``, the directory of the driver's own where the dynamic
+    linker does not search it."""
     if compat:
         why = (
             f"# Driver {driver}: CUDA 13.0 through the forward-compatibility libraries of cuda-compat-13-0,\n"
@@ -606,7 +595,7 @@ def library_path(driver: str | None, compat: str | None, libs: str | None) -> st
 
 
 def cpu_tier(pool_bytes: int, ratio: float, host: dict, reserve_gib: float) -> tuple[int, str]:
-    """R3: the CPU tier's bytes, in whole GiB, and what bounds it."""
+    """The CPU tier's size in bytes, a whole number of GiB, and what bounds it (rule R3)."""
     want = int(ratio * pool_bytes)
     bounds = [(want, f"{ratio:g} times the GPU pool, as on the box")]
     shm = host.get("shm")
@@ -635,7 +624,7 @@ def cpu_tier(pool_bytes: int, ratio: float, host: dict, reserve_gib: float) -> t
 def core_plan(
     nodes: dict[str, list[int]], gpu_node: int | None
 ) -> tuple[dict[str, str], list[str]]:
-    """R7: each component's CPUs and the engine's and the audio servers' NUMA nodes, and the warnings."""
+    """Each component's CPUs, the NUMA nodes of the engine and of the audio servers, and the warnings (rule R7)."""
     all_cpus = [c for n in sorted(nodes, key=int) for c in nodes[n]]
     total = len(all_cpus)
     wants = dict(CORES)
@@ -694,8 +683,8 @@ def core_plan(
 
 
 def load(profile: str) -> dict:
-    """A profile by name (deploy/profiles/NAME.toml) or path. One whose [profile] table names a base is that
-    profile with its own values over the base's, table by table: another model on the same card, say."""
+    """A profile, by name (deploy/profiles/NAME.toml) or path. One whose [profile] table names a ``base`` is the base
+    with its own values over it, key by key."""
     path = Path(profile)
     if not path.suffix:
         path = PROFILES / f"{profile}.toml"
@@ -774,9 +763,7 @@ def resolve(profile: dict, host: dict | None) -> tuple[dict[str, str], dict | No
         derived["cpu_tier_note"] = why
     install, derived["install_note"] = install_path(host)
     derived["install"] = install
-    cuda, derived["cuda_note"] = compiler(
-        host, install
-    )  # the middle of a sentence: text.cuda ends it
+    cuda, derived["cuda_note"] = compiler(host, install)
     system = not cuda.startswith("%h/")
     compat = host["cuda_compat"] if install == "cu130-compat" else None
     libs = host.get("driver_libs") or {}
@@ -786,8 +773,8 @@ def resolve(profile: dict, host: dict | None) -> tuple[dict[str, str], dict | No
         "units.engine_path": f"%h/flatshare/venvs/engine/bin:{cuda}/bin:/usr/local/bin:/usr/bin:/bin:%h/.local/bin",
         "units.stt_path": f"%h/flatshare/venvs/engine/bin:{cuda}/bin:/usr/local/bin:/usr/bin:/bin",
         "units.stt_cuda_home": "" if system else f"Environment=CUDA_HOME={cuda}",
-        # FlashInfer's JIT links -lcudart and -lcuda from $CUDA_HOME/lib64 and lib64/stubs, which the venv's CUDA 13
-        # lacks (lib/ holds libcudart.so.13 only): bootstrap.sh links them into cache/cuda_lib.
+        # FlashInfer's JIT links -lcudart and -lcuda, which the environment's CUDA 13 does not have by those names, so
+        # bootstrap.sh puts them in cache/cuda_lib.
         "units.cuda_ldflags": "Environment=FLASHINFER_EXTRA_LDFLAGS=-L%h/flatshare/cache/cuda_lib"
         if cuda == VENV_CUDA
         else "",
@@ -795,8 +782,7 @@ def resolve(profile: dict, host: dict | None) -> tuple[dict[str, str], dict | No
         "units.hf_hub_cache": f'Environment="HF_HUB_CACHE={host["hf_hub_cache"]}"'
         if host.get("hf_hub_cache")
         else "",
-        # The vLLM units' library path, cuda-compat's libraries first, and the TTS's, Kokoro's own CUDA 12.8 build,
-        # which takes the driver's alone.
+        # Kokoro has a CUDA 12.8 build of its own, so the TTS takes none of cuda-compat's libraries.
         "units.library_path": library_path(gpu.get("driver"), compat, outside),
         "units.tts_library_path": library_path(gpu.get("driver"), None, outside),
     }
@@ -834,7 +820,7 @@ def resolve(profile: dict, host: dict | None) -> tuple[dict[str, str], dict | No
 
 
 def fill(text: str, values: dict[str, str]) -> str:
-    """`text` with every {{section.key}} replaced; a line that holds only a placeholder of an empty value goes."""
+    """``text`` with every {{section.key}} replaced. A line that is only a placeholder goes when its value is empty."""
     try:
         lines = [
             line
@@ -858,7 +844,7 @@ def sha256(path: Path) -> str:
 
 
 def make_room_patches() -> tuple[str, ...]:
-    """make-room's patches in the order build.py applies them, from build.py's own table."""
+    """The scheduler's patches, in the order build.py applies them."""
     spec = importlib.util.spec_from_file_location("flatshare_vllm_build", VLLM_PACKAGE / "build.py")
     build = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(build)
@@ -899,18 +885,16 @@ SERVING_KEYS = {
 }
 """A [serving] table's keys and their types: each is required, and no other is taken."""
 JIT_STEP_COST = ("step_ms", "us_per_token", "ns_per_pair", "ns_per_context", "mixed_ms")
-"""The step-time model's coefficients a [serving] table gives flatshare_jit (jit_ and each), as its StepCost names
-them."""
+"""The card's step times for late planning, by flatshare_jit's names. A [serving] table has each with jit_ before it."""
 AUDIO = ("microphone", "synthetic")
-"""The voice worker's audio configurations (python/flatshare_voice's worker.py)."""
+"""The voice worker's audio configurations (python/flatshare_voice's settings.py)."""
 
 
 def serving_config(profile: dict, values: dict[str, str]) -> dict:
-    """serving.json: the configuration a serving profile's engine must run, each setting as the engine's own
-    configuration names it, as deploy/bin/serving-check compares it with what the engine writes at start; the SHA-256
-    of make-room's patches, which build.py makes its module from; the voice worker's admission; and the agents'
-    sessions that the gateway's nodes may run beside the calls. The step cap is the [serving] table's, which the
-    variant passes over engine.yaml's, not the base profile's [engine]."""
+    """The content of serving.json, which deploy/bin/serving-check holds a running service to: the engine's settings, by
+    the names it writes them under, the hashes of the scheduler's patches and modules, the voice worker's admission, and
+    the agents' sessions that a node may run beside the calls. The step cap is [serving]'s. [engine] has the
+    baseline's."""
     serve = profile["serving"]
     name = values["profile.name"]
     for key, kind in SERVING_KEYS.items():
@@ -926,7 +910,7 @@ def serving_config(profile: dict, values: dict[str, str]) -> dict:
     if step_cap < 1:
         raise ProfileError(f"{name}: max_num_batched_tokens must be 1 or more")
     if step_cap < serve["max_num_seqs"]:
-        # vLLM 0.32.0's SchedulerConfig refuses the start below it.
+        # vLLM 0.32.0 refuses to start below it.
         raise ProfileError(
             f"{name}: max_num_batched_tokens ({step_cap}) must be at least max_num_seqs ({serve['max_num_seqs']})"
         )
@@ -1032,16 +1016,14 @@ def serving_config(profile: dict, values: dict[str, str]) -> dict:
                     "hint_hold_ms",
                 )
             },
-            # flatshare_jit's settings, as the serve module installs them (off at a margin of 0).
+            # Late planning, off at a margin of 0.
             "jit": {
                 "margin_ms": serve["jit_margin_ms"],
                 "step_cost": {key: serve[f"jit_{key}"] for key in JIT_STEP_COST},
             },
-            # The waiting queue the serve module installs (flatshare_queue; vLLM's own at a share of 1) and the CPU
-            # tier's load path (flatshare_copy; vLLM's choice at 0 programs).
+            # The agents' queue, vLLM's own at a share of 1, and the copy, vLLM's own at 0 programs.
             "queue": {"oldest_share": serve["queue_oldest_share"]},
             "copy": {"sm_load_programs": serve["sm_load_programs"]},
-            # The modules the serve module installs from, which the engine imports beside it.
             "serve_modules_sha256": {path.name: sha256(path) for path in SERVE_HELPERS},
         },
         "patches": {
@@ -1058,15 +1040,14 @@ def serving_config(profile: dict, values: dict[str, str]) -> dict:
 
 
 def outputs(profile: dict) -> tuple[str, ...]:
-    """The files a profile renders: a node's, and a serving profile's own."""
+    """The files that a profile renders."""
     return RENDERED + (SERVED if "serving" in profile else ())
 
 
 def render(profile: dict, host: dict | None, out: Path) -> dict:
-    """Writes the node's directory to `out`; returns node.json's content."""
+    """Writes the node's directory to ``out``, and returns node.json's content."""
     values, plan, warnings = resolve(profile, host)
-    # A serving profile's table is checked before any file is written, its variant's drop-in among them, which takes
-    # some of its keys: a key it lacks or a value out of bounds is refused by name.
+    # Checked before any file is written, so that a missing key or a wrong value is refused by its name.
     serving = serving_config(profile, values) if "serving" in profile else None
     for rel in outputs(profile):
         dest = out / rel
@@ -1085,7 +1066,7 @@ def render(profile: dict, host: dict | None, out: Path) -> dict:
         "install": {
             "path": values["derived.install"],
             "reason": values["derived.install_note"],
-            # On cu129 here, the box's lock would run once cuda-compat-13-0 is installed (bootstrap.sh tries).
+            # Whether bootstrap.sh should try to install cuda-compat-13-0, to run the baseline's lock.
             "compat_eligible": compat_eligible(host or {}),
         }
         if "derived.install" in values
@@ -1098,7 +1079,7 @@ def render(profile: dict, host: dict | None, out: Path) -> dict:
 
 
 def check(profile: dict, against: Path) -> list[str]:
-    """The files that differ between the profile's rendering and `against`."""
+    """The files that differ between the profile's rendering and ``against``."""
     with tempfile.TemporaryDirectory() as scratch:
         out = Path(scratch)
         render(profile, None, out)
@@ -1111,8 +1092,7 @@ def check(profile: dict, against: Path) -> list[str]:
 
 
 def differences(profile: dict, against: Path) -> dict[str, str]:
-    """Each file that differs between the profile's rendering and `against`, with its unified diff
-    (rendered, then `against`): where the box's files changed, the template line to change."""
+    """Each file that differs between the profile's rendering and ``against``, with its unified diff."""
     with tempfile.TemporaryDirectory() as scratch:
         out = Path(scratch)
         render(profile, None, out)
@@ -1135,8 +1115,7 @@ def differences(profile: dict, against: Path) -> dict[str, str]:
 
 
 def unplaced(box: Path = BOX) -> list[str]:
-    """The files of the box's directory that a node's directory neither renders nor copies and that
-    BOX_ONLY does not name: each needs a place before another node runs without it."""
+    """The files of deploy/phastform that are neither rendered nor copied, and that BOX_ONLY does not name."""
     files = sorted(
         str(path.relative_to(box))
         for path in box.rglob("*")
@@ -1151,7 +1130,7 @@ def unplaced(box: Path = BOX) -> list[str]:
 
 
 def update(profile: dict, into: Path) -> list[str]:
-    """Writes the profile's rendered files into its repository copy `into`; returns those that changed."""
+    """Writes the profile's rendered files into its repository copy ``into``, and returns those that changed."""
     with tempfile.TemporaryDirectory() as scratch:
         out = Path(scratch)
         render(profile, None, out)
@@ -1197,7 +1176,7 @@ def main(argv: list[str] | None = None) -> int:
     p = commands.add_parser("detect", help="write the host's facts as JSON")
     p.add_argument("--out", type=Path, help="write them to this file instead of stdout")
     p.add_argument(
-        "--peer", help="also time TCP connects to this host's SSH port (split mode's RTT check)"
+        "--peer", help="also time TCP connects to PEER's SSH port, for a control host elsewhere"
     )
     p = commands.add_parser("render", help="write a node's directory from a profile")
     p.add_argument("profile", help=profile_help)
@@ -1278,8 +1257,7 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    # This file has the name of the standard library's profile module, which cProfile imports, as torch does under
-    # vLLM's import (check-vllm). A script's directory comes first on sys.path, where this file would be found in
-    # the library's place, so the directory leaves the path.
+    # torch imports the standard library's profile module through cProfile, and would find this file in its place, since
+    # a script's own directory comes first on sys.path. So the directory goes.
     sys.path[:] = [entry for entry in sys.path if Path(entry or ".").resolve() != HERE]
     sys.exit(main())

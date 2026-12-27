@@ -1,35 +1,29 @@
 #!/usr/bin/env python3
-"""audit-listeners [--expect SOCKET]...: fail unless the box's own processes listen only where they may.
+"""audit-listeners [--expect SOCKET]...: fails unless this deployment's processes listen only where they may.
 
-A process of ours runs in a unit named flatshare-*.service: its cgroup's under systemd, or, under
-deploy/bin/flatshare-svc, whose processes stay in the session's cgroup, the unit that flatshare-svc names in its
-environment (FLATSHARE_SVC_UNIT), as gpu-guard tells them apart from the hosts' other work. That name and the marks
-below are read from /proc/PID/environ, or, where a process's shows nothing, from its nearest parent's that shows them, a
-mark only within the process's unit: setproctitle blanks /proc/PID/environ, as vLLM's engine core does when it sets its
-title, while its server's keeps them. Over TCP and UDP such a process may listen only where ALLOWED says, on loopback:
-the gateway's port on cyan, and an SGLang engine (the sglang variant), which serves no Unix socket. Its Unix sockets
-must be under $XDG_RUNTIME_DIR, which only this user may enter, and $XDG_RUNTIME_DIR/flatshare must be 0700. A listener
-on an allowed address that is not ours holds our place for another user and fails too, and so does each SOCKET given
-that nobody listens on. The user manager (systemd --user) holds the sockets of socket units, the gateway's
-(flatshare-gateway.socket) among them, also while no gateway runs: on an allowed address, its socket is the unit's. `ss`
-names only this user's processes, so the audit runs as the deployment's user, in the host's network namespace: the voice
-plane's namespace on cyan has no route in, and its listeners do not show. On a host whose kernel refuses unprivileged
-user namespaces the voice plane runs in the host's namespace instead (FLATSHARE_VOICENET=host, the single host's
-degraded path, which its preflight reports), and in-voicenet marks its processes FLATSHARE_VOICENET=host: there its
-units' UDP sockets (the WebRTC candidates, on the host's interfaces), loopback TCP listeners and file sockets are
-accepted, and counted apart.
+A process is the deployment's when it runs in a unit named flatshare-*.service. It may listen
 
-The GPU node's servers run in network namespaces of their own (deploy/bin/in-private-net), which ss here does not
-list either: their listeners there, the engine cores' loopback ones and CUDA's abstract sockets, are read from the
-namespaces' own tables (/proc/PID/net) and accepted, since no other user reaches a namespace of ours, but their file
-sockets are reached through the file system from any namespace and are judged as here. Where the kernel refuses
-unprivileged user namespaces they run in the host's namespace (FLATSHARE_PRIVATE_NET=host, which the host's drop-ins set
-and in-private-net honours): there their engine cores' loopback TCP listeners on ephemeral ports (torch's gloo groups)
-and CUDA's @cuda-uvmfd- sockets are accepted, and counted apart, and anything else of theirs is judged as everywhere.
-The host's namespace is this user's manager's (systemd --user), or the audit's own where none runs (flatshare-svc) or
-the kernel keeps the manager's from its user (Ubuntu 24.04's): run in another, the audit judges nothing and exits 2, and
-a process of ours whose namespace it cannot read fails it.
-deploy/phastform/smoke.sh runs it on a GPU node, and deploy/deploy.sh after each install.
+- on TCP and UDP only at the addresses in ALLOWED, all on loopback. An SGLang engine (the sglang variant) may use any
+  loopback port, since it cannot serve on a Unix socket;
+- on Unix sockets only under $XDG_RUNTIME_DIR, whose flatshare/ must be mode 0700 and this user's.
+
+It also fails when another process holds an allowed address, and when nothing listens on a SOCKET.
+
+The GPU servers run in network namespaces of their own (deploy/bin/in-private-net), which no other user can enter. What
+listens there is read from /proc and accepted, except for file sockets, which are reached from every namespace. The
+voice plane's namespace has no route in and is not audited.
+
+Where the kernel refuses unprivileged user namespaces, the voice plane (FLATSHARE_VOICENET=host) and the GPU servers
+(FLATSHARE_PRIVATE_NET=host) run in the host's namespace. The audit then accepts, and counts apart, the voice plane's
+UDP sockets, loopback TCP listeners and file sockets, and the GPU servers' loopback TCP listeners on ephemeral ports
+(torch's gloo groups) and CUDA's abstract sockets. The host's other users can reach these TCP listeners and abstract
+sockets.
+
+Run it as the deployment's user, since `ss` does not name other users' processes, and in the host's network namespace.
+deploy/phastform/smoke.sh runs it on a GPU node, and deploy/bin/flatshare-release after each switch.
+
+Exit status: 0 when every listener is allowed, 1 when one is not or a process's namespace cannot be read, and 2 when it
+runs outside the host's namespace.
 """
 
 from __future__ import annotations
@@ -49,7 +43,7 @@ PROC = Path(os.environ.get("FLATSHARE_AUDIT_PROC", "/proc"))
 """Where the processes' cgroups and environments are read (a test sets another)."""
 UNIT = re.compile(r"/(flatshare-[A-Za-z0-9@._-]+\.service)$")
 SVC_UNIT = re.compile(rb"FLATSHARE_SVC_UNIT=(flatshare-[A-Za-z0-9@._-]+\.service)")
-"""deploy/bin/flatshare-svc's name for the unit a process runs in, in its environment."""
+"""How deploy/bin/flatshare-svc names a process's unit, in the process's environment."""
 VOICE = {
     "flatshare-livekit.service",
     "flatshare-voice-worker.service",
@@ -62,14 +56,14 @@ FLATSHARE_PRIVATE_NET=host, in the host's."""
 MANAGER = re.compile(r"/user@\d+\.service/init\.scope$")
 """The cgroup of the user manager itself."""
 ALLOWED = {"flatshare-gateway.service": {"127.0.0.1:18080"}}
-"""The TCP and UDP listeners each unit may have: the gateway's, for AIPerf and the agents, with their keys."""
+"""The TCP and UDP addresses each unit may listen on: the gateway's one, where every request needs a key."""
 LOOPBACK = re.compile(r"^(127\.\d+\.\d+\.\d+|\[::1\]|localhost)(%\w+)?:\d+$")
 CUDA_ABSTRACT = "@cuda-uvmfd-"
 """CUDA's abstract sockets, which the GPU servers keep wherever they run."""
 
 
 def environ(pid: str) -> list[bytes]:
-    """Process ``pid``'s environment, one VAR=VALUE a item (empty when it is gone or not ours to read)."""
+    """The environment of process ``pid``, one VAR=VALUE an item. Empty when it is gone or cannot be read."""
     try:
         return (PROC / pid / "environ").read_bytes().split(b"\0")
     except OSError:
@@ -92,10 +86,9 @@ def lineage(pid: str) -> Iterator[str]:
 
 
 def unit_of(pid: str) -> str | None:
-    """The flatshare-*.service unit that process ``pid`` runs in, or None (another unit's, or gone): its cgroup's, or
-    the one flatshare-svc names in its environment. /proc/PID/environ may no longer show it: setproctitle blanks it
-    there, as vLLM's engine core does when it sets its title, so the name is its nearest parent's that shows one, its
-    server's."""
+    """The flatshare-*.service unit that process ``pid`` runs in, or None: by its cgroup, or under flatshare-svc by its
+    environment. vLLM's engine core blanks its environment in /proc when it sets its title (setproctitle), so the
+    nearest parent that shows a unit, its server, answers for it."""
     try:
         cgroup = (PROC / pid / "cgroup").read_text()
     except OSError:
@@ -111,8 +104,8 @@ def unit_of(pid: str) -> str | None:
 
 
 def marked(unit: str, pid: str, mark: bytes) -> bool:
-    """Whether process ``pid`` of ``unit`` runs under ``mark`` (VAR=VALUE): in its environment, or, where that no
-    longer shows it (setproctitle, above), in its nearest parent's of the same unit."""
+    """Whether process ``pid`` of ``unit`` has ``mark`` (VAR=VALUE) in its environment, or a parent of it in the same
+    unit has, for the reason that unit_of gives."""
     for process in lineage(pid):
         if unit_of(process) != unit:
             return False
@@ -146,8 +139,8 @@ class Unreadable(Exception):
 
 
 def netns(pid: str) -> str | None:
-    """Process ``pid``'s network namespace (``net:[INODE]``), or None when it is gone. A process whose namespace
-    cannot be read raises Unreadable: the audit cannot say where it listens."""
+    """The network namespace of process ``pid`` (``net:[INODE]``), or None when it is gone. Raises Unreadable where it
+    cannot be read, since the audit then cannot say where the process listens."""
     try:
         return os.readlink(PROC / pid / "ns" / "net")
     except FileNotFoundError:
@@ -167,7 +160,7 @@ def ephemeral(address: str) -> bool:
 
 
 def owned(pid: str) -> bool:
-    """Whether process ``pid`` is this user's (another user's are not ours to judge, nor to read)."""
+    """Whether process ``pid`` is this user's."""
     try:
         return (PROC / pid).stat().st_uid == os.getuid()
     except OSError:
@@ -175,7 +168,7 @@ def owned(pid: str) -> bool:
 
 
 def readable_netns(pid: str) -> str | None:
-    """Process ``pid``'s network namespace, or None when it is gone or the kernel keeps it from this user."""
+    """The network namespace of process ``pid``, or None when it is gone or cannot be read."""
     try:
         return netns(pid)
     except Unreadable:
@@ -183,9 +176,8 @@ def readable_netns(pid: str) -> str | None:
 
 
 def host_netns() -> str | None:
-    """The host's network namespace: this user's manager's (systemd --user), where one runs and its namespace is
-    readable, else the audit's own (flatshare-svc's hosts, and a manager the kernel keeps from its user: one started
-    under another identity is not dumpable, as on Ubuntu 24.04)."""
+    """The host's network namespace: that of this user's systemd manager, or the audit's own where there is no manager
+    (under flatshare-svc) or its namespace cannot be read (on Ubuntu 24.04)."""
     for entry in PROC.iterdir():
         pid = entry.name
         if pid.isdigit() and is_manager(pid) and owned(pid) and (space := readable_netns(pid)):
@@ -211,8 +203,8 @@ def socket_inodes(pid: str) -> set[str]:
 
 
 def namespace_listeners(pid: str) -> list[tuple[str, str, str]]:
-    """The listeners of process ``pid``'s network namespace, from its own tables (/proc/PID/net): each one's kind
-    (inet for TCP and UDP, unix), its address for a Unix socket (a path, or @NAME for an abstract one) and its inode."""
+    """What listens in the network namespace of process ``pid``, from /proc/PID/net: each socket's kind (inet for TCP
+    and UDP, or unix), its address (a path, or @NAME for an abstract socket) and its inode."""
     found = []
     for table, listening in (("tcp", "0A"), ("tcp6", "0A"), ("udp", "07"), ("udp6", "07")):
         try:
@@ -309,8 +301,8 @@ class Counts:
 
 
 def host_namespace() -> tuple[str, str]:
-    """The host's network namespace, and why the audit cannot run here (empty when it can): ss lists the audit's own
-    namespace, so anywhere but the host's it would judge another namespace's listeners."""
+    """The host's network namespace, and why the audit cannot run here, empty when it can. ss lists the sockets of the
+    audit's own namespace, so it has to be the host's."""
     try:
         host, here = host_netns(), netns("self")
     except Unreadable as err:
@@ -369,8 +361,8 @@ def check_inet() -> tuple[list[str], Counts]:
         by_unit = units_of(pids)
         units = set(by_unit)
         if any(map(is_manager, pids)):
-            # A socket unit's: the address is held for the unit it starts. Another of the user's socket units
-            # is not ours to judge.
+            # systemd holds a socket unit's address for the unit that it starts. Any other of its sockets belongs to
+            # units that are not ours to judge.
             units |= {unit for unit, allowed in ALLOWED.items() if address in allowed}
         held.setdefault(address, set()).update(units)
         for unit in sorted(units):
@@ -394,8 +386,7 @@ def check_unix(runtime: str) -> tuple[list[str], Counts, set[str]]:
         paths.add(path)
         for unit, its in sorted(units_of(pids).items()):
             if in_host_namespace(unit, its) and not path.startswith("@"):
-                # Its file sockets are reached through the file system, as from its own namespace; an abstract one
-                # would be any user's here.
+                # A file socket is no more exposed here than in a namespace of its own. An abstract one would be.
                 counts.voice["unix"] += 1
                 continue
             if marked_private(unit, its) and path.startswith(CUDA_ABSTRACT):
@@ -478,7 +469,7 @@ def summary(counts: Counts, runtime: str) -> str:
             f"{degraded['tcp']} loopback TCP listeners and {degraded['abstract']} abstract sockets"
         )
     return (
-        f"audit-listeners: ok: the box's units hold {counts.ours['unix']} Unix sockets, all in {runtime}, "
+        f"audit-listeners: ok: the host's units hold {counts.ours['unix']} Unix sockets, all in {runtime}, "
         f"and {counts.ours['tcp']} TCP or UDP listeners, all allowed{own}{plane}"
     )
 

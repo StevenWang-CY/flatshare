@@ -1,20 +1,23 @@
 #!/usr/bin/env bash
-# authorize-tunnel.sh CLIENT GPU_NODE: let CLIENT's tunnel keys reach GPU_NODE's servers and nothing else. Each of the
-# keys deploy/cyan/bootstrap.sh makes on CLIENT, ~/.ssh/flatshare_tunnel_engine_ed25519, _stt_ and _tts_, gets one
-# authorized_keys entry on GPU_NODE: `restrict`, which allows no forwarding of any kind, pty, agent, X11 or ~/.ssh/rc,
-# and a forced command that every session of the key runs whatever its client asks for, `exec nc -q0 -U SOCKET`,
-# joining the session to GPU_NODE's socket of the key's name in its $XDG_RUNTIME_DIR/flatshare.
-# deploy/bin/flatshare-tunnel opens them. Each entry replaces any earlier one for its key, and the entries of CLIENT's
-# former tunnel keys go: the one that forwarded the node's ports (~/.ssh/flatshare_tunnel_ed25519, lh_tunnel_ed25519 on
-# a host not moved since the project's rename) and the sockets' keys under the former name (lh_tunnel_engine_ed25519
-# and so on, whose entries reach $XDG_RUNTIME_DIR/lh). GPU_NODE's nc must be OpenBSD's, which takes -U and -q. Uses
-# FLATSHARE_SSH like deploy.sh.
+# authorize-tunnel.sh CLIENT GPU_NODE: lets CLIENT's tunnel keys reach GPU_NODE's three servers and nothing else.
+#
+# CLIENT has a key for each server, ~/.ssh/flatshare_tunnel_{engine,stt,tts}_ed25519, from deploy/cyan/bootstrap.sh.
+# Each gets one entry in GPU_NODE's authorized_keys:
+#
+#   restrict,command="exec nc -q0 -U /run/user/UID/flatshare/NAME.sock" KEY
+#
+# `restrict` allows no forwarding of any kind, pty, agent, X11 or ~/.ssh/rc. Whatever the client asks for, the forced
+# command runs instead, and joins the session to that server's socket. deploy/bin/flatshare-tunnel opens the sessions.
+#
+# An entry replaces any earlier one for its key. The entries of the keys that CLIENT used before are removed:
+# flatshare_tunnel_ed25519, which forwarded ports, and lh_tunnel_*, from the project's former name.
+#
+# GPU_NODE's nc must be OpenBSD's, for -U and -q. FLATSHARE_SSH is the ssh command, as in deploy.sh.
 set -euo pipefail
 client=${1:?usage: authorize-tunnel.sh CLIENT GPU_NODE}
 node=${2:?usage: authorize-tunnel.sh CLIENT GPU_NODE}
 ssh=${FLATSHARE_SSH:-ssh}
-# One line per key, its socket's name first: "engine ssh-ed25519 AAAA... comment". A key's type and blob identify its
-# entry; the comment after them is optional.
+# One line per key, after its socket's name: "engine ssh-ed25519 AAAA... comment". The comment is optional.
 keys=""
 for name in engine stt tts; do
   key=$($ssh "$client" cat ".ssh/flatshare_tunnel_${name}_ed25519.pub" 2>/dev/null || true)

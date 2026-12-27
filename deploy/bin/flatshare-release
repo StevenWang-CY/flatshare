@@ -1,22 +1,22 @@
 #!/usr/bin/env python3
-"""flatshare-release: a host's deployment as immutable releases, switched atomically, with a manifest and rollback.
+"""flatshare-release: prepares, verifies and switches a host's releases, and switches back when a switch fails.
 
     flatshare-release deploy UPLOAD --host NAME --id ID --commit SHA --describe REV --tree SHA256 [--gateway-from ID]
-                      [--adopt] [--no-switch] [--drain-timeout S] [--force] [--keep N] [--settle S]
-    flatshare-release rollback [--to ID] [--drain-timeout S] [--force] [--settle S]
+                      [--no-switch] [--drain-timeout S] [--force] [--settle S] [--keep N]
+    flatshare-release rollback [--to ID] [--drain-timeout S] [--force] [--settle S] [--keep N]
     flatshare-release status [--json]
     flatshare-release verify [ID]
     flatshare-release prune [--keep N]
     flatshare-release drain [--timeout S] | undrain
-    flatshare-release adopt --host NAME
     flatshare-release tree-hash DIR
 
-deploy/deploy.sh runs `deploy` on the host with the commit's tree uploaded to UPLOAD. It prepares the release under
-~/flatshare (--root), verifies it, drains what a switch would cut, switches to it in one rename, restarts or reloads
-the units whose inputs changed and checks them, and switches back on any failure. The reference, with the layout, the
-manifest, the steps and the exit statuses, is ops/RUNBOOK.md#deploy.
+deploy/deploy.sh uploads a commit's tree to the host and runs `deploy` there. The releases are under ~/flatshare, or
+the directory --root names. ops/RUNBOOK.md#deploy describes their layout, the manifest and each step.
 
-Standard library only, for the host's python3 (3.10 or newer).
+Exit status: 0 on success, 1 when a check or the switch failed (a failed switch is undone), 2 when the host, the upload
+or the command line was not ready and nothing was switched, 3 when switching back failed too.
+
+Needs only the standard library of the host's python3, 3.10 or newer.
 """
 
 from __future__ import annotations
@@ -50,14 +50,13 @@ PIN = "FLATSHARE_RELEASE"
 PYTHON = "3.12"
 """The Python of every environment (the locks are resolved for it)."""
 UV_MIN = (0, 11, 27)
-"""uv 0.10.8 could not resolve the engine lock's torchcodec==0.17.0+cu130 through --torch-backend."""
+"""The oldest uv known to resolve the engine's lock. 0.10.8 does not find its torchcodec through --torch-backend."""
 MARK = ".flatshare-env.json"
-"""Written last into a complete environment: one without it is an interrupted build, removed and built again."""
+"""Written last into an environment. One without it is an interrupted build, and is built again."""
 KEEP = 3
 HOST_NETWORK = "private-net-host.conf"
-"""A GPU node's drop-in for a kernel that refuses unprivileged user namespaces (deploy/NODE/private-net-host.conf, Gray's),
-which its install.sh links into each GPU server's unit when deploy/bin/private-net-check says so: FLATSHARE_PRIVATE_NET=host,
-the server in the host's network namespace."""
+"""A GPU node's drop-in (deploy/NODE/) for a kernel that refuses unprivileged user namespaces. Its install.sh links it
+into each GPU server's unit there, and the server then runs in the host's network namespace."""
 
 
 class ReleaseError(Exception):
@@ -73,10 +72,10 @@ class NotReady(Exception):
 
 @dataclass(frozen=True)
 class Env:
-    """A Python environment: ``requirements`` synced with uv pip (with ``args``), or the uv project ``project`` synced
-    from its lock with the test extra. ``inputs`` are the release files that decide it, ``vendor`` a checkout outside
-    the releases installed editable at a pinned commit (directory under the root, its URL, the commit), and ``check``
-    the Python the verification runs in it."""
+    """A Python environment, built from a requirements file or from a uv project's lock.
+
+    ``inputs`` are the release files that decide its contents. ``vendor`` is a checkout outside the releases, installed
+    editable: its directory under the root, its URL and its commit. ``check`` is the code a verification runs in it."""
 
     name: str
     inputs: tuple[str, ...]
@@ -89,10 +88,13 @@ class Env:
 
 @dataclass(frozen=True)
 class Unit:
-    """A unit a release restarts when ``inputs`` (globs of release files, where * crosses directories), ``envs``,
-    ``artifacts`` or ``tools`` (the host's, which it runs) changed, and reloads when only ``reload_inputs`` and its
-    artifacts did. ``restarts`` are the units that must restart with it (those bound to it); ``drain`` says what its
-    restart would cut, to drain first: "voice", the voice worker's calls; "engine", the engine's requests."""
+    """A unit, and what makes a release restart or reload it.
+
+    It restarts when ``inputs`` (globs of release files, where * crosses directories), ``envs``, ``artifacts`` or
+    ``tools`` changed. The tools are the host's own binaries that it runs, whose versions a verification checks. With
+    ``reload_inputs``, a change of those or of the artifacts alone reloads it instead. ``restarts`` are the units bound to it,
+    which restart with it. ``drain`` is what its restart would cut: "voice", the voice worker's calls, or "engine", the
+    engine's requests."""
 
     name: str
     inputs: tuple[str, ...]
@@ -129,7 +131,7 @@ TTS = Env(
     inputs=("deploy/phastform/requirements/tts.txt",),
     requirements="deploy/phastform/requirements/tts.txt",
     args=("--torch-backend", "cu128"),
-    # Kokoro-FastAPI publishes no tag for 0.9.1-rc1: the measured commit is the pin (deploy/phastform/bootstrap.sh).
+    # Kokoro-FastAPI has no tag for 0.9.1-rc1, so its commit is the pin, the same as in deploy/phastform/bootstrap.sh.
     vendor=(
         "vendor/Kokoro-FastAPI",
         "https://github.com/remsky/Kokoro-FastAPI.git",
@@ -140,9 +142,7 @@ TTS = Env(
 
 
 def gpu_units(node: str) -> tuple[Unit, ...]:
-    """A GPU node's three servers: Phastform's units, with a node's own drop-ins (deploy/NODE/systemd/*.conf, and
-    HOST_NETWORK where the node has one, which its install.sh links into all three where the kernel refuses unprivileged
-    user namespaces)."""
+    """A GPU node's three servers: phastform's units, and for another node its own drop-ins over them."""
     box = "deploy/phastform"
     common = ("deploy/bin/in-private-net", "deploy/bin/gpu-guard", "deploy/bin/wait-healthy")
     own = (
@@ -233,7 +233,7 @@ CYAN = HostSpec(
         Unit(
             "flatshare-voicenet.service",
             inputs=("deploy/cyan/systemd/flatshare-voicenet.service", "deploy/bin/voicenet-holder"),
-            # BindsTo= them: they stop with it, and start again only when asked.
+            # Bound to it (BindsTo=): they stop with it, and start again only when asked.
             restarts=(
                 "flatshare-livekit.service",
                 "flatshare-smg.service",
@@ -246,7 +246,7 @@ CYAN = HostSpec(
             inputs=("deploy/cyan/systemd/flatshare-tunnel@.service", "deploy/bin/flatshare-tunnel"),
             drain="voice",
         ),
-        # Gray's, which E2 points on Gray start (flatshare-bench e2 run --node gray) and which stays up after them.
+        # The second GPU node's, which runs only while something here reaches that node.
         Unit(
             "flatshare-tunnel@gray.service",
             inputs=("deploy/cyan/systemd/flatshare-tunnel@.service", "deploy/bin/flatshare-tunnel"),
@@ -274,8 +274,7 @@ CYAN = HostSpec(
                 "deploy/cyan/systemd/flatshare-gateway.service",
                 "deploy/cyan/variants/e2-gateway/*",
             ),
-            # A new binary or a stop or reload script takes a reload, which hands the sockets over without a gap; the
-            # successor starts from bin/flatshare-gateway, current's.
+            # A reload hands the sockets over without a gap to a successor, which starts from the new release's binary.
             reload_inputs=(
                 "deploy/bin/flatshare-gateway-reload",
                 "deploy/bin/flatshare-gateway-stop",
@@ -308,7 +307,7 @@ CYAN = HostSpec(
         ),
     ),
     artifacts=("bin/flatshare-gateway",),
-    # The LiveKit server deploy/cyan/bootstrap.sh installs, which flatshare-livekit.service runs.
+    # deploy/cyan/bootstrap.sh installs it.
     tools={"bin/livekit-server": "1.13.10"},
 )
 HOSTS: dict[str, HostSpec] = {
@@ -333,8 +332,8 @@ def sha256_file(path: Path) -> str:
 
 
 def tree_files(top: Path) -> dict[str, str]:
-    """Every regular file under ``top`` by its path relative to it, with its SHA-256: the release's own files, not its
-    manifest, its environments' links or the bytecode compiled from it."""
+    """The SHA-256 of each regular file under ``top``, by its relative path, without what a release adds to its files:
+    the manifest, the links to its environments and the compiled bytecode."""
     files = {}
     for directory, dirs, names in os.walk(top):
         here = Path(directory)
@@ -357,8 +356,8 @@ def tree_hash(files: dict[str, str]) -> str:
 
 
 def matches(rel: str, patterns: tuple[str, ...]) -> bool:
-    """Whether ``patterns`` take the release file ``rel`` as an input. A Markdown file never is one: no unit reads
-    documentation, and a glob over a directory, such as an engine's variants/*, also covers the README there."""
+    """Whether ``patterns`` take the release file ``rel`` as an input. A Markdown file never is one, since no unit reads
+    the README that a glob such as variants/* also covers."""
     if rel.endswith(".md"):
         return False
     return any(fnmatch.fnmatchcase(rel, pattern) for pattern in patterns)
@@ -400,10 +399,10 @@ def say(text: str) -> None:
 
 
 class Unbroken:
-    """The tool's output: the operator's terminal while it lasts, and the release log. deploy.sh runs the tool over ssh
-    without a terminal, so a dropped session (a Ctrl-C, a lost link, a laptop asleep) leaves it running with its output
-    gone, where a print would raise BrokenPipeError in the middle of a switch or of its switch-back. A write that fails
-    drops the terminal instead, and the log keeps every line for the operator to read after."""
+    """The tool's output, to the operator's terminal and to the release log.
+
+    When the ssh session drops, the tool runs on, and a print would raise BrokenPipeError in the middle of a switch.
+    Here a write that fails only drops the terminal, and the log keeps every line."""
 
     def __init__(self, terminal: TextIO, log: TextIO | None) -> None:
         self.terminal = terminal
@@ -421,7 +420,7 @@ class Unbroken:
                 self.terminal.flush()
             except OSError:
                 self.gone = True
-                # What the stream still buffers must not fail either, when the interpreter flushes it at exit.
+                # The interpreter's own flush at exit must not fail either.
                 with contextlib.suppress(OSError, ValueError):
                     os.dup2(os.open(os.devnull, os.O_WRONLY), self.terminal.fileno())
         return len(text)
@@ -439,9 +438,8 @@ LOG_LIMIT = 1 << 20
 
 @contextlib.contextmanager
 def outliving_the_terminal(layout: Layout, argv: list[str]) -> Iterator[None]:
-    """For a command that changes the host: its output to :class:`Unbroken`, and SIGHUP ignored (a dropped ssh session
-    with a terminal sends it), so that a switch, its switch-back or a drain runs to its end whatever happens to the
-    operator's session. Restored after."""
+    """Lets a command that changes the host run to its end when the operator's session drops: SIGHUP is ignored, and the
+    output goes through :class:`Unbroken`."""
     layout.releases.mkdir(parents=True, exist_ok=True)
     with contextlib.suppress(OSError):
         if layout.output.stat().st_size > LOG_LIMIT:
@@ -496,9 +494,8 @@ def runtime_dir() -> Path:
 
 
 def gateway_nodes(serving: Path, check: Path) -> tuple[str, bool, str]:
-    """The running gateway's nodes against the serving profile's envelope, on a host whose voice worker serves: what
-    the release reports. A gateway of one upstream places nothing, so it has no node's bounds to hold: said, and
-    passed."""
+    """Checks the running gateway's nodes against the serving profile's limits. A gateway with one upstream has no
+    nodes, and passes."""
     what = "the gateway's nodes against the serving profile's envelope"
     try:
         status, body = http_get(runtime_dir() / "gateway.sock", "/nodes")
@@ -568,7 +565,7 @@ class Layout:
             raise NotReady(f"release {rid} has no readable manifest ({error})") from None
 
     def ids(self) -> list[str]:
-        """The releases, oldest first by when each was prepared (its manifest's prepared_at)."""
+        """The releases in the order they were prepared, the oldest first."""
         found = []
         for path in self.releases.iterdir() if self.releases.is_dir() else ():
             if (
@@ -582,11 +579,6 @@ class Layout:
                         (manifest.get("prepared_unix", 0.0), manifest["prepared_at"], path.name)
                     )
         return [rid for *_, rid in sorted(found)]
-
-    def old_layout(self) -> bool:
-        """A host deployed before releases: a real ~/flatshare/src."""
-        src = self.root / "src"
-        return src.is_dir() and not src.is_symlink()
 
     @contextlib.contextmanager
     def lock(self) -> Iterator[None]:
@@ -606,8 +598,8 @@ class Layout:
             f.write(json.dumps({"at": stamp(), **entry}) + "\n")
 
     def begin_switch(self, source: str | None, target: str, action: str) -> None:
-        """Record that a switch from ``source`` to ``target`` begins, until :meth:`end_switch`: a run killed in between
-        (SIGKILL, the host going down) leaves the record, and the next switch finishes it."""
+        """Records that a switch begins, until :meth:`end_switch`. A run that is killed in between leaves the record, by
+        which the next switch restarts every active unit."""
         staged = self.switching.with_name(f".{self.switching.name}.{os.getpid()}")
         staged.write_text(
             json.dumps({"source": source, "target": target, "action": action, "began": stamp()})
@@ -631,7 +623,7 @@ def stamp(when: float | None = None) -> str:
 
 
 def replace_link(link: Path, target: str) -> None:
-    """Point ``link`` at ``target`` in one rename, whatever was there: a reader sees the old target or the new."""
+    """Points ``link`` at ``target`` in one rename, so that a reader sees the old target or the new one."""
     staged = link.with_name(f".{link.name}.{os.getpid()}")
     with contextlib.suppress(FileNotFoundError):
         staged.unlink()
@@ -640,7 +632,7 @@ def replace_link(link: Path, target: str) -> None:
 
 
 def writable(top: Path) -> None:
-    """Give the owner write access to ``top``'s tree again, so that it can be removed."""
+    """Gives the owner write access to ``top``'s tree again, so that it can be removed."""
     for directory, dirs, names in os.walk(top):
         here = Path(directory)
         with contextlib.suppress(OSError):
@@ -653,7 +645,7 @@ def writable(top: Path) -> None:
 
 
 def read_only(top: Path) -> None:
-    """Take every write permission off ``top``'s tree: a release is never changed in place."""
+    """Takes every write permission off ``top``'s tree. A release is never changed in place."""
     for directory, dirs, names in os.walk(top, topdown=False):
         here = Path(directory)
         for name in names + dirs:
@@ -669,7 +661,7 @@ def remove_tree(top: Path) -> None:
 
 
 def compat_links(layout: Layout, spec: HostSpec) -> None:
-    """The paths the units name, as links into current: src, venvs/NAME and the host's artifacts under bin/."""
+    """Makes the paths that the units name links into current: src, venvs/NAME and the host's artifacts under bin/."""
     root = layout.root
     replace_link(root / "src", "current")
     (root / "venvs").mkdir(exist_ok=True)
@@ -723,8 +715,9 @@ def env_key(env: Env, tree: Path) -> str:
 
 
 def pinned_line(root: Path, rel: str) -> str:
-    """A .pth line that appends ``rel``, a package's source directory, under the release FLATSHARE_RELEASE names, which
-    it sets from current's target when the process tree has not."""
+    """A .pth line that puts ``rel``, a package's source directory, on the path from the release FLATSHARE_RELEASE
+    names. The first process of a tree sets the variable from current, so a switch does not change what a running one
+    imports."""
     current = str(root / "current")
     return (
         f"import os, sys; sys.path.append(os.path.join(os.environ.setdefault({PIN!r}, "
@@ -737,8 +730,8 @@ def site_packages(env_dir: Path) -> Path:
 
 
 def pin_editables(env_dir: Path, tree: Path, root: Path) -> list[str]:
-    """Make the editable installs that point into ``tree`` (the upload) read the pinned release instead, and say
-    which; refuses an environment that still names the upload anywhere."""
+    """Points the editable installs of ``tree``, the upload, at the pinned release instead, and returns them. Refuses an
+    environment that still names the upload anywhere."""
     site = site_packages(env_dir)
     pinned = []
     for pth in sorted(site.glob("*.pth")):
@@ -768,8 +761,8 @@ def pin_editables(env_dir: Path, tree: Path, root: Path) -> list[str]:
 
 
 def vendor_checkout(root: Path, vendor: tuple[str, str, str]) -> Path:
-    """The vendored checkout at its pinned commit, cloned there if the host has none. One at another commit is the
-    host's to move (deploy/phastform/bootstrap.sh), never a release's: releases that still run it may need it."""
+    """The vendored checkout at its pinned commit, cloned if the host has none. One at another commit is refused, not
+    moved, since the running release may need it: deploy/phastform/bootstrap.sh moves it."""
     directory, url, commit = vendor
     path = root / directory
     if not (path / ".git").exists():
@@ -785,8 +778,8 @@ def vendor_checkout(root: Path, vendor: tuple[str, str, str]) -> Path:
 
 
 def build_env(env: Env, tree: Path, layout: Layout, uv: str) -> tuple[str, bool]:
-    """The environment ``env`` of the release in ``tree``: an existing complete one of the same key, linked, or a new
-    one, built. Returns its directory's name and whether it was built."""
+    """Builds the environment ``env`` of the release in ``tree``, unless one with the same key exists. Returns its
+    directory's name and whether it was built."""
     key = env_key(env, tree)
     name = f"{env.name}-{key}"
     path = layout.envs / name
@@ -877,8 +870,8 @@ def build_env(env: Env, tree: Path, layout: Layout, uv: str) -> tuple[str, bool]
 
 
 def model_pins(tree: Path) -> dict[str, dict[str, str]]:
-    """The models the GPU units load, by config: model and revision (engine.yaml and stt.yaml), and the tokenizer's,
-    which vLLM takes from the model's repository and revision unless a config says otherwise."""
+    """The model and tokenizer, each with its revision, that engine.yaml and stt.yaml name. vLLM takes the tokenizer
+    from the model's repository unless a config says otherwise."""
     pins = {}
     for name in ("engine.yaml", "stt.yaml"):
         path = tree / "deploy" / "phastform" / name
@@ -908,16 +901,18 @@ def workspace_version(tree: Path) -> str:
 
 
 def unit_digests(
-    spec: HostSpec, files: dict[str, str], envs: dict[str, str]
+    spec: HostSpec, files: dict[str, str], envs: dict[str, str], found: dict[str, dict]
 ) -> dict[str, dict[str, str]]:
-    """Each unit's inputs, hashed: what a restart takes (``restart``) and what a reload does (``reload``)."""
+    """The hashes of each unit's inputs: ``restart``, of those that take a restart, and ``reload``, of those that take
+    only a reload. ``found`` are the host's tools."""
     out = {}
     for unit in spec.units:
         extra = {f"env:{name}": envs.get(name, "") for name in unit.envs}
         extra |= {f"artifact:{a}": files.get(a, "") for a in unit.artifacts}
+        extra |= {f"tool:{tool}": found[tool]["sha256"] or "" for tool in unit.tools}
         reload_extra = {f"artifact:{a}": files.get(a, "") for a in unit.artifacts}
         if unit.reload_inputs:
-            # The binary and the scripts a reload runs: a reload takes them; the rest takes a restart.
+            # A reload is enough for the binary and for the scripts that it runs.
             extra = {k: v for k, v in extra.items() if not k.startswith("artifact:")}
             out[unit.name] = {
                 "restart": digest(files, unit.inputs, extra),
@@ -929,8 +924,8 @@ def unit_digests(
 
 
 def private_net_check(tree: Path) -> tuple[str, str]:
-    """What ``tree``'s deploy/bin/private-net-check says of this host: ("allowed", ""), ("refused", REASON) or
-    ("unknown", REASON), the check's own words, which try what deploy/bin/in-private-net does."""
+    """What ``tree``'s private-net-check says of this host: ("allowed", ""), ("refused", REASON) or ("unknown",
+    REASON)."""
     check = tree / "deploy" / "bin" / "private-net-check"
     if not check.is_file():
         return "unknown", f"no {check}"
@@ -942,12 +937,11 @@ def private_net_check(tree: Path) -> tuple[str, str]:
 
 
 def isolation(spec: HostSpec, systemd: Systemd, tree: Path) -> dict[str, str]:
-    """Where each GPU unit's server runs once ``tree`` is the host's release: a network namespace of its own
-    (deploy/bin/in-private-net), or the host's (FLATSHARE_PRIVATE_NET=host), and whether the kernel allows unprivileged
-    user namespaces (deploy/bin/private-net-check). A node whose directory has HOST_NETWORK, Gray, runs every server in
-    the host's namespace exactly where the kernel refuses them, as its install.sh links it at the switch; any other
-    node's servers run as the drop-ins it has now say. A server that would ask for a namespace of its own where the
-    kernel refuses them would fail to start, and says so (verify fails a release that would start one)."""
+    """The network namespace each GPU server runs in once ``tree`` is the host's release.
+
+    It is one of the server's own (deploy/bin/in-private-net), or the host's with FLATSHARE_PRIVATE_NET=host, which the
+    install.sh of a node that has HOST_NETWORK sets exactly where the kernel refuses unprivileged user namespaces. Any
+    other server that asks for one of its own there cannot start, and the report says so."""
     if not spec.gpu:
         return {}
     allowed, reason = private_net_check(tree)
@@ -982,7 +976,8 @@ def prepare(
     gateway_from: str | None,
     systemd: Systemd,
 ) -> str:
-    """Make ``upload`` the release ``rid``: environments, manifest, bytecode, read-only, renamed into releases/."""
+    """Makes ``upload`` the release ``rid``: builds its environments, writes its manifest and bytecode, makes it
+    read-only and renames it into releases/."""
     upload = upload.absolute()
     if not re.fullmatch(r"[0-9a-f]{7,40}", rid):
         raise NotReady(f"a release id is a commit's hex abbreviation, not {rid!r}")
@@ -1042,6 +1037,7 @@ def prepare(
         raise ReleaseError("building the environments changed the release's files")
     serving_path = upload / "deploy" / "phastform" / "serving.json"
     serving = json.loads(serving_path.read_text()) if serving_path.is_file() else None
+    found = tools(layout.root, spec)
     manifest = {
         "schema": SCHEMA,
         "id": rid,
@@ -1077,8 +1073,8 @@ def prepare(
             "serve_modules_sha256": serving["engine"]["serve_modules_sha256"],
         },
         "serving": serving,
-        "units": unit_digests(spec, files, envs),
-        "tools": tools(layout.root, spec),
+        "units": unit_digests(spec, files, envs, found),
+        "tools": found,
         "isolation": isolation(spec, systemd, upload),
     }
     compile_packages(upload, layout, envs)
@@ -1108,7 +1104,7 @@ def prepare(
 
 
 def tools(root: Path, spec: HostSpec) -> dict[str, dict[str, str | None]]:
-    """The host's own binaries that its units run (outside the releases): each one's SHA-256 and --version."""
+    """The SHA-256 and the version of each of the host's own binaries that its units run."""
     found: dict[str, dict[str, str | None]] = {}
     for tool in spec.tools:
         path = root / tool
@@ -1122,7 +1118,7 @@ def tools(root: Path, spec: HostSpec) -> dict[str, dict[str, str | None]]:
 
 
 def describe_serving(serving: dict) -> list[str]:
-    """The serving profile's effective configuration in a few lines, as a release prints it."""
+    """The serving profile in a few lines, as a release prints it."""
     engine, voice = serving["engine"], serving["voice"]
     model, sched, cache = engine["model"], engine["scheduler"], engine["cache"]
     tier = engine["kv_transfer"]["kv_connector_extra_config"]["cpu_bytes_to_use"]
@@ -1163,8 +1159,8 @@ def describe_serving(serving: dict) -> list[str]:
 
 
 def compile_packages(tree: Path, layout: Layout, envs: dict[str, str]) -> None:
-    """Compile the release's packages with the environments' Python, so that a read-only release imports from
-    bytecode."""
+    """Compiles the release's packages with its environments' Python, since a read-only release cannot keep bytecode
+    that is written later."""
     sources = sorted(str(p) for p in (tree / "python").glob("*/src") if p.is_dir())
     if not envs or not sources:
         return
@@ -1189,7 +1185,7 @@ class Report:
 
 
 def linked_drop_ins(units_dir: Path, root: Path) -> list[tuple[Path, str]]:
-    """The drop-ins the host links into its units from the deployed tree, each with its path in the release."""
+    """The drop-ins of the host's units that link into the deployed tree, each with its path in a release."""
     src = str(root / "src")
     found = []
     for link in sorted(units_dir.glob("*.d/*.conf")):
@@ -1208,9 +1204,9 @@ def verify(
     units_dir: Path,
     restarting: set[str] | None = None,
 ) -> Report:
-    """Check release ``rid`` before a switch to it: its files, environments, binaries and configuration, and what the
-    host's units need of it. Models the GPU units would load offline fail the check only for units that run or will
-    restart; otherwise they are reported, for bootstrap.sh to fetch."""
+    """Checks release ``rid`` before a switch to it: its files, environments, binaries and configuration. A missing
+    model, host tool or network namespace fails the check only for a unit that runs or will restart, and is otherwise
+    only reported."""
     report = Report()
     path = layout.release(rid)
     manifest = layout.manifest(rid)
@@ -1233,14 +1229,6 @@ def verify(
         mark = env_dir / MARK
         if not mark.is_file():
             report.add(f"env {env.name}", False, f"{env_dir} is no complete environment")
-            continue
-        if about.get("key") == "legacy":
-            # Its editable installs read ~/flatshare/src, which names the release current runs until the switch.
-            report.add(
-                f"env {env.name} ({about.get('directory')})",
-                True,
-                "adopted from before releases, not imported",
-            )
             continue
         done = run(
             [str(env_dir / "bin" / "python"), "-I", "-c", env.check],
@@ -1290,8 +1278,6 @@ def verify(
     for link, rel in linked_drop_ins(units_dir, layout.root):
         report.add(f"drop-in {link.parent.name}/{link.name}", (path / rel).is_file(), rel)
     if spec.gpu:
-        # A server that asks for a network namespace of its own where the kernel refuses them fails its start
-        # (deploy/bin/in-private-net): one that runs or will restart fails the check; a stopped one is reported.
         where = isolation(spec, systemd, path)
         for unit in spec.units:
             starts = unit.name in needed
@@ -1324,8 +1310,8 @@ def verify(
 
 
 def module_check(path: Path, serving: dict) -> tuple[str, bool, str]:
-    """The scheduler module build.py writes from the release's patches on the engine environment's vLLM, against the
-    serving profile's hash of it."""
+    """Builds the scheduler module from the release's patches and its environment's vLLM, and compares it with the
+    serving profile's hash."""
     out = path.parent / f".module-{os.getpid()}"
     try:
         done = run(
@@ -1366,9 +1352,8 @@ class Plan:
 
 
 def plan(spec: HostSpec, old: dict | None, new: dict, systemd: Systemd) -> Plan:
-    """What a switch from ``old`` to ``new`` restarts and reloads: each active unit whose inputs differ, in the host's
-    order, with the units bound to it. A switch from or to a release with no unit hashes (one adopted from before)
-    restarts every active unit."""
+    """What a switch from ``old`` to ``new`` restarts and reloads: each active unit whose inputs differ, with the units
+    bound to it, in the host's order. Without ``old`` it is every active unit."""
     result = Plan()
     active = {unit.name for unit in spec.units if systemd.active(unit.name)}
     old_units = (old or {}).get("units") or {}
@@ -1394,7 +1379,7 @@ def plan(spec: HostSpec, old: dict | None, new: dict, systemd: Systemd) -> Plan:
 
 
 def e2_point(root: Path) -> int | None:
-    """The pid of the E2 point or drill that holds the host's lock (flatshare-bench), if one runs."""
+    """The pid of the evaluation run or drill that holds flatshare-bench's lock on this host, if there is one."""
     try:
         pid = int((root / "runs" / ".flatshare-bench-e2.lock").read_text().split()[0])
         os.kill(pid, 0)
@@ -1407,13 +1392,13 @@ E2_DROP_INS = {
     "flatshare-gateway": ("e2-gateway",),
     "flatshare-voice-worker": ("no-preemptive-generation", "no-events", "turn-hints", "e2-node"),
 }
-"""The drop-ins of an E2 point (``variant-NAME.conf``), which ``flatshare-bench e2 reset`` removes: the gateway's
-turns its canary off and may set any admission policy, the worker's change how calls run. The soak refuses to start
-beside them (flatshare_bench.soak.run.E2_DROP_INS, held equal by a test), and so does a switch."""
+"""The drop-ins that an evaluation run links as ``variant-NAME.conf`` and ``flatshare-bench e2 reset`` removes. With one
+of them the host does not serve as deployed, so a switch refuses to start, as a soak does (a test holds this equal to
+flatshare_bench's own table)."""
 
 
 def e2_drop_ins(units_dir: Path) -> list[str]:
-    """The E2 point's drop-ins linked into ``units_dir``: with any, the host would not serve as deployed."""
+    """Those of E2_DROP_INS that are linked in ``units_dir``."""
     return [
         f"{unit}.service.d/variant-{name}.conf"
         for unit, names in E2_DROP_INS.items()
@@ -1433,7 +1418,7 @@ DRAIN_PROGRESS_S = 10
 
 
 def read_status(path: Path) -> dict[str, Any] | None:
-    """An absent file is normal for a bench worker. An unreadable file provides no status fields."""
+    """The voice worker's status: None where there is no file, as in bench mode, and empty where it cannot be read."""
     try:
         status = json.loads(path.read_text())
     except FileNotFoundError:
@@ -1444,14 +1429,13 @@ def read_status(path: Path) -> dict[str, Any] | None:
 
 
 def drain_voice(timeout: float, force: bool, worker_active: Callable[[], bool]) -> bool:
-    """In serve mode, stop the voice worker taking calls and wait for those in progress to end: until a status the
-    worker wrote after the drain began says that it admits no call and has none, or its unit is not active
-    (``worker_active()``). Returns whether it drained (a bench-mode worker takes every call and has no drain: False).
+    """Stops the voice worker from taking calls and waits for those in progress to end. Returns whether it drained,
+    which a worker in bench mode does not.
 
-    A status from before the drain may miss a call accepted in its last second, and a missing one tells nothing, so
-    neither ends the drain. A worker that restarts removes the drain file, so it is made again each second. Whatever
-    ends the wait early (a timeout, an interrupt, any error) takes the file with it, so that a drain never leaves the
-    worker refusing calls."""
+    The drain ends once the worker's unit is not active, or once a status written since the drain began says that the
+    worker admits no call and has none. An older status may miss a call that was just accepted. The drain file is made
+    again each second, since a worker that restarts removes it. A drain that ends early removes the file, so that the
+    worker does not go on refusing calls."""
     status_path, drain = voice_files()
     initial = read_status(status_path)
     if initial is None or initial.get("mode") == "bench":
@@ -1498,12 +1482,11 @@ def drain_voice(timeout: float, force: bool, worker_active: Callable[[], bool]) 
 
 
 ENGINE_DRAIN_S = 60
-"""The longest a release waits for the engine's requests to end, whatever --drain-timeout says: agents keep it busy."""
+"""The longest a release waits for the engine's requests, whatever --drain-timeout says, since agents keep it busy."""
 
 
 def drain_engine(timeout: float) -> None:
-    """Wait for the engine's requests in flight to end, at most ``timeout``; those left are cut by its restart, and
-    the gateway answers its clients' next requests 503 until it serves again."""
+    """Waits up to ``timeout`` for the engine's requests in flight to end. The restart cuts those that are left."""
     sock = runtime_dir() / "engine.sock"
     deadline = time.monotonic() + timeout
     while True:
@@ -1531,7 +1514,7 @@ def drain_engine(timeout: float) -> None:
 
 
 def settle(systemd: Systemd, units: list[str], seconds: float) -> list[str]:
-    """The units among ``units`` that are not active, or restarted, within ``seconds`` of now."""
+    """Those of ``units`` that have restarted or are not active ``seconds`` from now."""
     before = {unit: systemd.show(unit, "NRestarts") for unit in units}
     time.sleep(seconds)
     failed = []
@@ -1549,7 +1532,7 @@ def settle(systemd: Systemd, units: list[str], seconds: float) -> list[str]:
 def health(
     layout: Layout, spec: HostSpec, restarted: list[str], systemd: Systemd, seconds: float
 ) -> Report:
-    """The host after a switch: each unit restarted active and staying so, and what serves checked."""
+    """Checks the host after a switch: each restarted unit stays active, and what serves matches the serving profile."""
     report = Report()
     if restarted:
         failed = settle(systemd, restarted, seconds)
@@ -1646,13 +1629,14 @@ def health(
 
 
 def apply(layout: Layout, spec: HostSpec, rid: str, steps: Plan, systemd: Systemd) -> None:
-    """Point current at ``rid`` (previous at what current named), link the units and restart or reload ``steps``."""
+    """Points current at ``rid`` and previous at what current named, links the units, and restarts or reloads
+    ``steps``."""
     old = layout.target(layout.current)
     if old and old != rid:
         replace_link(layout.previous, f"releases/{old}")
     replace_link(layout.current, f"releases/{rid}")
     compat_links(layout, spec)
-    # What it says (on Gray, where the GPU servers' network namespaces are) goes into the deploy's output.
+    # Its output, such as where the GPU servers' network namespaces are, belongs in the deploy's.
     installed = run(["bash", str(layout.root / "src" / "deploy" / spec.node / "install.sh")])
     for line in installed.stdout.splitlines():
         say(line)
@@ -1667,8 +1651,7 @@ def apply(layout: Layout, spec: HostSpec, rid: str, steps: Plan, systemd: System
 def record_running(
     layout: Layout, spec: HostSpec, rid: str, restarted: list[str], systemd: Systemd
 ) -> None:
-    """Which release each active unit was started under: the one it was (re)started on, kept for one a switch left
-    running."""
+    """Records the release each active unit was started under. A unit that the switch left running keeps its own."""
     try:
         running = json.loads(layout.running.read_text())
     except (OSError, ValueError):
@@ -1696,11 +1679,10 @@ def switch(
     keep: int,
     units_dir: Path,
 ) -> int:
-    """Switch the host to release ``rid``; on any failure, back to the release before. Returns the exit status.
+    """Switches the host to release ``rid``, and on any failure back to the release before. Returns the exit status.
 
-    A switch that an earlier run began and did not finish (it was killed, or the host went down) is finished first:
-    which release each unit then runs is not known, so every active unit restarts, and the release to go back to is
-    the one that switch came from."""
+    After a switch that did not finish, which release each unit runs is not known. Every active unit then restarts, and
+    the release to go back to is the one that switch came from."""
     old = layout.target(layout.current)
     unfinished = layout.unfinished()
     if unfinished:
@@ -1733,11 +1715,11 @@ def switch(
     cuts = {units[name].drain for name in steps.restart}
     if steps and not force and (pid := e2_point(layout.root)):
         raise NotReady(
-            f"an E2 point (pid {pid}) measures on this host: nothing switched (--force switches anyway)"
+            f"a measurement (pid {pid}) runs on this host: nothing switched (--force switches anyway)"
         )
     if not force and (left := e2_drop_ins(units_dir)):
         raise NotReady(
-            f"the units carry an E2 point's drop-ins ({', '.join(left)}), so the host would not serve as deployed: "
+            f"the units carry a measurement's drop-ins ({', '.join(left)}), so the host would not serve as deployed: "
             "nothing switched (flatshare-bench e2 reset removes them; --force switches anyway)"
         )
     voice = next((unit.name for unit in spec.units if unit.drain == "voice"), None)
@@ -1754,7 +1736,7 @@ def switch(
             if result.failed:
                 raise ReleaseError(", ".join(result.failed))
         except (Exception, KeyboardInterrupt) as error:
-            # Whatever failed, a check, a command or this tool itself, the host goes back to what it ran.
+            # Whatever failed, the host goes back to what it ran.
             why = str(error) if isinstance(error, ReleaseError) else repr(error)
             say(f"release {rid} failed after the switch: {why}")
             layout.log(action=action, source=old, target=rid, result=f"failed: {why}")
@@ -1777,7 +1759,7 @@ def switch(
                 result="ok" if not back.failed else f"failed: {back.failed}",
             )
             if back.failed:
-                # The record stays: which release each unit runs is not known, so the next switch restarts them all.
+                # The switch's record stays, so that the next switch restarts every active unit.
                 say(f"switching back to {old} failed too: {', '.join(back.failed)}")
                 return 3
             layout.end_switch()
@@ -1821,8 +1803,8 @@ def pinned_releases(proc: Path = Path("/proc")) -> set[str]:
 
 
 def prune(layout: Layout, keep: int, proc: Path = Path("/proc")) -> list[str]:
-    """Remove the releases beyond the newest ``keep``, except current, previous and any a running process imports from
-    or a unit was started under, and then the environments no release links. Returns what it removed."""
+    """Removes the releases beyond the newest ``keep``, then the environments that no release links, and returns both.
+    It keeps current, previous, and any release that a process imports from or a unit was started under."""
     ids = layout.ids()
     try:
         running = set(json.loads(layout.running.read_text()).values())
@@ -1852,82 +1834,11 @@ def prune(layout: Layout, keep: int, proc: Path = Path("/proc")) -> list[str]:
     return removed
 
 
-# Adopting a host deployed before releases.
-
-
-def adopt(layout: Layout, spec: HostSpec) -> str:
-    """Move the old layout (a real ~/flatshare/src, venvs/NAME and, on the control host, bin/flatshare-gateway) into
-    one release, as it is, without rebuilding: the tree becomes releases/legacy-REV and current, the environments
-    envs/NAME-legacy, linked from it, and the old paths links into current. Each move is one rename; a process that
-    runs from the old paths keeps its files."""
-    root = layout.root
-    src = root / "src"
-    describe = (src / "DEPLOYED").read_text().strip() if (src / "DEPLOYED").is_file() else "unknown"
-    rid = "legacy-" + re.sub(r"[^A-Za-z0-9._-]", "-", describe)
-    release = layout.release(rid)
-    if release.exists():
-        raise NotReady(f"{release} exists already")
-    layout.releases.mkdir(parents=True, exist_ok=True)
-    layout.envs.mkdir(parents=True, exist_ok=True)
-    os.rename(src, release)
-    replace_link(layout.current, f"releases/{rid}")
-    replace_link(src, "current")
-    envs = {}
-    (release / "venvs").mkdir(exist_ok=True)
-    for env in spec.envs:
-        old = root / "venvs" / env.name
-        if old.is_dir() and not old.is_symlink():
-            directory = f"{env.name}-legacy"
-            (release / "venvs" / env.name).symlink_to(f"../../../envs/{directory}")
-            os.rename(old, layout.envs / directory)
-            replace_link(old, f"../current/venvs/{env.name}")
-            mark = {"name": env.name, "key": "legacy", "adopted_at": stamp()}
-            (layout.envs / directory / MARK).write_text(json.dumps(mark) + "\n")
-            envs[env.name] = directory
-    artifacts = {}
-    for artifact in spec.artifacts:
-        old = root / artifact
-        if old.is_file() and not old.is_symlink():
-            (release / artifact).parent.mkdir(parents=True, exist_ok=True)
-            os.rename(old, release / artifact)
-            replace_link(old, f"{os.path.relpath(layout.current, old.parent)}/{artifact}")
-            artifacts[artifact] = {
-                "sha256": sha256_file(release / artifact),
-                "adopted": True,
-                "built": {},
-            }
-    compat_links(layout, spec)
-    files = tree_files(release)
-    manifest = {
-        "schema": SCHEMA,
-        "id": rid,
-        "commit": None,
-        "describe": describe,
-        "host": spec.name,
-        "prepared_at": stamp(),
-        "prepared_unix": time.time(),
-        "adopted": True,
-        "tree_sha256": tree_hash(files),
-        "files": files,
-        "artifacts": artifacts,
-        "envs": {
-            name: {"directory": directory, "key": "legacy"} for name, directory in envs.items()
-        },
-        "models": model_pins(release),
-        "units": None,
-    }
-    (release / "MANIFEST.json").write_text(json.dumps(manifest, indent=1, sort_keys=True) + "\n")
-    layout.log(action="adopt", target=rid, result="ok")
-    say(
-        f"adopted the deployment of {describe} as release {rid}, current; {', '.join(envs) or 'no'} environments kept"
-    )
-    return rid
-
-
 # Commands.
 
 
-def status(layout: Layout, as_json: bool, systemd: Systemd, spec: HostSpec | None) -> int:
+def status(layout: Layout, as_json: bool) -> int:
+    """Prints the releases, the one each unit was started under, and where the GPU servers run."""
     current, previous = layout.target(layout.current), layout.target(layout.previous)
     try:
         running = json.loads(layout.running.read_text())
@@ -1948,7 +1859,7 @@ def status(layout: Layout, as_json: bool, systemd: Systemd, spec: HostSpec | Non
                 "artifacts": manifest.get("artifacts", {}),
             }
         )
-    # Where the GPU servers run, as the current release's manifest recorded it (a GPU node's; none adopted).
+    # From the current release's manifest. The control host's has none.
     isolated: dict[str, str] = {}
     if current:
         with contextlib.suppress(NotReady):
@@ -1984,9 +1895,7 @@ def status(layout: Layout, as_json: bool, systemd: Systemd, spec: HostSpec | Non
     for what, where in sorted(isolated.items()):
         print(f"  {what}: {where}")
     if not releases:
-        print(
-            "no releases" + (" (an old layout: deploy.sh --adopt)" if layout.old_layout() else "")
-        )
+        print("no releases")
     return 0
 
 
@@ -2010,7 +1919,7 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument(
             "--force",
             action="store_true",
-            help="switch although calls are still in progress after the drain",
+            help="switch although calls are still in progress or an evaluation run holds the host",
         )
         p.add_argument(
             "--settle",
@@ -2022,7 +1931,7 @@ def main(argv: list[str] | None = None) -> int:
             "--keep",
             type=int,
             default=KEEP,
-            help=f"releases kept besides current and previous ({KEEP})",
+            help=f"how many of the newest releases to keep, besides those in use ({KEEP})",
         )
 
     p = commands.add_parser("deploy", help="prepare, verify and switch to an uploaded release")
@@ -2033,9 +1942,6 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--describe", required=True)
     p.add_argument("--tree", required=True)
     p.add_argument("--gateway-from", help="carry the gateway's binary from this release")
-    p.add_argument(
-        "--adopt", action="store_true", help="move a deployment from before releases into one first"
-    )
     p.add_argument("--no-switch", action="store_true", help="prepare and verify only")
     switching(p)
     p = commands.add_parser("rollback", help="switch back to the previous release")
@@ -2051,14 +1957,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--keep", type=int, default=KEEP)
     p = commands.add_parser(
         "drain",
-        help="stop the voice worker (serve mode) taking calls, and wait for those in progress",
+        help="stop the voice worker from taking calls (in serve mode) and wait for those in progress",
     )
     p.add_argument("--timeout", type=float, default=300)
     commands.add_parser("undrain", help="let the voice worker take calls again")
-    p = commands.add_parser("adopt", help="move a deployment from before releases into one")
-    p.add_argument("--host", required=True, choices=sorted(HOSTS))
     p = commands.add_parser(
-        "tree-hash", help="the hash of a directory's files, as a release's manifest has it"
+        "tree-hash", help="print the hash of a directory's files, as a release's manifest has it"
     )
     p.add_argument("dir", type=Path)
     args = parser.parse_args(argv)
@@ -2072,12 +1976,12 @@ def main(argv: list[str] | None = None) -> int:
         return command(args, layout)
 
 
-CHANGES_THE_HOST = {"deploy", "rollback", "drain", "undrain", "prune", "adopt"}
-"""The commands whose output goes to the release log and that outlive the operator's terminal."""
+CHANGES_THE_HOST = {"deploy", "rollback", "drain", "undrain", "prune"}
+"""The commands that outlive the operator's session and write their output to the release log too."""
 
 
 def command(args: argparse.Namespace, layout: Layout) -> int:
-    """Runs the command ``args`` name: the exit status."""
+    """Runs the command that ``args`` name, and returns the exit status."""
     systemd = Systemd()
     units_dir = Path.home() / ".config" / "systemd" / "user"
     try:
@@ -2085,7 +1989,7 @@ def command(args: argparse.Namespace, layout: Layout) -> int:
             print(tree_hash(tree_files(args.dir)))
             return 0
         if args.command == "status":
-            return status(layout, args.json, systemd, None)
+            return status(layout, args.json)
         if args.command == "drain":
             worker = functools.partial(systemd.active, "flatshare-voice-worker.service")
             return 0 if drain_voice(args.timeout, False, worker) else 1
@@ -2094,11 +1998,6 @@ def command(args: argparse.Namespace, layout: Layout) -> int:
             say("the voice worker takes calls again")
             return 0
         with layout.lock():
-            if args.command == "adopt":
-                if not layout.old_layout():
-                    raise NotReady(f"{layout.root / 'src'} is no deployment from before releases")
-                adopt(layout, HOSTS[args.host])
-                return 0
             if args.command == "prune":
                 prune(layout, args.keep)
                 return 0
@@ -2128,12 +2027,6 @@ def command(args: argparse.Namespace, layout: Layout) -> int:
                     units_dir=units_dir,
                 )
             spec = HOSTS[args.host]
-            if layout.old_layout():
-                if not args.adopt:
-                    raise NotReady(
-                        f"{layout.root / 'src'} is a deployment from before releases: deploy with --adopt to move it into one"
-                    )
-                adopt(layout, spec)
             rid = prepare(
                 args.upload,
                 layout,

@@ -1,7 +1,7 @@
 [Unit]
-Description=Flatshare CUDA MPS control daemon, for the mps variant of the frozen box (spatial GPU sharing)
+Description=Flatshare CUDA MPS control daemon, for the mps variant (spatial GPU sharing)
 Documentation=https://github.com/StevenWang-CY/flatshare/blob/main/ops/RUNBOOK.md
-# Started by the mps variant's drop-ins; stops once no GPU server requires it.
+# The mps variant's drop-ins start it. It stops once no GPU server requires it.
 StopWhenUnneeded=yes
 
 [Service]

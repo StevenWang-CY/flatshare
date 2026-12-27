@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# in-voicenet CMD...: run CMD inside the voice-plane network namespace held by flatshare-voicenet.service.
-# Inside there is loopback and a dummy interface, with no route out; the tunnels and the control plane are reached
-# through Unix sockets in $XDG_RUNTIME_DIR/flatshare/.
-# A holder that keeps no namespace (FLATSHARE_VOICENET=host, see voicenet-holder) writes "host": CMD then runs as it is,
-# in the host's namespace, marked FLATSHARE_VOICENET=host in its environment, by which deploy/bin/audit-listeners tells
-# the voice plane's listeners there.
+# in-voicenet CMD...: runs CMD in the voice plane's network namespace, which flatshare-voicenet.service holds. There is
+# no route out: the tunnels and the control plane are reached through the Unix sockets in $XDG_RUNTIME_DIR/flatshare.
+#
+# Where the holder keeps no namespace (FLATSHARE_VOICENET=host, see voicenet-holder), CMD runs in the host's, with that
+# variable set, by which deploy/bin/audit-listeners knows the voice plane's listeners.
 set -euo pipefail
 pid=$(cat "${XDG_RUNTIME_DIR:?}/flatshare/voicenet.pid")
 if [[ $pid == host ]]; then

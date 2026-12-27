@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# flatshare-local HOST COMMAND...: run COMMAND on this host as ssh HOST would run it there: with bash, in the home
-# directory, whatever HOST names. campaign.sh --local uses it for every host, and rsync -e for its copies, on a single
-# host.
+# flatshare-local HOST COMMAND...: runs COMMAND here as `ssh HOST` would there: with bash, in the home directory. On a
+# single host, benchmarks/e2/campaign.sh --local uses it in place of ssh, also for rsync.
 shift
 cd "$HOME" && exec bash -c "$*"

@@ -1,14 +1,17 @@
 #!/usr/bin/env bash
-# authorize-guard.sh CLIENT GPU_NODE: let CLIENT read what a soak reads of GPU_NODE at its checks, and nothing else
-# (flatshare-bench soak's guard, which stops the soak's load while another's work holds a node's GPU and keeps the
-# node's units' restarts and failures). CLIENT's guard key, ~/.ssh/flatshare_guard_ed25519, made there if it has none,
-# gets one authorized_keys entry on GPU_NODE: `restrict`, which allows no forwarding of any kind, pty, agent, X11 or
-# ~/.ssh/rc, and a forced command that every session of the key runs whatever its client asks for,
-# `exec flatshare/src/deploy/bin/node-report`: the GPU's compute processes, each the box's own or another's, and the
-# user manager's journal lines about the node's flatshare units since a time the session names (deploy/bin/node-report).
-# The entry replaces any earlier one for the key, and no other entry changes. The node must have the deployment's
-# node-report. The soak reaches the node at the target its tunnel's environment names
-# (~/.config/flatshare/tunnel-GPU_NODE.env on CLIENT). Uses FLATSHARE_SSH like deploy.sh.
+# authorize-guard.sh CLIENT GPU_NODE: lets a soak on CLIENT (flatshare-bench soak) check GPU_NODE, and do nothing else
+# there. The soak stops its load while another's process holds the node's GPU, and records its units' failures.
+#
+# CLIENT's guard key, ~/.ssh/flatshare_guard_ed25519, is made if there is none. It gets one entry in GPU_NODE's
+# authorized_keys:
+#
+#   restrict,command="exec flatshare/src/deploy/bin/node-report" KEY
+#
+# `restrict` allows no forwarding of any kind, pty, agent, X11 or ~/.ssh/rc. Whatever the client asks for, the forced
+# command runs instead. The entry replaces any earlier one for the key, and no other entry changes.
+#
+# GPU_NODE must have a release. The soak reaches it at the target in CLIENT's ~/.config/flatshare/tunnel-GPU_NODE.env.
+# FLATSHARE_SSH is the ssh command, as in deploy.sh.
 set -euo pipefail
 client=${1:?usage: authorize-guard.sh CLIENT GPU_NODE}
 node=${2:?usage: authorize-guard.sh CLIENT GPU_NODE}

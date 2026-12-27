@@ -1,17 +1,16 @@
-# The frozen box: Phastform's RTX 5060 Ti 16 GB. deploy/profile.py renders deploy/phastform's engine and STT
-# configs, units and make-room drop-in from this profile and deploy/templates; `profile.py check rtx-5060-ti` (and
-# the bench package's tests) keep them byte for byte what Phastform runs, so no measurement changes meaning. Every
-# value is the box's own, none derived.
+# The baseline on Phastform's RTX 5060 Ti 16 GB. deploy/profile.py renders deploy/phastform's engine and STT
+# configurations, units and make-room drop-in from this profile and deploy/templates, and `make profiles` checks that
+# the files there are its rendering, byte for byte. No value here comes from a rule.
 
 [profile]
 name = "rtx-5060-ti"
 gpu = "RTX 5060 Ti 16 GB"
 node = "Phastform"
-# The repository's copy of the rendered files, and where the units find them on the node.
+# Where the rendered files are in the repository, and where the units find them on the node.
 dir = "deploy/phastform"
 deploy_dir = "%h/flatshare/src/deploy/phastform"
 compute_cap = "12.0"
-# The card as nvidia-smi shows it, which R2 checks the budgets against (deploy/profile.py).
+# The card's memory in nvidia-smi, which rule R2 (deploy/a100/README.md) checks the memory budgets against.
 memory_mib = 16311
 
 [model]
@@ -29,12 +28,11 @@ cpu_bytes_to_use = 21474836480
 extra = ""
 
 [stt]
-# The pool the 0.15 gave Whisper at the box's start of 2026-10-25, 4,020 tokens, fixed (deploy/templates/stt.yaml).
+# 1,400 blocks: the pool that vLLM sized for Whisper at 0.15 of this card (deploy/templates/stt.yaml).
 kv_cache_memory = 458752000
 gpu_memory_utilization = "0.15"
 
-# R2's input beside the two budgets: the TTS's share of the card, Kokoro's footprint on the box, 1,104 MiB
-# (nvidia-smi --query-compute-apps, 2026-10-25) [measured].
+# Rule R2's budget for the TTS, beside the two above: Kokoro takes 1,104 MiB of this card [measured].
 [budgets]
 tts_gib = 1.08
 
@@ -53,31 +51,32 @@ engine_numa = "1"
 audio_cpus = "0-7"
 audio_numa = "0"
 
-# The comment lines that state the node's own facts.
+# The rendered files' comments about this node, and the target's description.
 [text]
-# The engine's start order beside the audio servers' (flatshare-engine.service): none, the three at once.
+# An After= line for flatshare-engine.service, where the engine must start after the audio servers. Here all three start
+# at once.
 engine_order = ''
 engine_header = '''
-# Frozen-box LLM engine on Phastform: vLLM 0.32.0 on one RTX 5060 Ti 16 GB, beside the STT and TTS servers.'''
+# The LLM engine on Phastform: vLLM 0.32.0 on one RTX 5060 Ti 16 GB, beside the STT and TTS servers. Rendered from
+# deploy/profiles/rtx-5060-ti.toml and deploy/templates/engine.yaml: change those, not this file.'''
 stt_header = '''
-# Frozen-box speech-to-text on Phastform: vLLM 0.32.0 serving Whisper large-v3-turbo at /v1/audio/transcriptions.'''
-target = "Flatshare frozen box on Phastform: STT, TTS and the LLM engine on one GPU"
+# Speech to text on Phastform: vLLM 0.32.0 serving Whisper large-v3-turbo at /v1/audio/transcriptions. Rendered from
+# deploy/profiles/rtx-5060-ti.toml and deploy/templates/stt.yaml: change those, not this file.'''
+target = "Flatshare on Phastform: STT, TTS and the LLM engine on one GPU"
 pool = '''
-# The KV pool is fixed at 5 GiB (36,400 tokens), so the footprint depends neither on the profiler nor on the
-# audio servers. vLLM still requires utilization x total memory to be free at start: 10.83 GiB, with about
-# 12 GiB free once STT and TTS are resident.'''
+# The KV pool is fixed at 5 GiB (36,400 tokens), whatever memory is free. vLLM still needs utilization x total memory
+# free when it starts: 10.83 GiB, and beside the STT and the TTS about 12 GiB is free.'''
 cpu_tier = '''
-# Host tier: vLLM's native CPU offload, write-through (generated tokens are stored as well), sized at 20 GiB,
-# four times the GPU pool. E1 sweeps 2x, 4x and 8x.'''
+# The CPU tier: vLLM's own offload to host memory, 20 GiB, four times the GPU pool. It stores each block as it is
+# computed, generated tokens too.'''
 cuda = '''
-# DeepGEMM's FP8 kernels JIT-compile with nvcc >= 13.0. FlashInfer's JIT also needs curand headers, which the
-# CUDA 13.0 toolkit on this host lacks; bootstrap.sh links the venv's copies into cache/curand_include.'''
+# DeepGEMM compiles its FP8 kernels with nvcc 13.0 or newer. FlashInfer's JIT also needs curand's headers, which this
+# host's CUDA 13.0 toolkit lacks: bootstrap.sh links the venv's into cache/curand_include.'''
 engine_numa = '''
-# NUMA node 1 is local to the GPU. "preferred" spills to node 0 when node 1 is short: the measured cost of a remote
-# CPU tier is under 1% of pinned bandwidth.'''
+# NUMA node 1 is local to the GPU. When it is short of memory, "preferred" takes node 0's, which costs the CPU tier
+# under 1% of its bandwidth [measured].'''
 audio_numa = '''
-# NUMA node 0 (cores 0-7) for the audio servers; node 1, local to the GPU, is the engine's.'''
-# The compile and JIT caches stay at their defaults here (~/.cache/vllm, /tmp/torchinductor_$USER, ~/.triton/cache),
-# warm since the box was set up; another node names them (deploy/profiles/a100-40gb.toml).
+# NUMA node 0 (cores 0-7) for the audio servers. Node 1, local to the GPU, is the engine's.'''
+# Lines that move the compile caches. Here they stay where vLLM, torch and Triton keep them by default.
 engine_caches = ""
 stt_caches = ""

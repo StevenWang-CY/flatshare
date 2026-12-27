@@ -1,17 +1,15 @@
 #!/usr/bin/env python3
-"""flatshare-svc: the repository's systemd user units on a host without a systemd user manager.
+"""flatshare-svc: runs the repository's systemd user units on a host without a systemd user manager.
 
-    flatshare-svc systemctl [--user] COMMAND [OPTIONS] [UNIT...]     what deploy/bin/shims/systemctl runs
-    flatshare-svc journalctl [--user] -u UNIT [--since T] [--until T] [-o cat|short-unix|short]
+    flatshare-svc systemctl [--user] COMMAND [OPTIONS] [UNIT...]
+    flatshare-svc journalctl [--user] -u UNIT [--since T] [--until T] [-n LINES] [-o cat|short-unix|short]
     flatshare-svc run UNIT                                            one unit's runner, which `start` spawns
 
-It reads the units and their drop-ins from ~/.config/systemd/user and runs them as systemd would, each under a runner
-of its own with a journal per unit; with deploy/bin/shims first on PATH, `systemctl` and `journalctl` are this
-program. The reference, with the directives it implements and how a start and a stop behave, is
-deploy/a100/README.md#flatshare-svc.
+With deploy/bin/shims first on PATH, `systemctl` and `journalctl` are this program. It reads the units and their
+drop-ins from ~/.config/systemd/user, and runs each under a runner of its own, with a journal per unit.
+deploy/a100/README.md#flatshare-svc lists the directives it implements and where it differs from systemd.
 
-Standard library only, for a bare host, and the host's own python3, 3.10 (Ubuntu 22.04's) or newer: the shims run it
-before any venv exists.
+Needs only the standard library of the host's own python3, 3.10 or newer.
 """
 
 from __future__ import annotations
@@ -54,7 +52,7 @@ LISTS = {
     "After",
     "Before",
 }
-"""Directives that accumulate over the unit file and its drop-ins; an empty assignment clears them."""
+"""Directives that accumulate over the unit file and its drop-ins. An empty assignment clears them."""
 EXEC = ("ExecStartPre", "ExecStart", "ExecStartPost", "ExecReload", "ExecStop", "ExecStopPost")
 """A unit's command lines, which a start checks for specifiers."""
 SECONDS = re.compile(r"(\d+(?:\.\d+)?)\s*(ms|s|sec|min|m|h)?$")
@@ -116,7 +114,7 @@ class Unit:
 
     @property
     def passive(self) -> bool:
-        """A target, or a socket unit: started and stopped with no process of its own."""
+        """Whether it has no process of its own: a target or a socket unit."""
         return passive(self.name)
 
     def seconds(self, key: str, default: float) -> float:
@@ -133,7 +131,7 @@ class Unit:
 
 
 def load(name: str) -> Unit:
-    """The unit and its drop-ins, as systemd reads them: later assignments win, lists accumulate."""
+    """The unit with its drop-ins, as systemd reads them: later assignments win, and lists accumulate."""
     name = unit_name(name)
     path = unit_dir() / name
     if not path.exists():
@@ -161,7 +159,7 @@ def load(name: str) -> Unit:
 
 
 def specifiers(text: str, name: str) -> str:
-    """``text``, unit ``name``'s, with its specifiers expanded as systemd expands them; any other one raises."""
+    """``text`` with the specifiers of unit ``name`` expanded as systemd expands them. An unknown one raises."""
     replace = {
         "n": name,  # flatshare-gateway.service
         "N": name.rpartition(".")[0],  # flatshare-gateway
@@ -181,7 +179,7 @@ def specifiers(text: str, name: str) -> str:
 
 
 def check_specifiers(unit: Unit) -> None:
-    """Raises if one of ``unit``'s command lines holds a specifier that flatshare-svc does not expand."""
+    """Raises if one of ``unit``'s command lines holds an unknown specifier."""
     for key in EXEC:
         for line in unit.values.get(key, []):
             try:
@@ -191,7 +189,7 @@ def check_specifiers(unit: Unit) -> None:
 
 
 def environment(unit: Unit) -> dict[str, str]:
-    """The environment a unit's commands get: a user manager's own, then its EnvironmentFile and Environment."""
+    """The environment of a unit's commands: what a user manager gives, then EnvironmentFile= and Environment=."""
     user = pwd.getpwuid(os.getuid())
     env = {
         "HOME": str(home()),
@@ -201,7 +199,8 @@ def environment(unit: Unit) -> dict[str, str]:
         "PATH": DEFAULT_PATH,
         "XDG_RUNTIME_DIR": str(runtime_dir()),
         "LANG": os.environ.get("LANG", "C.UTF-8"),
-        # What a unit's cgroup says under systemd: deploy/bin/gpu-guard tells the box's own servers by it.
+        # Tells the deployment's own processes, as a unit's cgroup does under systemd. The tools beside this one read
+        # it.
         "FLATSHARE_SVC_UNIT": unit.name,
     }
     for value in unit.values.get("EnvironmentFile", []):
@@ -230,7 +229,7 @@ def environment(unit: Unit) -> dict[str, str]:
 
 
 def command(line: str, env: dict[str, str], name: str) -> tuple[list[str], bool]:
-    """An Exec line of unit ``name``'s as argv, and whether its failure is ignored (a leading `-`)."""
+    """An Exec line of unit ``name`` as argv, and whether its failure is ignored (a leading `-`)."""
     ignore = False
     while line and line[0] in "-@+!:":
         ignore = ignore or line[0] == "-"
@@ -238,7 +237,7 @@ def command(line: str, env: dict[str, str], name: str) -> tuple[list[str], bool]
     argv: list[str] = []
     for word in shlex.split(specifiers(line, name)):
         whole = NAME.fullmatch(word)
-        if whole and whole[2]:  # $NAME, a word of its own: its value split at whitespace
+        if whole and whole[2]:  # $NAME as a word of its own is split at whitespace
             argv += env.get(whole[2], "").split()
         else:
             argv.append(NAME.sub(lambda m: env.get(m[1] or m[2], ""), word.replace("$$", "\0")))
@@ -249,9 +248,8 @@ def command(line: str, env: dict[str, str], name: str) -> tuple[list[str], bool]
 
 
 def executable(name: str, env: dict[str, str], cwd: str) -> str:
-    """The file that the exec of a command NAME runs, found as Popen and execvp(3) find it: a name with a slash from
-    the working directory, a bare one on the command's PATH. Where there is none, it raises the error that exec fails
-    with: ENOENT, or EACCES for a file that is there but cannot be executed."""
+    """The file that exec would run for the command ``name``: from the working directory where it has a slash, else on
+    the command's PATH. Raises what exec would fail with: ENOENT, or EACCES for a file that cannot be executed."""
     places = [name] if "/" in name else [os.path.join(d, name) for d in os.get_exec_path(env)]
     paths = [os.path.join(cwd, place) for place in places]
     for path in paths:
@@ -287,7 +285,7 @@ BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 
 
 def boot_id() -> str | None:
-    """This boot's id (Linux), which a state file keeps: after a reboot its pids name other processes, or none."""
+    """This boot's id, on Linux. A state file keeps it, since after a reboot its pids name other processes."""
     try:
         return BOOT_ID.read_text().strip()
     except OSError:
@@ -295,13 +293,12 @@ def boot_id() -> str | None:
 
 
 def started_at(pid: object) -> str | None:
-    """Process ``pid``'s start time (/proc/PID/stat's field 22, clock ticks since boot), which tells it from a later
-    process that reuses its pid; None where /proc does not say (another system, or no such process)."""
+    """The start time of process ``pid`` in clock ticks since boot, which tells it from a later process with the same
+    pid. None where /proc does not say."""
     if not isinstance(pid, int) or not pid:
         return None
     try:
-        # Bytes, read past the name's last ") ": the kernel keeps 15 bytes of a name, which may end inside a
-        # character, and a name may hold ") " itself.
+        # Read as bytes and from the last ") ": a process's name may hold ") ", and may be cut inside a character.
         stat = Path(f"/proc/{pid}/stat").read_bytes()
     except OSError:
         return None
@@ -309,14 +306,12 @@ def started_at(pid: object) -> str | None:
 
 
 def write_state(name: str, **values: object) -> None:
-    # Each pid with its start time, and the boot: a process of this unit's is the one recorded, not its pid's next.
+    # A pid alone would name another process once it is used again.
     for key in ("runner", "main"):
         if key in values:
             values[f"{key}_start"] = started_at(values[key])
     values["boot"] = boot_id()
-    # The read, the merge and the rename under a lock of the state's own, not the unit's, which a start holds while it
-    # writes: a client and its runner writing at once lost each other's fields, or the one found the other's temporary
-    # file renamed.
+    # A client and its runner may write at once. This is not the unit's own lock, which a start holds while it writes.
     with open(state_dir() / f"{name}.state.lock", "a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         state = read_state(name) | values
@@ -335,15 +330,15 @@ def alive(pid: int | None) -> bool:
         return False
     except PermissionError:
         return True
-    try:  # a zombie child of a runner that is gone is not alive (its state read as started_at reads its start)
+    try:  # a zombie is not alive
         return Path(f"/proc/{pid}/stat").read_bytes().rsplit(b") ", 1)[1][:1] != b"Z"
     except OSError:
         return True
 
 
 def owned(state: dict, key: str) -> int | None:
-    """The pid a unit's state names as its KEY (runner or main) while that process is still the one recorded: alive,
-    on this boot, started when it was. After a reboot, or once the pid is reused, it names another process or none."""
+    """The pid that a unit's state has under ``key`` (runner or main), while it is still the process recorded: alive, of
+    this boot, and started when that one was."""
     pid = state.get(key)
     if not alive(pid):
         return None
@@ -356,8 +351,8 @@ def owned(state: dict, key: str) -> int | None:
 
 
 def current(name: str) -> str:
-    """The unit's state, as is-active prints it: a runner that died leaves its last state out of date, and a reboot
-    every state."""
+    """The unit's state, as is-active prints it. What is recorded is out of date after a reboot, or once the runner has
+    died."""
     state = read_state(name)
     if state.get("boot") and state.get("boot") != boot_id():
         return "inactive"  # nothing of an earlier boot runs
@@ -401,8 +396,8 @@ class Journal:
 
 
 class Notify:
-    """NOTIFY_SOCKET for a Type=notify unit's main process, in a short private directory (a socket's path has
-    room for 104 bytes on macOS, 108 on Linux): its datagrams say how it is, READY=1 that it serves."""
+    """NOTIFY_SOCKET for the main process of a Type=notify unit, in a temporary directory whose path is short enough for
+    a socket. READY=1 on it says that the process serves."""
 
     def __init__(self) -> None:
         self.dir = tempfile.mkdtemp(prefix="flatshare-svc-")
@@ -425,12 +420,12 @@ class Notify:
 
 
 PR_SET_CHILD_SUBREAPER = 36
-"""prctl(2)'s option (Linux): a process whose parent exits goes to its nearest subreaper ancestor, not to init."""
+"""prctl(2)'s option on Linux: a process whose parent exits goes to its nearest subreaper ancestor, not to init."""
 
 
 def subreaper() -> bool:
-    """Make this process a subreaper, as systemd's manager is of its units' processes; whether it now is (Linux only:
-    elsewhere every orphan goes to init)."""
+    """Makes this process a subreaper, as systemd's manager is for its units. Returns whether it is one, which only
+    Linux has."""
     if sys.platform != "linux":
         return False
     with contextlib.suppress(OSError, AttributeError):
@@ -439,18 +434,16 @@ def subreaper() -> bool:
 
 
 LOOK_DELAY = "FLATSHARE_SVC_LOOK_DELAY"
-"""The tests' stand-in for a loaded host: seconds a runner waits, once it has started a unit's main process, before it
-first looks at it, where a busy host can deschedule it for longer than a main process that exits at once lives."""
+"""For the tests, which stand in for a busy host: seconds a runner waits between starting a unit's main process and
+first looking at it."""
 SPAWN_DELAY = "FLATSHARE_SVC_SPAWN_DELAY"
-"""The same for a start: seconds the client waits between spawning a unit's runner and writing its pid, where a busy
-host can deschedule it for as long as the runner takes to start the unit."""
+"""The same for a client: seconds between spawning a unit's runner and writing its pid."""
 
 
 class Stopping:
-    """A stop asked of a runner, which its SIGTERM handler asks for: a flag, which the handler sets taking no lock. A
-    Python signal handler runs in the main thread between two of its bytecodes, inside threading.Event.wait's hold of
-    the Event's own lock too, where Event.set() would wait for that lock for good, the runner frozen and its unit left
-    running."""
+    """Whether a stop was asked of a runner. Its SIGTERM handler sets this plain flag and not a threading.Event: a
+    handler can run while the main thread holds the Event's lock in wait(), and set() would then wait for that lock
+    forever."""
 
     def __init__(self) -> None:
         self.asked = False
@@ -470,23 +463,25 @@ class Stopping:
 
 
 class Runner:
+    """Runs one unit: its commands, its journal, its restarts and its stop."""
+
     def __init__(self, name: str) -> None:
         self.name = unit_name(name)
         self.journal = Journal(self.name)
         self.stopping = Stopping()
         self.main: subprocess.Popen | None = None
         self.stop_failed = False
-        """Whether the last stop's ExecStop failed: the unit then ends failed, not inactive."""
+        """Whether ExecStop failed at the last stop. The unit then ends failed, not inactive."""
         self.subreaper = False
-        """Whether the unit's orphans are this runner's to reap: on Linux, once run() has made it their subreaper."""
+        """Whether this runner reaps the unit's orphans, which run() finds out."""
         self.spawned: list[subprocess.Popen] = []
-        """The processes spawn() started that their Popens have yet to reap, which reap() leaves to them."""
+        """The processes that spawn() started and that have not been reaped. reap() leaves them to their Popens."""
 
     def say(self, message: str) -> None:
         self.journal.write(os.getpid(), f"flatshare-svc: {message}")
 
     def spawn(self, unit: Unit, line: str, env: dict[str, str]) -> tuple[subprocess.Popen, bool]:
-        """Start one of the unit's commands in a process group of its own, its output into the journal."""
+        """Starts one of the unit's commands in a process group of its own, with its output in the journal."""
         argv, ignore = command(line, env, unit.name)
         wrapper: list[str] = []
         if affinity := unit.last("CPUAffinity"):
@@ -507,9 +502,8 @@ class Runner:
             workdir = workdir[1:] if Path(workdir[1:]).is_dir() else ""
         cwd = workdir or str(home())
         try:
-            # A wrapper execs the command only once it runs itself: a command that is not there was then the
-            # wrapper's exit, which a Type=simple or exec unit's start took for a started unit's. Found first, as
-            # its exec alone would find it, it fails as that exec does.
+            # Behind a wrapper a missing command would look like a unit that started and exited, so it is looked for
+            # first.
             if wrapper:
                 executable(argv[0], env, cwd)
             process = subprocess.Popen(
@@ -523,15 +517,14 @@ class Runner:
             )
         except OSError as exc:
             raise ServiceError(f"{argv[0]}: {exc}") from None
-        # Those their Popens have reaped leave the list: an orphan may hold their pids now.
+        # Those already reaped leave the list, since an orphan may have their pids by now.
         self.spawned = [p for p in self.spawned if p.returncode is None] + [process]
         self.journal.relay(process.stdout, process.pid)
         return process, ignore
 
     def reap(self) -> None:
-        """Reap the unit's processes that have exited and that this runner adopted as their subreaper, as systemd's
-        manager reaps a unit's: a zombie stays a member of its group, which a restart or a stop waits to be gone.
-        Each by its pid, and never one that spawn() started: its Popen reads its status."""
+        """Reaps the unit's orphans that have exited, since a zombie stays in its group and a stop waits for the group
+        to be gone. It leaves those that spawn() started, whose status their Popens read."""
         if not self.subreaper:
             return
         while True:
@@ -539,13 +532,14 @@ class Runner:
                 info = os.waitid(os.P_ALL, 0, os.WEXITED | os.WNOHANG | os.WNOWAIT)
             except ChildProcessError:
                 return  # no child at all
-            # None has exited; or the first is spawn()'s, which waitid gives again until its Popen reaps it.
+            # None has exited, or the first is one of spawn()'s, which waitid gives again until its Popen reaps it.
             if info is None or info.si_pid in {p.pid for p in self.spawned if p.returncode is None}:
                 return
             os.waitpid(info.si_pid, 0)
 
     def control(self, unit: Unit, key: str, env: dict[str, str], deadline: float) -> bool:
-        """Run each of a unit's KEY commands to its end; False at the first that fails or outlasts the deadline."""
+        """Runs the unit's commands of ``key`` one after another. False at the first that fails or outlasts the
+        deadline."""
         stoppable = key in ("ExecStartPre", "ExecStartPost")
         for line in unit.values.get(key, []):
             process, ignore = self.spawn(unit, line, env)
@@ -604,11 +598,11 @@ class Runner:
             return outcome
 
     def once(self, unit: Unit) -> int | None:
-        """One start: the unit's exit status, or None when it was stopped."""
+        """Runs the unit from its start to its end. Returns its exit status, or None when it was stopped."""
         env = environment(unit)
         deadline = time.time() + unit.seconds("TimeoutStartSec", 90.0)
-        # Its own pid too, the one its client writes: a client killed between the spawn and that write would otherwise
-        # leave a runner that no stop finds. It writes no other runner but None, at its end.
+        # Its own pid too, although the client writes it: a client killed before that would leave a runner no stop
+        # finds.
         write_state(self.name, state="activating", runner=os.getpid(), main=None)
         self.say(f"Starting {self.name}")
         if not self.control(unit, "ExecStartPre", env, deadline):
@@ -630,11 +624,10 @@ class Runner:
         finally:
             if notify is not None:
                 notify.close()
-        # The control commands know the main process, as systemd's do ($MAINPID: wait-healthy --pid=${MAINPID}).
+        # wait-healthy takes the main process's pid from it.
         env = env | {"MAINPID": str(self.main.pid)}
-        # A Type=simple or exec unit with no ExecStartPost has started once its main process has been executed, which
-        # spawn() returns after, as systemd's has: one that exits at once, gone before the runner first looks at it on a
-        # busy host, is a started unit's, whose exit Restart= and the start limit take, and not a failed start.
+        # As under systemd, a Type=simple or exec unit without ExecStartPost has started once its main process was
+        # executed. If that exits at once, the unit did start, and Restart= and the start limit deal with its exit.
         executed = kind in ("simple", "exec") and not unit.values.get("ExecStartPost")
         if (
             not ready
@@ -648,7 +641,7 @@ class Runner:
         write_state(self.name, state="active", since=time.time())
         self.say(f"Started {self.name}")
         while self.main.poll() is None and not self.stopping.is_set():
-            self.reap()  # the orphans that exit while the unit runs, which would otherwise pile up as zombies
+            self.reap()  # orphans that exit while the unit runs would pile up as zombies
             self.stopping.wait(0.2)
         if self.stopping.is_set():
             write_state(self.name, state="deactivating")
@@ -659,23 +652,22 @@ class Runner:
                     unit, "ExecStop", env, time.time() + unit.seconds("TimeoutStopSec", 90.0)
                 )
             finally:
-                # Whatever became of ExecStop (it failed, or could not run), the main process gets its
-                # KillSignal and TimeoutStopSec and ExecStopPost runs, as under systemd, rather than the
-                # client's SIGKILL 5 s on.
+                # As under systemd, the main process gets KillSignal and TimeoutStopSec, and ExecStopPost runs, whether
+                # or not ExecStop worked.
                 self.stop_failed = not stopped
                 self.terminate(unit)
                 self.control(unit, "ExecStopPost", env, time.time() + 30)
             self.say(f"Stopped {self.name}")
-            # A failed ExecStop (flatshare-gateway-stop killing a gateway still running at the end of its wait) leaves
-            # the unit failed, as systemd's does, so that is-failed shows a stop that did not drain.
+            # A failed ExecStop leaves the unit failed, as under systemd, so that is-failed shows a gateway that did not
+            # drain.
             if stopped:
                 write_state(self.name, state="inactive", runner=None, main=None)
             else:
                 write_state(self.name, state="failed", result="exit-code", runner=None, main=None)
             return None
         status = self.main.returncode
-        # Deactivating, as systemd's unit is while what is left of its cgroup is ended: not active, and a start waits
-        # for it. Written before the journal's line, as a stop's is: who reads the line finds the unit deactivating.
+        # Not active any more, and a start waits while what is left is ended. Written before the journal's line, so that
+        # who reads that line finds the unit deactivating.
         write_state(self.name, state="deactivating")
         self.say(f"Main process exited, status={status}")
         self.terminate(unit)  # what is left of its group
@@ -683,8 +675,8 @@ class Runner:
         return 0 if status == 0 else 1
 
     def ready(self, notify: Notify, deadline: float) -> bool:
-        """A Type=notify unit's start: True once its main process says READY=1; False if it exits, the start
-        outlasts TimeoutStartSec or the unit is stopped first."""
+        """Waits for READY=1 from the main process of a Type=notify unit. False if it exits, TimeoutStartSec passes or
+        the unit is stopped first."""
         assert self.main is not None
         while not notify.ready():
             if self.main.poll() is not None or self.stopping.is_set():
@@ -695,14 +687,14 @@ class Runner:
         return True
 
     def terminate(self, unit: Unit) -> None:
-        """KillSignal to the main process's group, what is left of it too once the main process has exited, then
-        SIGKILL after TimeoutStopSec; returns once the group is gone."""
+        """Ends the main process's group, or what is left of it: KillSignal, then SIGKILL after TimeoutStopSec. Returns
+        once the group is gone."""
         if self.main is None:
             return
         signum = getattr(signal, unit.last("KillSignal", "SIGTERM"), signal.SIGTERM)
         timeout = unit.seconds("TimeoutStopSec", 90.0)
         exited = self.main.poll() is not None
-        self.reap()  # an orphan of the group that has exited is no longer what is left of it
+        self.reap()  # so that an orphan that has exited does not count as left
         if kill_group(self.main.pid, signum) and exited:
             self.say(
                 f"Killing what is left of process group {self.main.pid} with signal {signum.name}."
@@ -722,7 +714,7 @@ class Runner:
 
 
 def kill_group(pid: int, signum: int) -> bool:
-    """Whether the group had a process to signal."""
+    """Signals the group ``pid``, and returns whether it had a process to signal."""
     try:
         os.killpg(pid, signum)
     except (ProcessLookupError, PermissionError):
@@ -731,15 +723,14 @@ def kill_group(pid: int, signum: int) -> bool:
 
 
 KILLED_GONE_S = 30.0
-"""How long a group SIGKILLed may take to be gone: a process exits only once the kernel has released what it held
-(an engine core its GPU memory and /dev/shm region), and is gone once its parent has reaped it."""
+"""How long a group may take to be gone after SIGKILL: the kernel first releases what its processes held, such as an
+engine's GPU memory and shared memory."""
 
 
 def group_gone(pgid: int | None, timeout: float, runner: Runner | None = None) -> None:
-    """Wait for every process of the group ``pgid`` (the main process's own) to exit, SIGKILL what is left after
-    ``timeout``, and wait for that to be gone too: a stop returns once the unit's processes have exited, as systemd's
-    once the unit's cgroup is empty, so that the next start does not meet the last one's engine still exiting. The
-    unit's ``runner``, where it waits, reaps the members it adopted meanwhile, and its journal says when it kills."""
+    """Waits until every process of the group ``pgid`` has exited, with SIGKILL for what is left after ``timeout``. A
+    stop returns only then, so that the next start does not meet the last engine still exiting. ``runner``, where it is
+    the one that waits, reaps the orphans meanwhile and writes the kill to its journal."""
     if not pgid:
         return
 
@@ -753,7 +744,7 @@ def group_gone(pgid: int | None, timeout: float, runner: Runner | None = None) -
             except ProcessLookupError:
                 return True
             except PermissionError:
-                pass  # macOS answers so for a group of zombies, which are still there
+                pass  # macOS's answer for a group of zombies, which are still there
             if time.time() >= deadline:
                 return False
             time.sleep(0.05)
@@ -769,8 +760,8 @@ def group_gone(pgid: int | None, timeout: float, runner: Runner | None = None) -
 
 
 def closure(names: list[str], keys: tuple[str, ...]) -> list[str]:
-    """The units ``names`` pull in through ``keys`` (and a target's Wants), themselves included. A unit only
-    wanted (Wants=) that does not exist is left out, as systemd leaves it; any other that is missing fails."""
+    """``names`` with the units that they pull in through ``keys``. As under systemd, a missing unit is left out where
+    it is only wanted (Wants=), and fails the start otherwise."""
     seen: list[str] = []
     todo = [(unit_name(n), False) for n in names]
     while todo:
@@ -786,7 +777,7 @@ def closure(names: list[str], keys: tuple[str, ...]) -> list[str]:
 
 
 def loadable(name: str) -> Unit | None:
-    """The unit, or None where its file does not load (a link that dangles, a unit that is not there)."""
+    """The unit, or None where its file is missing, such as behind a dangling link."""
     try:
         return load(name)
     except (ServiceError, OSError):
@@ -794,8 +785,8 @@ def loadable(name: str) -> Unit | None:
 
 
 def ordered(names: list[str], tolerant: bool = False) -> list[str]:
-    """``names`` in start order: each after the units it is After= (and before those it is Before=); with
-    ``tolerant``, a unit that does not load is ordered by nothing (a stop's, which stops what it can)."""
+    """``names`` in start order, by After= and Before=. With ``tolerant``, for a stop, a unit that does not load is kept
+    without an order."""
     units = {name: (loadable(name) or Unit(name, [])) if tolerant else load(name) for name in names}
     after = {
         name: {unit_name(n) for n in unit.words("After")} & set(names)
@@ -819,7 +810,7 @@ def ordered(names: list[str], tolerant: bool = False) -> list[str]:
 def start(names: list[str]) -> int:
     requested = [unit_name(n) for n in names]
     pulled = closure(requested, ("Wants", "Requires", "BindsTo"))
-    # Before any unit runs: a unit whose lines flatshare-svc cannot expand fails the start, as systemd refuses it.
+    # Before any unit runs, so that one that cannot be expanded fails the whole start.
     for name in pulled:
         if not passive(name):
             check_specifiers(load(name))
@@ -831,35 +822,32 @@ def start(names: list[str]) -> int:
         if needs & failed:
             failed.add(name)
             continue
-        # The lock covers the decision and the runner's spawn, not the start's wait: a stop meanwhile takes the lock
-        # and ends the start, as systemd's cancels the start job, rather than waiting out its TimeoutStartSec.
+        # The lock covers the decision and the runner's spawn, but not the wait for the unit, so that a stop can end a
+        # start in progress.
         with locked(name):
             if unit.passive:
                 write_state(name, state="active", since=time.time())
                 continue
-            # While what is left of the unit's last run is ended (deactivating), the decision waits, as systemd's start
-            # job does: the start then joins the restart that follows, or starts the unit afresh. Locked, so that a
-            # stop meanwhile ends what the start began rather than see it undone; at most the runner's longest,
-            # TimeoutStopSec, the SIGKILL's KILLED_GONE_S and ExecStopPost's 30 s, and a margin.
+            # A unit whose last run is still being ended is waited for, at most as long as its runner may take:
+            # TimeoutStopSec, KILLED_GONE_S, 30 s for ExecStopPost, and a margin.
             settled = time.time() + unit.seconds("TimeoutStopSec", 90.0) + KILLED_GONE_S + 40
             while (state := current(name)) == "deactivating" and time.time() < settled:
                 time.sleep(0.05)
             if state == "active":
                 continue
-            # Started is having reached active since this request, as systemd's start of a unit that exits
-            # at once succeeds: the unit may be restarting, or have failed, by the time this looks.
+            # Started means active at some time since now. A unit that exits at once may already be restarting, or have
+            # failed, when this looks.
             asked = time.time()
 
             def started(values: dict, asked: float = asked) -> bool:
                 return values.get("state") == "active" or (values.get("since") or 0) >= asked
 
             runner = None
-            # A live runner's start, or its deactivation still past its time: joined, never a second runner.
+            # Where a runner is alive, this start joins it. There is never a second one.
             if state not in ("activating", "deactivating"):
-                # The start's state before the runner runs, and after its spawn the runner's pid alone: a runner that
-                # wrote its main process, or active, before this client's next write (on a busy host) keeps them.
-                # Until the spawn the client stands for its runner, so that the unit reads activating meanwhile, not
-                # failed, as an activating unit whose runner is gone reads.
+                # The whole state is written before the spawn, and only the runner's pid after it, so that this
+                # overwrites nothing the runner has written meanwhile. Until then this client's own pid stands in, or
+                # the unit would read as failed.
                 write_state(name, state="activating", runner=os.getpid(), main=None, result=None)
                 runner = subprocess.Popen(
                     [sys.executable, os.path.abspath(__file__), "run", name],
@@ -893,8 +881,8 @@ def start(names: list[str]) -> int:
 
 def stop(names: list[str]) -> int:
     requested = [unit_name(n) for n in names]
-    # A unit that does not load (a link that dangles beside the others) binds nothing; a requested one that neither
-    # loads nor runs is an error, as systemd's, once the others have stopped.
+    # A unit that does not load binds nothing. A requested one that neither loads nor runs is an error, once the others
+    # have stopped.
     units = {
         p.name: loadable(p.name)
         for p in unit_dir().iterdir()
@@ -925,7 +913,7 @@ def stop(names: list[str]) -> int:
                 write_state(name, state="inactive")
                 continue
             state = read_state(name)
-            runner = owned(state, "runner")  # not a process that took a stale pid since
+            runner = owned(state, "runner")
             if runner:
                 os.kill(runner, signal.SIGTERM)
                 unit = loadable(name) or Unit(name, [])
@@ -946,9 +934,7 @@ def show(names: list[str], properties: list[str], value_only: bool) -> int:
     for name in names:
         unit = load(name)
         for prop in properties or ["Environment", "ActiveState"]:
-            if (
-                prop == "Environment"
-            ):  # the Environment= assignments, without the files', as systemd
+            if prop == "Environment":  # as systemd, without what EnvironmentFile= adds
                 text = " ".join(
                     shlex.quote(assignment)
                     for value in unit.values.get("Environment", [])
@@ -1038,7 +1024,7 @@ def systemctl(argv: list[str]) -> int:
 
 
 def when(text: str) -> float:
-    """--since and --until: @EPOCH, YYYY-MM-DD HH:MM[:SS] (local time), today, now, or -N(s|min|h) ago."""
+    """A time for --since or --until: @EPOCH, YYYY-MM-DD [HH:MM[:SS]] in local time, today, now, or -N(s|min|h)."""
     text = text.strip()
     if text.startswith("@"):
         return float(text[1:])

@@ -12,10 +12,10 @@ From the repository's root:
 docker build -f deploy/container/Dockerfile -t flatshare-engine .
 ```
 
-- **What goes in.** The root's `.dockerignore` lets in the five paths the image and its entrypoint use, each at its
-  path in the repository, as a release lays them out on the box. The image copies them to `/opt/flatshare`.
-- **make-room's module.** `build.py` writes it once, at build time, from the patches against the image's vLLM. Each
-  start holds the engine to `serving.json`'s vLLM 0.32.0 and module hash, so `--build-arg VLLM_IMAGE=...` can name only
+- **What goes in.** The root's `.dockerignore` lets in the five paths the image and its entrypoint use, each at its path
+  in the repository. The image copies them to `/opt/flatshare`.
+- **The scheduler.** `build.py` writes it once, at build time, from the patches and the image's vLLM. Each start
+  compares vLLM's version and the module's hash with `serving.json`, so `--build-arg VLLM_IMAGE=...` can name only
   another build of that release.
 
 ## Run
@@ -29,7 +29,7 @@ docker run --gpus all --shm-size 24g --stop-timeout 90 \
 - **Shared memory.** `--shm-size 24g` holds the KV cache's CPU tier, a 21.47 GB file in `/dev/shm`, which a
   container's default 64 MB cannot ([rule R3](../a100/README.md#the-rules)).
 - **The engine's flags** come from the serving profile. Flags after the image's name follow them, such as a port, as
-  above, or `--uds /run/flatshare/sock/engine.sock` with a directory mounted there, as the box serves.
+  above, or `--uds /run/flatshare/sock/engine.sock` with a directory mounted there, to serve on a Unix socket.
 - **Stopping.** The engine stops on SIGINT, as the unit's `KillSignal` says, and `serve.py` passes `docker stop`'s
   SIGTERM on as SIGINT. `--stop-timeout 90` gives it the unit's 90 s, which an engine still starting may need.
 - **The caches.** The model comes from the Hugging Face cache, offline with `-e HF_HUB_OFFLINE=1` once it is there.
@@ -41,25 +41,25 @@ docker run --gpus all --shm-size 24g --stop-timeout 90 \
 
 `serve.py`, the entrypoint, gives `vllm serve` the flags that `deploy/phastform/serving.json` sets, the effective
 configuration that `deploy/profile.py` renders from [the serving profile](../profiles/rtx-5060-ti-serve.toml). Once the
-engine has written the configuration it runs with, [`deploy/bin/serving-check`](../bin/serving-check) holds it to
+engine has written the configuration it runs with, [`deploy/bin/serving-check`](../bin/serving-check) compares it with
 `serving.json`: the scheduler module's hash, the switches, the KV cache, the CPU tier, and the patches. An engine that
 runs anything else is stopped, and the container exits 1, as the unit's start fails.
-[`test_container.py`](../../python/flatshare_vllm/tests/test_container.py) holds the entrypoint's flags to the
-make-room-serve drop-in's, and the image's caches to the A100 profile's and the CUDA driver's.
+[`test_container.py`](../../python/flatshare_vllm/tests/test_container.py) compares the entrypoint's flags with the
+make-room-serve drop-in's, and the image's caches with the A100 profile's.
 
-## On the box
+## Where it ran
 
-The recipe ran on 2026-10-30, at v1.13, on the box's RTX 5060 Ti 16 GB (driver 580.173.02), with rootless podman 5.8.8
+The recipe ran on 2026-10-30, at v1.13, on Phastform's RTX 5060 Ti 16 GB (driver 580.173.02), with rootless podman 5.8.8
 and the GPU through the NVIDIA Container Toolkit 1.20.1's CDI specification. Each run had no network, the engine on a
-Unix socket and the Hugging Face cache read-only. The profile has gained settings since, among
-them the agents' queue and the copy, which `serve.py` takes from `serving.json` like the others. Docker did not run, since the
-box has none, and the `docker run` above is the same run with Docker's flags.
+Unix socket and the Hugging Face cache read-only. The profile has gained settings since, among them the agents' queue
+and the copy, which `serve.py` takes from `serving.json` like the others. Docker did not run, since the host has none,
+and the `docker run` above is the same run with Docker's flags.
 
 - **It served.** The check passed with the serving profile's flags, `/health` answered 200, and a completion and a
   chat completion at priority 0 answered.
 - **The start**, from the container's start to the check, took 708 s with the cache volume empty, 90 s with it filled,
-  and 431 s with every cache warm but the CUDA driver's. The box's unit starts its engine in 531.8 s with empty caches
-  and 88.8 s with warm ones ([the preflight, note 5](../a100/README.md#the-preflight)).
+  and 431 s with every cache warm but the CUDA driver's. The host's own unit starts its engine in 531.8 s with empty
+  caches and 88.8 s with warm ones ([measured](../a100/README.md#before-the-rental)).
 - **It stopped** in 8.1 to 8.3 s on `podman stop -t 90` in each of four runs, and the GPU's memory went back to 2 MiB.
 - **A changed engine was refused.** Started with `--max-num-batched-tokens 512` after the profile's flags, the engine
   came up, the check named `engine.scheduler.max_num_batched_tokens  256  DIFFERS: runs 512` as its one difference,

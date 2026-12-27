@@ -1,16 +1,14 @@
 #!/usr/bin/env python3
-"""The serving engine in a container: ``vllm serve`` with make-room's scheduler at the serving profile's settings, its
-start then held to that profile, as the box's unit holds it (deploy/phastform/variants/make-room-serve).
+"""The container's entrypoint: starts vLLM with the serving profile's settings, and checks that it runs them.
 
     serve.py [VLLM_FLAG...]
 
-The engine's flags come from serving.json, the effective configuration that deploy/profile.py renders from the
-serving profile (deploy/profiles/rtx-5060-ti-serve.toml): the step cap and the long-prefill threshold over
-engine.yaml's, the scheduler class, and make-room's switches. Flags given to the container follow them, such as
-``--uds /run/flatshare/sock/engine.sock`` or ``--host 0.0.0.0 --port 8000``. Once the engine has written the configuration
-it runs with (``FLATSHARE_ENGINE_EFFECTIVE``), deploy/bin/serving-check holds it to serving.json: an engine that runs
-anything else is stopped, and the container exits 1, as the unit's start fails. SIGTERM and SIGINT reach the engine
-as SIGINT, the unit's stop. Standard library only, beside the image's own Python.
+The settings come from serving.json, which deploy/profile.py renders from the serving profile. The container's own
+arguments follow them, such as ``--host 0.0.0.0 --port 8000`` or ``--uds /run/flatshare/sock/engine.sock``.
+
+Once the engine has written the configuration it runs (``FLATSHARE_ENGINE_EFFECTIVE``), deploy/bin/serving-check
+compares that with serving.json. An engine that runs anything else is stopped, and the exit status is 1. SIGTERM and
+SIGINT reach the engine as SIGINT.
 """
 
 from __future__ import annotations
@@ -24,7 +22,7 @@ import time
 from pathlib import Path
 
 HOME = Path(os.environ.get("FLATSHARE_HOME", "/opt/flatshare"))
-"""Where the image keeps the repository's files the engine needs, at their own paths, as a release on the box does."""
+"""Where the image keeps the repository's files that the engine needs, each at its path in the repository."""
 SERVING = HOME / "deploy" / "phastform" / "serving.json"
 ENGINE_CONFIG = HOME / "deploy" / "phastform" / "engine.yaml"
 SERVING_CHECK = HOME / "deploy" / "bin" / "serving-check"
@@ -75,8 +73,7 @@ def main(argv: list[str]) -> int:
 
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
-    # The serve module writes the configuration whole (a file renamed into place) from the engine's core process, a
-    # child of this one, as the scheduler starts.
+    # The scheduler writes the file as it starts, whole, by a rename.
     while engine.poll() is None and not effective.exists():
         time.sleep(1)
     if engine.poll() is not None:

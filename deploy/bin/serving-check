@@ -1,32 +1,29 @@
 #!/usr/bin/env python3
-"""serving-check: hold what a box serves to its serving profile's effective configuration.
+"""serving-check: compares what a service runs with its serving profile.
 
     serving-check SERVING_JSON [--engine FILE [--pid PID]] [--voice FILE [--voice-pid PID]] [--nodes FILE]
                   [--root DIR]
 
-SERVING_JSON is a serving profile's serving.json (deploy/profile.py renders it; deploy/phastform's is the box's):
-every setting the engine must run with, the vLLM version, the SHA-256 of the scheduler module it must load and of the
-patches that module is built from, and the voice worker's admission. A production box serves no /server_info (vLLM's
-development mode is the measurement drop-in's), so the engine says what it runs itself: the make-room-serve variant's
-scheduler writes the configuration it was built with to FLATSHARE_ENGINE_EFFECTIVE as the engine starts
-(python/flatshare_vllm's serve module), and --engine names that file. With --pid, the engine unit's main process, the
-file must have been written by that process or by its engine core, a child of it, so that a file an earlier start left
-never passes; the variant removes it before each start too. --voice names the voice worker's status file, which its
-serve mode writes (FLATSHARE_VOICE_STATUS), and --voice-pid its unit's main process. --nodes names the gateway's
-GET /nodes answer, which it holds to the profile's envelope: every node with the realtime role has the call slots the
-worker admits, every node that carries calls beside its own agents (the first realtime node with calls = "fill",
-every one with "spread") holds its agents' sessions to the profile's max_agents or fewer, and a covering node's
-agents in flight are held to as few. --root is the release whose patches are compared (by default the tree this
-script is in).
+    --engine   the configuration that the engine wrote at its start (FLATSHARE_ENGINE_EFFECTIVE)
+    --voice    the status that the voice worker writes in serve mode (FLATSHARE_VOICE_STATUS)
+    --nodes    the gateway's answer to GET /nodes
+    --root     the release whose scheduler patches to compare (default: the one this script is in)
 
-It prints each setting of the profile with the value the engine runs where they differ, and the patches, then a
-verdict. The variant runs it after each start (ExecStartPost), so that an engine that runs anything else, a flag over
-the profile's or another module, fails its start; deploy/bin/flatshare-release runs it at each release.
+SERVING_JSON has every setting of the profile, as deploy/profile.py renders it. The engine and the worker must run each
+one, and the patches must have its hashes. Each node of the gateway must have the profile's calls, and a node that
+carries calls at most the profile's agents' sessions.
 
-Exit status: 0 when everything runs the profile's configuration exactly; 1 when a setting differs, each named; 2 when
-a file is missing or unreadable, or not the engine's own (another process's, or of another format).
+With --pid or --voice-pid, the unit's main process, a file that another process wrote is refused, so that one from an
+earlier start never passes.
 
-Standard library only, for the host's python3 (3.10 or newer).
+It prints each setting, and what runs in its place where the two differ. The make-room-serve variant runs it after each
+start of the engine, so that an engine with any other setting or module does not start. deploy/bin/flatshare-release
+runs it at each release.
+
+Exit status: 0 when everything is as the profile says, 1 when a setting differs, and 2 when a file is missing,
+unreadable or another process's.
+
+Needs only the standard library of the host's python3, 3.10 or newer.
 """
 
 from __future__ import annotations
@@ -41,23 +38,22 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA = 1
-"""The format of the effective configuration and of the worker's status (the serve module's and worker.py's)."""
+"""The format of the engine's configuration and of the worker's status."""
 MISSING = object()
 PATCHES = Path("python/flatshare_vllm/src/flatshare_vllm/make-room")
-"""Where a release keeps make-room's patches, relative to its root."""
+"""Where a release keeps the scheduler's patches."""
 
 
 SNAPSHOT = re.compile(
     r"(?:^|/)models--(?P<org>[^/]+?)--(?P<name>[^/]+)/snapshots/(?P<revision>[0-9a-f]{40})/?$"
 )
-"""A model in Hugging Face's cache, as vLLM names it once it has resolved the model offline: the directory of one
-revision of ORG/NAME."""
+"""How vLLM names a model that it found offline: by the directory of one revision of ORG/NAME in Hugging Face's
+cache."""
 
 
 def as_named(engine: dict) -> dict:
-    """The engine's report with a model or tokenizer that vLLM resolved to a snapshot in Hugging Face's cache read as
-    the ORG/NAME the snapshot is of, when the snapshot's revision is the revision the report gives for it (or the report
-    gives none, and takes the snapshot's); a snapshot of another revision stays a path, and differs."""
+    """The engine's report with ORG/NAME in place of such a directory. One of another revision than the report gives
+    stays a path, and so differs from the profile."""
     model = engine.get("model")
     if not isinstance(model, dict):
         return engine
@@ -72,7 +68,7 @@ def as_named(engine: dict) -> dict:
 
 
 class Unreadable(Exception):
-    """A file the check cannot hold anything to: exit 2."""
+    """A file that cannot be compared: exit 2."""
 
 
 def read_json(path: Path, what: str) -> dict:
@@ -108,7 +104,7 @@ def leaves(expected: dict, actual: Any, prefix: str) -> list[tuple[str, Any, Any
 
 
 class AtMost:
-    """A bound a setting may meet or stay under, as a node's agents' bound stays under the envelope's."""
+    """An expected value that a setting may also stay below."""
 
     def __init__(self, bound: int) -> None:
         self.bound = bound
@@ -124,15 +120,14 @@ def shown(value: Any) -> str:
 
 
 def envelope(serving: dict, view: dict) -> list[tuple[str, Any, Any]]:
-    """The settings of the gateway's nodes (its GET /nodes answer) that the profile's envelope bounds, each with the
-    profile's value or bound."""
+    """The settings of the gateway's nodes that the profile bounds, each with its expected value or bound."""
     nodes, placement = view.get("nodes"), view.get("placement")
     if not isinstance(nodes, list) or not isinstance(placement, dict):
         raise Unreadable("the gateway's nodes have no placement: a gateway older than this check")
     calls, agents = serving["voice"]["max_calls"], AtMost(serving["gateway"]["max_agents"])
     realtime = [node for node in nodes if "realtime" in node.get("roles", ())]
-    # With "fill" only the first realtime node carries calls beside its own agents: a later one covers while it
-    # carries any, its agents held to the placement's bound.
+    # With "fill" only the first realtime node carries calls beside its agents. A later one holds its agents to the
+    # placement's own bound while it carries any.
     beside = realtime[:1] if placement.get("calls") == "fill" else realtime
     rows = [
         (f"nodes.{node.get('name')}.max_calls", calls, node.get("max_calls", MISSING))

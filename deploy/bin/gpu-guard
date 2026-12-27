@@ -1,14 +1,13 @@
 #!/usr/bin/env bash
-# gpu-guard: refuse to start a GPU service while a process that is not one of the box's units holds the GPU, whoever
-# owns it. The GPU nodes are shared hosts, and other work runs on them under this user too; starting beside it risks
-# an OOM for both and spoils both sides' timings. On a host that lends one of several GPUs the units name it
-# (FLATSHARE_GPU_ID, its UUID), and only its processes count; without it, every GPU's do.
+# gpu-guard: refuses to start a GPU server while a process outside the deployment's units holds the GPU, whoever owns
+# it. GPU nodes are shared, and other work may run under this user too. A server beside it risks an out-of-memory error
+# for both, and spoils the timings of both. Exit status: 0 if the GPU is free, 1 if it is not or nvidia-smi cannot say.
 #
-# gpu-guard --list lists the GPU's compute processes instead, one a line, tab-separated: whose it is (ours, one of the
-# box's units, or other, anything else, whoever owns it), its pid, owner, used memory in MiB and name; it exits 1 when
-# one is another's, 2 when nvidia-smi cannot list them, 0 otherwise. The soak's guard reads it through
-# deploy/bin/node-report, over SSH with a key that may run nothing else (deploy/authorize-guard.sh), to stop the soak's
-# load while another's work holds the GPU.
+# gpu-guard --list: prints the GPU's compute processes, one a line, tab-separated: ours or other, pid, owner, used
+# memory in MiB and name. Exit status: 0, 1 if one is another's, or 2 if nvidia-smi cannot list them. A soak on the
+# control host reads it through deploy/bin/node-report.
+#
+# With FLATSHARE_GPU_ID, which the units of a host with several GPUs set, only that GPU counts.
 set -euo pipefail
 list=false
 case ${1:-} in
@@ -20,16 +19,12 @@ case ${1:-} in
     ;;
 esac
 
-# The process table: /proc, or a stand-in's (FLATSHARE_PROCFS, the tests').
+# FLATSHARE_PROCFS is a test's own process table.
 proc=${FLATSHARE_PROCFS:-/proc}
 
-# ours PID: whether PID runs in one of the box's units. Under systemd a unit's processes run in its cgroup
-# (…/flatshare-stt.service, …/flatshare-engine.service), the process's own, as the listener audit reads it: a process in
-# another cgroup is not the unit's, whoever started it. On a host without a systemd user manager
-# deploy/bin/flatshare-svc runs them, and marks their environment instead (FLATSHARE_SVC_UNIT), which /proc/PID/environ
-# may no longer show: vLLM's engine core blanks it there when it sets its title (setproctitle), although its own
-# environment keeps it. So the process or one of its parents must carry the mark: the engine core's parent is its
-# server, the unit's main process.
+# ours PID: whether PID runs in one of the deployment's units. Under systemd its cgroup says so. Under
+# deploy/bin/flatshare-svc its environment does (FLATSHARE_SVC_UNIT), or a parent's: vLLM's engine core blanks its own
+# /proc/PID/environ when it sets its title.
 ours() {
   local pid=$1 depth
   grep -qE '/flatshare-[a-z0-9-]+\.service$' "$proc/$pid/cgroup" 2>/dev/null && return 0
@@ -61,8 +56,7 @@ if $list; then
   exit "$status"
 fi
 
-# The GPU's compute processes. When nvidia-smi cannot list them, the guard cannot say the GPU is free, so it refuses:
-# read inside the loop's word list, a failure would list no process and pass.
+# Read before the loop, so that a failure of nvidia-smi refuses the start instead of passing as no process.
 if ! apps=$(nvidia-smi ${FLATSHARE_GPU_ID:+-i "$FLATSHARE_GPU_ID"} --query-compute-apps=pid --format=csv,noheader); then
   echo "gpu-guard: nvidia-smi could not list the GPU's processes; not starting" >&2
   exit 1
@@ -71,6 +65,6 @@ for pid in $(tr -d ' ' <<<"$apps"); do
   ours "$pid" && continue
   owner=$(stat -c %U "$proc/$pid" 2>/dev/null || true)
   [[ -n $owner ]] || continue # it exited meanwhile
-  echo "gpu-guard: the GPU is in use by pid $pid ($owner, $(cat "$proc/$pid/comm" 2>/dev/null || true)), outside the box's units; not starting" >&2
+  echo "gpu-guard: the GPU is in use by pid $pid ($owner, $(cat "$proc/$pid/comm" 2>/dev/null || true)), outside the host's units; not starting" >&2
   exit 1
 done

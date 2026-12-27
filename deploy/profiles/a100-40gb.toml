@@ -1,8 +1,8 @@
-# One A100 40 GB (SXM4 or PCIe) for the A100 run's core: the frozen box's model, revision, pool, step cap and CPU tier,
-# so that its comparison of the frozen engine against make-room is the box's, on another card. Values marked "auto"
-# come from the host's facts (`profile.py detect`) by the rules in deploy/profile.py (docs/HARDWARE.md): the memory
-# budgets (R2), the CPU tier (R3), the core plan (R7), the CUDA compiler FlashInfer's JIT finds. The engine runs the
-# FP8 checkpoint through Marlin (W8A16) on sm80, as vLLM 0.32.0 selects it.
+# One A100 40 GB (SXM4 or PCIe). The model, its revision, the KV pool, the step cap and the CPU tier's ratio are
+# rtx-5060-ti's, so that the evaluation makes the same comparison on another card. "auto" values come from the host's
+# facts (`profile.py detect`) by the rules in deploy/a100/README.md: the memory budgets (R2), the CPU tier (R3), the
+# cores (R7) and the CUDA compiler (R8). On this card (sm80), vLLM 0.32.0 runs the FP8 checkpoint through Marlin
+# (W8A16).
 
 [profile]
 name = "a100-40gb"
@@ -10,7 +10,7 @@ gpu = "A100 40 GB"
 node = "auto"
 dir = ""
 deploy_dir = "%h/flatshare/node"
-# The card as nvidia-smi shows it, for what is rendered and built before it is visible (staging).
+# The card in nvidia-smi, for what is rendered and built before the host shows it.
 memory_mib = 40960
 compute_cap = "8.0"
 
@@ -21,7 +21,7 @@ revision = "8591804019c8b22094c3b5b4454e0edc05dffc98"
 max_model_len = 32768
 
 [engine]
-# The box's 5 GiB: 36,400 tokens of Qwen3-4B's BF16 KV.
+# 5 GiB, as in rtx-5060-ti: 36,400 tokens of Qwen3-4B's BF16 KV.
 kv_cache_memory = 5368709120
 gpu_memory_utilization = "auto"
 max_num_batched_tokens = 512
@@ -30,7 +30,7 @@ cpu_bytes_to_use = "auto"
 extra = ""
 
 [stt]
-# The box's pool, fixed (deploy/templates/stt.yaml): Whisper's need does not grow with the card.
+# As in rtx-5060-ti: what Whisper needs does not grow with the card.
 kv_cache_memory = 458752000
 gpu_memory_utilization = "auto"
 
@@ -49,50 +49,50 @@ engine_numa = "auto"
 audio_cpus = "auto"
 audio_numa = "auto"
 
-# The rules' inputs, from the box.
+# The rules' inputs, from the RTX 5060 Ti.
 [budgets]
-# The box's 0.70 and 0.15 of the 15.47 GiB torch reports: the engine's and Whisper's budgets for vLLM's free-memory
-# check at start (both pools are fixed).
+# The memory that vLLM must find free for the engine and for Whisper: there, 0.70 and 0.15 of the 15.47 GiB that torch
+# reports.
 engine_gib = 10.83
 stt_gib = 2.32
-# The TTS's share beside them, whatever the card: Kokoro's footprint on the box, 1,104 MiB (2026-10-25) [measured].
+# The TTS's budget beside them, on any card: Kokoro takes 1,104 MiB [measured].
 tts_gib = 1.08
-# The box's 20 GiB CPU tier over its 5 GiB pool, and the RAM a single host keeps for its other processes.
+# The CPU tier over the KV pool, 20 GiB over 5, and the memory that a single host keeps for its other processes.
 cpu_tier_ratio = 4
 host_reserve_gib = 25
 
 [text]
-# The engine's start order beside the audio servers' (flatshare-engine.service): none, the three at once.
+# An After= line for flatshare-engine.service, where the engine must start after the audio servers. Here all three start
+# at once.
 engine_order = ''
 engine_header = '''
-# LLM engine on {{profile.node}}: vLLM 0.32.0 on one {{profile.gpu}}, beside the STT and TTS servers, rendered
-# from deploy/profiles/{{profile.name}}.toml.'''
+# The LLM engine on {{profile.node}}: vLLM 0.32.0 on one {{profile.gpu}}, beside the STT and TTS servers.
+# Rendered from deploy/profiles/{{profile.name}}.toml and deploy/templates/engine.yaml: change those, not this file.'''
 stt_header = '''
-# Speech-to-text on {{profile.node}}: vLLM 0.32.0 serving Whisper large-v3-turbo at /v1/audio/transcriptions.'''
+# Speech to text on {{profile.node}}: vLLM 0.32.0 serving Whisper large-v3-turbo at /v1/audio/transcriptions.
+# Rendered from deploy/profiles/{{profile.name}}.toml and deploy/templates/stt.yaml: change those, not this file.'''
 target = "Flatshare on {{profile.node}}: STT, TTS and the LLM engine on one {{profile.gpu}}"
 pool = '''
-# The KV pool is the frozen box's, 5 GiB (36,400 tokens), so that this card runs the box's comparison. vLLM still
-# requires utilization x total memory to be free at start: {{derived.engine_budget}} of the card's
-# {{derived.total_gib}} GiB.'''
+# The KV pool is fixed at 5 GiB (36,400 tokens), whatever memory is free. vLLM still needs utilization x total memory
+# free when it starts: {{derived.engine_budget}} of the card's {{derived.total_gib}} GiB.'''
 cpu_tier = '''
-# Host tier: vLLM's native CPU offload, write-through (generated tokens are stored as well), sized at
+# The CPU tier: vLLM's own offload to host memory. It stores each block as it is computed, generated tokens too.
 # {{derived.cpu_tier_gib}} GiB: {{derived.cpu_tier_note}}.'''
 cuda = '''
-# FlashInfer JIT-compiles with nvcc and needs curand headers, which bootstrap.sh links from the venv into
+# FlashInfer's JIT compiles with nvcc and needs curand's headers, which bootstrap.sh links from the venv into
 # cache/curand_include; {{derived.cuda_note}}.'''
 engine_numa = '''
 # {{derived.engine_numa_note}}'''
 audio_numa = '''
 # {{derived.audio_numa_note}}'''
 engine_caches = '''
-# Every compile and JIT cache the engine's start reads, under cache/ beside FlashInfer's and kept across the
-# campaign's engine switches, so that only a compile configuration's first start compiles (on the box 531.8 s with
-# all of them empty against 88.8 s warm, W8's start drills); bootstrap.sh warm fills them.
+# The engine's compile caches, in cache/ beside FlashInfer's, so that only a configuration's first start compiles. On
+# the RTX 5060 Ti a start took 531.8 s with empty caches and 88.8 s with warm ones. `bootstrap.sh warm` fills them.
 Environment=VLLM_CACHE_ROOT=%h/flatshare/cache/vllm
 Environment=TORCHINDUCTOR_CACHE_DIR=%h/flatshare/cache/inductor
 Environment=TRITON_CACHE_DIR=%h/flatshare/cache/triton'''
 stt_caches = '''
-# The STT's compile and JIT caches beside the engine's, kept across starts.
+# The STT's compile caches, beside the engine's.
 Environment=VLLM_CACHE_ROOT=%h/flatshare/cache/vllm
 Environment=FLASHINFER_WORKSPACE_BASE=%h/flatshare/cache/flashinfer
 Environment=TORCHINDUCTOR_CACHE_DIR=%h/flatshare/cache/inductor

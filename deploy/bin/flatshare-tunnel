@@ -1,31 +1,23 @@
 #!/usr/bin/env python3
-"""flatshare-tunnel NODE: GPU node NODE's engine, STT and TTS on this host's Unix sockets, through SSH.
+"""flatshare-tunnel NODE: serves GPU node NODE's engine, STT and TTS on Unix sockets of this host, through SSH.
 
-The node serves each on a Unix socket in its own $XDG_RUNTIME_DIR/flatshare (deploy/phastform/systemd). Here each one
-gets a socket of its own, $XDG_RUNTIME_DIR/flatshare/NODE-engine.sock, NODE-stt.sock and NODE-tts.sock (mode 0600, in a
-directory of mode 0700), and a key of its own, ~/.ssh/flatshare_tunnel_engine_ed25519 and so on, which the node
-authorizes for one thing only (deploy/authorize-tunnel.sh): every session of the key runs `exec nc -q0 -U SOCKET`, which
-connects the session's stdin and stdout to the node's socket of the same name, under `restrict`, which allows no
-forwarding at all. A connection accepted on a socket here becomes one SSH session of its key, `ssh -T -S CONTROL
-TARGET`, whose stdin and stdout are the connection itself: the ssh client hands them to its master (ssh -M), which
-relays them, so this process copies no byte. Each master is one authenticated connection to the node and carries at most
-FLATSHARE_TUNNEL_SESSIONS sessions at a time (sshd's MaxSessions, 10 by default). A connection's session counts against
-a master as soon as one has room for it, before its ssh starts, so that a burst of connections spreads over the masters;
-until then the connection waits, and a socket keeps enough masters opening for the connections waiting, with a session
-to spare. Were each connection without room to connect on its own, a burst would make as many SSH handshakes at once as
-it has connections, and sshd drops new ones once 10 are unauthenticated (its default MaxStartups, 10:30:100, drops 30%
-of them from there and all from 100), so a gateway restarted with a backlog of requests lost some (the restart drill). A
-connection connects on its own only after WAIT_S without room, or when its master refuses the session. After masters
-fail in a row a socket opens the next only after a backoff, but no longer than BACKOFF_S[0] while connections wait,
-since nothing else serves them: after an outage, the first connection is served about as soon as the node answers. A new
-session costs about 12 ms where a new connection costs about 165 ms (OpenSSH 8.9 on loopback), so the servers keep their
-connections open between requests.
+The sockets are NODE-engine.sock, NODE-stt.sock and NODE-tts.sock in $XDG_RUNTIME_DIR/flatshare, mode 0600 in a
+directory of mode 0700. Each has a key of its own, ~/.ssh/flatshare_tunnel_engine_ed25519 and so on, which the node lets
+do one thing only: join a session to its socket of that name (deploy/authorize-tunnel.sh).
 
-The environment (the unit's EnvironmentFile, ~/.config/flatshare/tunnel-NODE.env) names the node,
-FLATSHARE_TUNNEL_TARGET (user@host), and may set FLATSHARE_TUNNEL_SESSIONS, 1 or more; without a target, or with a
-session count that is not one, it exits with status 2 before it listens. It tells systemd it is ready (Type=notify)
-once its sockets listen. On SIGTERM or SIGINT it closes its sockets, opens nothing more, and ends its masters and
-sessions.
+A connection here becomes one SSH session of its key. The connection itself is the session's stdin and stdout, so this
+process copies no byte. The sessions share SSH connections, called masters, since a new session takes about 12 ms and a
+new SSH connection about 165 ms.
+
+A master carries up to FLATSHARE_TUNNEL_SESSIONS sessions. When all are full, a connection waits up to WAIT_S for room
+while more masters open, a few at a time, and then connects on its own. If every one of a burst did that at once, sshd
+would drop some: by default it does once 10 connections are not yet authenticated (MaxStartups).
+
+~/.config/flatshare/tunnel-NODE.env, which the unit reads, sets FLATSHARE_TUNNEL_TARGET (user@host), and may set
+FLATSHARE_TUNNEL_SESSIONS, 10 by default, to the MaxSessions of the node's sshd.
+
+Exit status: 2 without a target or with a session count below 1, before it listens. It tells systemd that it is ready
+once its sockets listen, and ends all its SSH processes on SIGTERM or SIGINT.
 """
 
 from __future__ import annotations
@@ -42,16 +34,15 @@ from pathlib import Path
 
 SOCKETS = ("engine", "stt", "tts")
 MASTERS = 8
-"""Masters per socket at most: with sshd's default MaxSessions, 80 connections at once. More wait for room, and those
-still waiting after WAIT_S connect on their own, together if they came together, where sshd may drop some."""
+"""The most masters of one socket. With 10 sessions each, they carry 80 connections."""
 OPENING = 3
-"""Masters opening at once per socket at most: the three sockets' handshakes together stay under the 10 at once that
-sshd's default MaxStartups takes before it drops new connections."""
+"""The most masters of one socket that open at once, so that the three sockets together stay under the 10 handshakes at
+which sshd begins to drop connections."""
 WAIT_S = 10.0
-"""How long a connection waits for a master with room (one opens in about 165 ms) before it connects on its own."""
+"""How long a connection waits for a master with room before it connects on its own."""
 BACKOFF_S = (1.0, 2.0, 5.0, 10.0, 30.0)
-"""How long a socket waits to open a master again after failures in a row, by their number; while connections wait,
-no longer than the first."""
+"""How long a socket waits before it opens a master again, by the number of failures in a row. While connections wait,
+it waits no longer than the first of these."""
 
 
 def ssh_options(key: Path) -> list[str]:
@@ -105,7 +96,7 @@ class Tunnel:
         with contextlib.suppress(FileNotFoundError):
             if stat.S_ISSOCK(self.path.lstat().st_mode):
                 self.path.unlink()  # a dead tunnel's; systemd runs one instance of a unit
-        # Mode 600 from its creation: bound under umask 177, not changed after, when another user could have connected.
+        # The umask makes the socket mode 600 from the start, so that no other user can connect in between.
         mask = os.umask(0o177)
         try:
             self.listener.bind(str(self.path))
@@ -118,7 +109,7 @@ class Tunnel:
         self.open_master()
 
     def close(self) -> None:
-        """Stops accepting and ends the masters and the sessions; nothing opens from here on."""
+        """Stops accepting, and ends the masters and the sessions. Nothing opens from here on."""
         self.closing = True
         self.wake()
         asyncio.get_running_loop().remove_reader(self.listener.fileno())
@@ -146,13 +137,13 @@ class Tunnel:
         return min(backoff, BACKOFF_S[0]) if self.waiting else backoff
 
     def wake(self) -> None:
-        """Tells the connections waiting for room to look again: a master's sessions, or the masters, changed."""
+        """Tells the connections that wait for room to look again, since a master or its sessions changed."""
         self.change.set()
         self.change = asyncio.Event()
 
     def open_master(self) -> bool:
-        """One more master, unless the socket closes, has its most, has its most opening or waits out failures;
-        whether it opened one."""
+        """Opens one more master, unless the socket is closing, already has or opens as many as it may, or waits after
+        failures. Returns whether it opened one."""
         if (
             self.closing
             or len(self.masters) >= MASTERS
@@ -172,10 +163,10 @@ class Tunnel:
         started = time.monotonic()
         try:
             reason = await self.connect(master)
-        except OSError as error:  # its ssh did not start: no file descriptor or memory left, say
+        except OSError as error:  # such as without a free file descriptor
             reason = f"ssh did not start: {error}"
         finally:
-            # However it ended, the master goes, so that it holds no room it cannot give.
+            # However it ended, it no longer counts as room for sessions.
             self.masters.remove(master)
         lasted = time.monotonic() - started
         self.failures = 0 if master.ready and lasted > 60 else self.failures + 1
@@ -186,7 +177,7 @@ class Tunnel:
             self.open_master()  # keep one ready
 
     async def connect(self, master: Master) -> str:
-        """Runs the master's ssh until it ends; why it ended."""
+        """Runs the master's ssh until it ends, and returns why it ended."""
         with contextlib.suppress(FileNotFoundError):
             master.control.unlink()
         process = await asyncio.create_subprocess_exec(
@@ -215,12 +206,12 @@ class Tunnel:
         self.wake()
 
     def free(self) -> int:
-        """The sessions the masters can still take: a ready one's room, an opening one's whole."""
+        """How many more sessions the masters can take, those that are still opening included."""
         return sum(self.limit - m.sessions if m.ready else self.limit for m in self.masters)
 
     def take(self) -> Master | None:
-        """The ready master with the fewest sessions, if one has room, with a session counted against it at once; and
-        enough masters opening for the connections still waiting, with a session to spare."""
+        """The ready master with the fewest sessions, if one has room, with one session more counted at once. It also
+        opens masters until they have room for the connections that still wait, and for one more."""
         ready = [master for master in self.masters if master.ready and master.sessions < self.limit]
         master = min(ready, key=lambda master: master.sessions, default=None)
         if master:
@@ -231,8 +222,8 @@ class Tunnel:
         return master
 
     async def room(self) -> Master | None:
-        """A master with room for one more session, counted against it, waiting up to WAIT_S for one; None after
-        that, or once the socket closes."""
+        """A master with one session more counted, after a wait for room of up to WAIT_S. None after that, or once the
+        socket closes."""
         deadline = time.monotonic() + WAIT_S
         self.waiting += 1
         try:
@@ -242,7 +233,7 @@ class Tunnel:
                 now = time.monotonic()
                 if master or now >= deadline:
                     return master
-                # It looks again at a change, or once the backoff ends, when a master may open for it.
+                # Look again at a change, or once the backoff ends and a master may open.
                 backoff = self.opened + self.backoff() - now
                 timeout = min(deadline - now, backoff) if backoff > 0 else deadline - now
                 # asyncio's TimeoutError: Python 3.10's is not the builtin one.
@@ -287,7 +278,7 @@ class Tunnel:
             if master:
                 master.sessions -= 1
                 self.wake()
-        # nc exits 1 when the node's server does not answer, which the client sees as a closed connection; any other
+        # nc exits 1 when the node's server does not answer, which the client sees as a closed connection. Any other
         # failure is the tunnel's.
         if status not in (0, 1):
             text = error.decode(errors="replace").strip()
@@ -345,10 +336,9 @@ async def main(node: str) -> int:
         asyncio.get_running_loop().add_signal_handler(signum, stop.set)
     await stop.wait()
     notify("STOPPING=1")
-    # systemd would stop the masters and sessions with the unit too; a tunnel run by hand leaves nothing behind
-    # either. Each task ends once its process has. OpenSSH 8.9's client loop waits in poll() with signals unblocked
-    # (clientloop.c, client_wait_until_can_do_something), so a SIGTERM that lands just before it blocks is seen only
-    # at its next event, up to ServerAliveInterval later: those still running get a second one.
+    # systemd would end the SSH processes with the unit, but a tunnel run by hand must leave none behind either. An ssh
+    # that gets SIGTERM just before it waits for input sees it only at its next event, up to ServerAliveInterval later,
+    # so those still running get a second one.
     for tunnel in tunnels:
         tunnel.close()
     tasks = [task for tunnel in tunnels for task in tunnel.tasks]

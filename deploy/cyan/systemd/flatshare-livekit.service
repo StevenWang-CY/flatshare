@@ -9,7 +9,7 @@ Type=exec
 EnvironmentFile=%h/.config/flatshare/livekit.env
 ExecStart=%h/flatshare/src/deploy/bin/in-voicenet %h/flatshare/bin/livekit-server --config %h/flatshare/src/deploy/cyan/livekit.yaml
 ExecStartPost=%h/flatshare/src/deploy/bin/in-voicenet %h/flatshare/src/deploy/bin/wait-healthy http://127.0.0.1:17880/ 30
-# Cores 32-47 belong to the voice plane; the control plane and load generators use the others.
+# Cores 32-47 are the voice plane's.
 CPUAffinity=32-47
 Restart=on-failure
 RestartSec=5

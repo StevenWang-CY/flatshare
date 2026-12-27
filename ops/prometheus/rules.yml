@@ -1,5 +1,5 @@
 # Recording and alert rules for Flatshare on cyan (ops/prometheus/prometheus.example.yml loads them). The SLIs are the
-# gateway's: every voice request and every agent request passes it. docs/SLO.md has the objectives; the burn-rate
+# gateway's: every voice request and every agent request passes it. docs/PRODUCTION.md has the objectives; the burn-rate
 # alerts are the multiwindow ones of Google's SRE workbook over a 30-day budget: a page when an hour burns 14.4 times
 # the budget's rate (2% of it) or six hours burn 6 times (5%), each confirmed by a window a twelfth as long, and a
 # ticket when three days burn it at 1 times. Severity is a label: page or ticket. ops/'s tests check that every metric

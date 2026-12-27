@@ -19,8 +19,7 @@ systemctl --user cat flatshare-engine                   # what runs
 | `frozen` | vLLM (tuned): priority scheduling, 512-token steps, at most 256 tokens of one prompt |
 | [`make-room-serve`](make-room-serve) | What the service runs, every part of the scheduler |
 | [`make-room`](make-room) | KV preemption and held prefill alone, with the switches as flags |
-| [`agents-only`](agents-only) | A card without calls: [below](#a-card-for-the-agents-alone) |
-| [`pr54530`](pr54530) | vLLM [#54530](https://github.com/vllm-project/vllm/pull/54530) on 0.32.0, which preempts when the number of running requests is the limit. The evaluation adds `--max-num-seqs 12`, so that it is |
+| [`pr54530`](pr54530) | vLLM [#54530](https://github.com/vllm-project/vllm/pull/54530) on 0.32.0, which preempts when the number of running requests is the limit. The variant sets `--max-num-seqs 12`, so that it is |
 | [`sglang`](sglang) | SGLang 0.5.22 with the same model and step cap. It has no Unix socket, so it listens on loopback behind a proxy. `install.sh` builds its environment |
 | [`mps`](mps) | The three GPU servers as clients of NVIDIA MPS |
 
@@ -67,10 +66,3 @@ deploy/phastform/variant.sh measure off
 A measurement reads the engine's configuration from `/server_info` and empties its caches with `/reset_prefix_cache`.
 vLLM serves both only in its development mode, with routes that can stop or change the engine, so they are on while
 [`measure`](../measure/flatshare-engine.conf) is linked and off otherwise. `make-room-serve` turns them off even then.
-
-## A card for the agents alone
-
-`agents-only` is what a card of its own can do for the agents, and the comparison for sharing one
-([RESOURCE-GATE.md](../../../benchmarks/quality/RESOURCE-GATE.md)). It starts no speech server and gives their memory
-to the KV cache, 61,152 tokens in place of 36,400. It schedules first come, first served with 2,048-token steps, since
-there is no call to protect.

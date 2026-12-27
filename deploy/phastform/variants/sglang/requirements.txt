@@ -1,5 +1,5 @@
-# Environment of the sglang engine variant (E2 arm 7b): SGLang 0.5.22 with torch 2.14.1+cu130, as installed and run
-# on Phastform on 2026-10-22 (uv pip freeze). Built by install.sh with uv pip sync and PyTorch's cu130 index.
+# The sglang variant's environment: SGLang 0.5.22 with torch 2.14.1+cu130, frozen from the one that ran on Phastform.
+# install.sh installs it with uv pip sync and PyTorch's cu130 index.
 aiohappyeyeballs==2.7.1
 aiohttp==3.14.5
 aiosignal==1.4.0

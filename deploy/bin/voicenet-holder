@@ -1,17 +1,15 @@
 #!/usr/bin/env bash
-# voicenet-holder PIDFILE: create an unprivileged user and network namespace for the voice plane, write the
-# holder's pid to PIDFILE, and keep the namespace alive. The voice plane (LiveKit server, voice worker, bots) runs
-# inside it: libwebrtc gathers ICE candidates on every non-loopback interface, so on a host with a public address
-# this is the only way to keep media sockets off the network.
+# voicenet-holder PIDFILE: makes a network namespace for the voice plane (LiveKit's server, the voice worker and the
+# callers), writes its holder's pid to PIDFILE and keeps it open. WebRTC opens media sockets on every interface but
+# loopback, so on a host with a public address this is what keeps them off the network.
 #
-# Besides loopback the namespace holds one dummy interface. libwebrtc ignores loopback adapters, so with lo alone a
-# client gathers no candidate and media never connects; the dummy gives clients an address to bind. It has no
-# default route and no IPv6 link-local address, so nothing leaves the namespace.
+# The namespace has loopback and one dummy interface, for WebRTC to have an address to bind. It has no default route and
+# no IPv6 link-local address, so nothing leaves it.
 #
-# With FLATSHARE_VOICENET=host, on a host whose kernel refuses unprivileged user namespaces (the preflight finds out),
-# it holds no namespace: it writes "host" to PIDFILE, and in-voicenet then runs the voice plane in the host's network
-# namespace. LiveKit's own candidates stay on 127.0.0.1 (deploy/cyan/livekit.yaml), but the clients gather theirs on the
-# host's interfaces, so such a host must not be reachable from outside on the media ports.
+# FLATSHARE_VOICENET=host is for a kernel that refuses unprivileged user namespaces. There is then no namespace: PIDFILE
+# says "host", and in-voicenet runs the voice plane in the host's own. LiveKit's server stays on 127.0.0.1
+# (deploy/cyan/livekit.yaml), but its clients open sockets on the host's interfaces, so nothing outside the host may
+# reach its media ports.
 set -euo pipefail
 if [[ ${FLATSHARE_VOICENET:-} == host ]]; then
   echo host >"$1"

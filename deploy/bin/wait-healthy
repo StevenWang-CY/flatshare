@@ -1,10 +1,9 @@
 #!/usr/bin/env bash
-# wait-healthy [--unix-socket SOCKET] [--pid=PID] URL [TIMEOUT_S]: block until URL answers 2xx, through the server's
-# Unix socket SOCKET when given (URL's host is then only a name, as for curl); fail after TIMEOUT_S, or, with PID (the
-# unit's main process: --pid=${MAINPID}, which systemd and deploy/bin/flatshare-svc set for ExecStartPost), as soon as
-# that process is gone, so that a server that dies in its start fails the start at once rather than at the timeout.
-# Units run it as ExecStartPost, so a unit counts as started only once its server is ready, and units ordered after it
-# start only then.
+# wait-healthy [--unix-socket SOCKET] [--pid=PID] URL [TIMEOUT_S]: waits until URL answers 2xx, over the Unix socket
+# SOCKET if given. It fails after TIMEOUT_S (600), or as soon as the process PID has exited.
+#
+# Units run it as ExecStartPost with --pid=${MAINPID}: a unit then counts as started, and the units after it start, only
+# once its server is ready, and a server that dies while it starts fails the start at once.
 set -euo pipefail
 usage() { echo "usage: wait-healthy [--unix-socket SOCKET] [--pid=PID] URL [TIMEOUT_S]" >&2; exit 2; }
 via=() pid=""
@@ -15,7 +14,7 @@ while [[ ${1:-} == --* ]]; do
       via=(--unix-socket "$2")
       shift 2
       ;;
-    --pid=*) # empty where the main process is not known: no PID, as without it
+    --pid=*) # empty where the main process is not known
       pid=${1#--pid=}
       shift
       ;;
@@ -25,7 +24,7 @@ done
 [[ -n ${1:-} && ( -z $pid || $pid =~ ^[0-9]+$ ) ]] || usage
 url=$1
 timeout=${2:-600}
-gone() { # whether the server has exited: no such process, or a zombie that its parent has not reaped yet
+gone() { # whether the process has exited, or is a zombie that its parent has not reaped
   local state
   state=$(ps -o stat= -p "$pid" 2>/dev/null || true)
   [[ -z $state || $state == Z* ]]
