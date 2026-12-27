@@ -1,4 +1,4 @@
-# Flatshare as its parts are added, each against the one before it (Table 2, and the line in Figure 5).
+# Flatshare as its parts are added, each against the one before it (Table 2, Figure 3, and Figure 5).
 
 ../arms/calls-alone.toml
 ../arms/vllm-tuned.toml

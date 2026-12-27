@@ -9,6 +9,7 @@ import tomllib
 import unicodedata
 from datetime import datetime
 from functools import cache
+from html import unescape
 from html.parser import HTMLParser
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
@@ -17,7 +18,7 @@ import pytest
 from markdown_it import MarkdownIt
 
 from flatshare_bench.figures.__main__ import draw
-from flatshare_bench.figures.tables import TABLES
+from flatshare_bench.figures.tables import SHOWN
 
 REPO = Path(__file__).resolve().parents[3]
 DOCS = REPO / "docs"
@@ -127,21 +128,38 @@ def test_a_missing_file_anchor_or_image_is_found(tmp_path: Path) -> None:
 
 
 def test_the_figures_are_what_the_records_draw(tmp_path: Path) -> None:
-    """``make figures`` changes nothing, and every figure drawn is shown in a document."""
+    """``make figures`` changes nothing, and every figure drawn is shown in a document, with its description."""
     drawn = draw(tmp_path)
     for path in drawn:
         committed = DOCS / path.relative_to(tmp_path)
         assert path.read_text() == committed.read_text(), f"{committed.name}: run make figures"
+        said = re.search(r"<desc[^>]*>(.*?)</desc>", path.read_text(), re.S)
+        for page in [REPO / "README.md", *DOCS.glob("*.md")]:
+            for alt in re.findall(rf'src="[^"]*/{path.name}"[^>]* alt="([^"]*)"', page.read_text()):
+                assert not said or alt == unescape(said[1]), f"{page.name}: {path.name}"
     figures = {path.name for path in drawn if path.parent.name == "figures"}
     assert figures == {path.name for path in (DOCS / "figures").glob("*.svg")}
     pages = "\n".join(path.read_text() for path in [REPO / "README.md", *DOCS.glob("*.md")])
     assert not {name for name in figures if name not in pages}
 
 
-@pytest.mark.parametrize("table", TABLES, ids=lambda table: table.__name__)
-def test_the_tables_are_what_the_records_give(table) -> None:
-    """``make tables`` prints what BENCHMARKS.md holds."""
-    assert table() in (DOCS / "BENCHMARKS.md").read_text()
+def test_every_line_of_code_fits_the_page() -> None:
+    """A code block of a hundred characters is as wide as a page on GitHub. The records keep the lines that ran."""
+    wide = []
+    for path in documents():
+        if not path.is_relative_to(REPO / "benchmarks" / "results"):
+            for block in re.findall(r"^```.*?^```", path.read_text(), re.M | re.S):
+                wide += [f"{path.name}: {line}" for line in block.splitlines() if len(line) > 100]
+    assert wide == []
+
+
+@pytest.mark.parametrize(
+    ("table", "pages"), SHOWN.items(), ids=lambda value: getattr(value, "__name__", "")
+)
+def test_the_tables_are_what_the_records_give(table, pages) -> None:
+    """The documents hold what ``make tables`` prints."""
+    for page in pages:
+        assert table() in (REPO / page).read_text(), page
 
 
 def test_one_version_is_named_everywhere() -> None:

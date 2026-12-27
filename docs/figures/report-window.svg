@@ -19,6 +19,8 @@
 <text x="53" y="35" text-anchor="end">4</text>
 <path d="M107.8 210L107.8 214" class="ink-line" stroke-width="1"/>
 <text x="107.8" y="229" text-anchor="middle">16</text>
+<path d="M153.5 210L153.5 214" class="ink-line" stroke-width="1"/>
+<text x="153.5" y="229" text-anchor="middle">24</text>
 <path d="M199.2 210L199.2 214" class="ink-line" stroke-width="1"/>
 <text x="199.2" y="229" text-anchor="middle">32</text>
 <path d="M290.8 210L290.8 214" class="ink-line" stroke-width="1"/>
@@ -45,6 +47,8 @@
 <text x="493" y="35" text-anchor="end">4</text>
 <path d="M547.8 210L547.8 214" class="ink-line" stroke-width="1"/>
 <text x="547.8" y="229" text-anchor="middle">16</text>
+<path d="M593.5 210L593.5 214" class="ink-line" stroke-width="1"/>
+<text x="593.5" y="229" text-anchor="middle">24</text>
 <path d="M639.2 210L639.2 214" class="ink-line" stroke-width="1"/>
 <text x="639.2" y="229" text-anchor="middle">32</text>
 <path d="M730.8 210L730.8 214" class="ink-line" stroke-width="1"/>

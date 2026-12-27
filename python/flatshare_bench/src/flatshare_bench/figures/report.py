@@ -75,7 +75,7 @@ def configurations(narrow: bool) -> Canvas:
         "Late replies and agent throughput of every configuration",
         "A scatter of configurations beside 24 agent sessions: the share of voice replies later than the latency "
         "objective, from 0 to 100%, against the agents' tokens a second, from 0 to 9,000. Tuned vLLM, its other "
-        "settings, SGLang and most gateways lie at 85 to 98% late and 2,900 to 4,300 tokens a second. A gateway that "
+        "settings, SGLang and most gateways lie at 85 to 98% late and 3,300 to 4,300 tokens a second. A gateway that "
         "admits one agents' request at a time lies at 69% late, and one that aborts them at 44%. Flatshare's versions "
         "run from 89% to 32, 15, 5 and at last 2% late, and the last one serves the agents 7,250 tokens a second.",
     )
@@ -155,9 +155,9 @@ def sessions(narrow: bool) -> Canvas:
         narrow,
         "Late replies and agent throughput by the number of agent sessions",
         "Two plots against the number of agent sessions beside two calls. With tuned vLLM the late replies grow from 2% "
-        "at 2 sessions to 10% at 4, 39% at 8, 54% at 12 and 92% at 24, and the agents' tokens a second from 2,200 to "
-        "6,300 at 12 sessions, and fall back to 3,400 at 24. With Flatshare 2% of the replies are late at 4, 12 and 24 "
-        "sessions, and the agents are served 3,300, 6,900 and 7,300.",
+        "at 2 sessions to 10% at 4, 39% at 8, 54% at 12 and 92% at 24, and the agents' tokens a second rise from 2,200 "
+        "to 6,300 at 12 sessions and fall back to 3,400 at 24. With Flatshare 2% of the replies are late at 4, 12 and "
+        "24 sessions, and the agents are served 3,300, 6,900 and 7,300 tokens a second.",
     )
     last = key(
         canvas,
@@ -266,7 +266,8 @@ def stages(narrow: bool) -> Canvas:
         "Where a voice turn spends its time",
         "Three stacked bars of the mean voice turn, on an axis of seconds since the caller stopped speaking. The calls "
         "alone take 1.62 s, tuned vLLM 5.30 s and Flatshare 1.70 s. On vLLM the wait for the first token takes 2.81 s "
-        "and the first sentence 1.07 s, and the other stages differ little.",
+        "and the rest of the first sentence 1.07 s. The calls alone need 0.09 s and 0.22 s, and Flatshare 0.11 s and "
+        "0.20 s. The other stages differ little.",
     )
     last = key(
         canvas, 6 if narrow else 14, 16, [Entry(name, cls, "block") for name, cls, _ in STAGES]
@@ -294,7 +295,7 @@ def waits(narrow: bool) -> Canvas:
         "The two waits, and the rule that removes each",
         "Three stacked bars of a mean voice turn's time inside the language model. On tuned vLLM the first token takes "
         "2.81 s and the first sentence another 1.07 s. With KV preemption they take 0.78 and 1.21 s, and with held "
-        "prefill as well 0.28 and 0.26 s.",
+        "prefill as well 0.29 and 0.26 s.",
     )
     last = key(
         canvas,
@@ -333,7 +334,7 @@ def window(narrow: bool) -> Canvas:
     second = Plot(
         canvas,
         *spots[0],
-        Scale(8, 72, (16, 32, 48, 64)),
+        Scale(8, 72, (16, 24, 32, 48, 64)),
         Scale(0, 4, (0, 1, 2, 3, 4)),
         "When a reply's tokens come",
         "Time, 95th percentile, s",
@@ -342,7 +343,7 @@ def window(narrow: bool) -> Canvas:
     third = Plot(
         canvas,
         *spots[1],
-        Scale(8, 72, (16, 32, 48, 64)),
+        Scale(8, 72, (16, 24, 32, 48, 64)),
         Scale(0, 4000, (0, 1000, 2000, 3000, 4000), names=thousands),
         "What the agents are served",
         "Prompt tokens/s, thousands",
@@ -378,10 +379,10 @@ def queue(narrow: bool) -> Canvas:
         narrow,
         "What the agents are served as sessions are added",
         "Three plots against the number of agent sessions. In arrival order the simulated card serves 6,500 prompt "
-        "tokens a second at 16 sessions, 3,700 at 24 and 3,600 beyond, and the mean wait grows to 135 s at 40. Serving the "
-        "least left first with a bound of 120 s serves 9,000 at 24 sessions and falls back to 4,700 at 40. Giving a "
-        "quarter to the oldest serves 8,500 to 10,400 at every load with a mean wait of 21 s at most. On an M5 Max "
-        "the two orders serve alike at 6 agents, and from 10 to 20 the share serves a third to a half more.",
+        "tokens a second at 16 sessions, 3,700 at 24 and 3,600 beyond, and the mean wait grows to 135 s at 40. The "
+        "agents' queue with its earlier rule serves 9,000 at 24 sessions and falls back to 4,700 at 40. With its "
+        "present one it serves 8,500 to 10,400 at every load, with a mean wait of 21 s at most. On an M5 Max arrival "
+        "order and the queue serve alike at 6 agents, and from 10 to 20 the queue serves a third to a half more.",
     )
     last = key(
         canvas,

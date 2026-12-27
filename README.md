@@ -30,7 +30,7 @@ the agents' queue keeps their context cached.
 
 <picture>
   <source media="(max-width: 767px)" srcset="docs/figures/turn-narrow.svg">
-  <img src="docs/figures/turn.svg" width="100%" alt="An animated timeline of one voice turn beside three coding agents, vLLM above and Flatshare below. The caller speaks and the turn reaches the engine, whose KV cache is full. On vLLM the caller waits in silence until an agent ends. On Flatshare the turn takes one agent's blocks at the next step and the reply starts early; the agent's blocks then come back from the CPU tier.">
+  <img src="docs/figures/turn.svg" width="100%" alt="Two timelines of the same voice turn. On vLLM the KV cache is full of three agents' blocks when the turn arrives, so the turn waits until agent C ends, and then every step of its reply also carries agents' prefill: the caller hears the reply after a long silence. On Flatshare the turn takes agent C's place at the next step (1), the steps of the reply's first sentence carry no agents' prefill and are short (2), and agent C's blocks come back from their copies in the CPU tier: the silence is a quarter as long.">
 </picture>
 
 One voice turn beside three coding agents. (1) It takes agent C's place at the next step. (2) No agents' prefill shares
@@ -42,8 +42,8 @@ Two calls beside 24 Claude Code sessions, replayed from recorded traces, on one 
 
 | | Voice-to-voice latency, p95 | Late replies | Agents' tokens/s |
 |---|---:|---:|---:|
-| Calls alone | 1.78 s | 0.3% | no agents |
-| vLLM, tuned | 10.48 s | 90% | 3,305 |
+| Calls alone | 1.78 s | 0.3% | none |
+| vLLM (tuned) | 10.48 s | 90% | 3,305 |
 | **Flatshare** | **1.87 s** | **1.7%** | **7,253** |
 
 A reply is late when it takes longer than the calls' own p95 plus 250 ms. The agents' tokens are those of their prompts,
@@ -52,7 +52,7 @@ the calls. Flatshare carries 24, and serves about three times the tokens that vL
 
 <picture>
   <source media="(max-width: 767px)" srcset="docs/figures/report-sessions-narrow.svg">
-  <img src="docs/figures/report-sessions.svg" width="100%" alt="Two plots against the number of agent sessions beside two calls. With tuned vLLM the late replies grow from 2% at 2 sessions to 92% at 24, and the agents' tokens a second rise to 6,300 at 12 sessions and fall back to 3,400 at 24. With Flatshare 2% of the replies are late at 4, 12 and 24 sessions, and the agents are served up to 7,300 tokens a second.">
+  <img src="docs/figures/report-sessions.svg" width="100%" alt="Two plots against the number of agent sessions beside two calls. With tuned vLLM the late replies grow from 2% at 2 sessions to 10% at 4, 39% at 8, 54% at 12 and 92% at 24, and the agents' tokens a second rise from 2,200 to 6,300 at 12 sessions and fall back to 3,400 at 24. With Flatshare 2% of the replies are late at 4, 12 and 24 sessions, and the agents are served 3,300, 6,900 and 7,300 tokens a second.">
 </picture>
 
 The best of 14 other engines, settings and gateways still leaves 44% of the replies late. On an A100, KV preemption and
@@ -84,11 +84,14 @@ pip install vllm==0.33.0
 git clone https://github.com/StevenWang-CY/flatshare && cd flatshare
 python python/flatshare_vllm/src/flatshare_vllm/build.py make-room ~/flatshare-scheduler
 
-PYTHONPATH=~/flatshare-scheduler vllm serve Qwen/Qwen3-4B-Instruct-2507 --max-model-len 32768 --max-num-seqs 256 \
-  --scheduling-policy priority --max-num-batched-tokens 256 --enable-prefix-caching \
+PYTHONPATH=~/flatshare-scheduler vllm serve Qwen/Qwen3-4B-Instruct-2507 \
+  --max-model-len 32768 --max-num-seqs 256 --max-num-batched-tokens 256 \
+  --scheduling-policy priority --enable-prefix-caching \
   --scheduler-cls flatshare_make_room_serve.AsyncScheduler \
-  --additional-config.make_room.max_preemptions_per_step 2 --additional-config.make_room.decode_hold_tokens 48 \
-  --additional-config.make_room.budget_cap true --additional-config.make_room.budget_cap_tokens 48 \
+  --additional-config.make_room.max_preemptions_per_step 2 \
+  --additional-config.make_room.budget_cap true \
+  --additional-config.make_room.budget_cap_tokens 48 \
+  --additional-config.make_room.decode_hold_tokens 48 \
   --additional-config.flatshare_queue.oldest_share 0.25
 ```
 

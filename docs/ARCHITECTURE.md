@@ -6,7 +6,7 @@ wait. This page follows a request through the system and says where each decisio
 
 <picture>
   <source media="(max-width: 767px)" srcset="figures/architecture-narrow.svg">
-  <img src="figures/architecture.svg" width="100%" alt="Callers talk to the voice worker on the control host, which sends speech to the speech models on the GPU node and the turn to the gateway. Coding agents send their requests to the gateway. The gateway passes both to the engine on the GPU node, whose scheduler is Flatshare's and decides what the KV cache holds; the cache is copied to the CPU tier and loaded back from it. A second GPU node is the warm spare.">
+  <img src="figures/architecture.svg" width="100%" alt="Callers talk to the voice worker over LiveKit. The worker sends speech to the speech models and the turn to the gateway, and the coding agents send their requests to the gateway. The gateway gives each request its priority and sends it to the engine on a GPU node, whose scheduler is Flatshare's. The engine holds the KV cache on the GPU and its copies in the CPU tier. A second GPU node is the warm spare.">
 </picture>
 
 Each decision has one home, the lowest place that can see what it needs:

@@ -25,23 +25,24 @@ the run into `$FLATSHARE_E2_RESULTS`. A run takes about 12 minutes, and a switch
   [single host](../../deploy/a100/README.md#single-host-mode). `FLATSHARE_GPU=gray` runs it on the second GPU node.
 
 Before the first campaign, [deploy both hosts](../../ops/RUNBOOK.md#deploy), link the worker's `vad-turns` variant, and
-put the corpus and the callers' audio on the control host:
+put the corpus and the callers' audio on the control host. A release has the commands in environments of their own:
 
 ```sh
+export PATH=~/flatshare/venvs/bench/bin:~/flatshare/venvs/voice/bin:$PATH
 flatshare-bench scale-traces traces.jsonl ~/flatshare/data/weka-x32 --factor 32
 python benchmarks/e2/long_traces.py ~/flatshare/data/weka-x32 ~/flatshare/data/weka-x32-long 48
 flatshare-voice render-callers ~/flatshare/data/callers --tts-url http://localhost/v1 \
   --uds "$XDG_RUNTIME_DIR/flatshare/phastform-tts.sock"
 ```
 
-The second line picks the 48 sessions with the longest contexts, which the comparisons beside 24 sessions replay.
+`long_traces.py` picks the 48 sessions with the longest contexts, which the comparisons beside 24 sessions replay.
 
 ## Campaigns
 
 | Campaign | What it measures | In the [report](../../docs/REPORT.md) |
 |---|---|---|
-| `main` | The calls alone, tuned vLLM, the best alternative and Flatshare | Table 1, Figures 2 and 3 |
-| `parts` | Flatshare as its parts are added, each against the one before | Table 2, the line in Figure 5 |
+| `main` | The calls alone, tuned vLLM, the best alternative and Flatshare | Table 1, Figure 2 |
+| `parts` | Flatshare as its parts are added, each against the one before | Table 2, Figure 3, Flatshare's marks in Figure 5 |
 | `alternatives` | What else an operator can deploy: vLLM's settings, SGLang, gateways | Figure 5 |
 | `sessions` | How many agent sessions fit beside the calls | Figure 6 |
 | `settings` | Four and six callers, and sessions with shorter contexts | §5.6 |
@@ -49,7 +50,8 @@ The second line picks the 48 sessions with the longest contexts, which the compa
 ## Configurations
 
 Each has two callers beside 24 sessions with the longest contexts, unless its name says otherwise. The records are older
-than these names, and the last column gives the names of the same configuration there.
+than these names, and the last column gives the names of the same configuration there. Records whose names begin with
+`disc-` ran without the warm-up turn that every configuration has now.
 
 | File | What runs | In the records |
 |---|---|---|
@@ -68,8 +70,8 @@ than these names, and the last column gives the names of the same configuration 
 | `kv-preemption`, `held-prefill` | The first two rules, one after the other | `w5-disc-pr-a-s24`, `w5-disc-pr-ab48-s24` |
 | `short-steps`, `early-start`, `held-decodes` | Then the parts of the report's §3.3 | `sweep-disc-pr-ab48-b256-t0-s24`, `opt-disc-ret-s24`, `opt-disc-hold-s24` |
 | `flatshare` | Every part, as the service runs it | `queue-disc-s24`, with its queue's earlier bound of 120 s |
-| `flatshare-4-sessions`, `-12-`, `-40-` | The same beside fewer and more sessions | `queue-disc-s12`, and `opt-disc-hold-s4` before the queue |
-| `flatshare-4-callers`, `flatshare-6-callers` | The same with more callers | `opt-disc-hold-c4-s24`, `-c6-s24`, before the queue |
+| `flatshare-4-sessions`, `-12-`, `-40-` | The same beside fewer and more sessions | `queue-disc-s12`, and `opt-disc-hold-s4` before the queue and the faster loads |
+| `flatshare-4-callers`, `flatshare-6-callers` | The same with more callers | `opt-disc-hold-c4-s24`, `-c6-s24`, before the queue and the faster loads |
 | `vllm-tuned-short`, `flatshare-short` | Both beside 16 sessions of the whole corpus | `w5-std-frozen-s16`, and `opt-std-ret-s16` before the held decodes |
 
 The other names in the records are of configurations that v1.28 has, in

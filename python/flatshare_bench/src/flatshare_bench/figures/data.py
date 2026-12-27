@@ -97,13 +97,15 @@ def runs(record: str, point: str, rounds: str = "*") -> tuple[Run, ...]:
     return tuple(_run(path.parent) for path in found)
 
 
+def alone(record: str, rounds: str = "*", callers: int = 2) -> tuple[Run, ...]:
+    """The runs of the calls with the GPU to themselves."""
+    return runs(record, "a1-voice" if record == SCREEN else VOICE[callers], rounds)
+
+
 def late_shares(record: str, found: Iterable[Run]) -> list[float]:
-    """The share of late replies of each run: against its own round's calls alone where the record measured them in every
-    round, and otherwise against the record's."""
-    if record == SCREEN:
-        alone = statistics.median(run.p95 for run in runs(SCREEN, "a1-voice")) + MARGIN_MS
-        return [run.late(alone) / len(run.replies) for run in found]
-    own = {run.round: run.p95 + MARGIN_MS for run in runs(record, VOICE[2])}
+    """The share of late replies of each run: against its own round's calls alone, or the record's median in a round
+    without them."""
+    own = {run.round: run.p95 + MARGIN_MS for run in alone(record)}
     return [run.late(own.get(run.round, objective(record))) / len(run.replies) for run in found]
 
 
@@ -112,10 +114,9 @@ def pooled(found: Iterable[Run]) -> list[float]:
     return [reply for run in found for reply in run.replies]
 
 
-def objective(record: str, rounds: str = "*", callers: int = 2) -> float:
+def objective(record: str) -> float:
     """The latency objective of a record: the calls alone at their median p95, plus the margin."""
-    alone = [run.p95 for run in runs(record, VOICE[callers], rounds)]
-    return statistics.median(alone) + MARGIN_MS
+    return statistics.median(run.p95 for run in alone(record)) + MARGIN_MS
 
 
 @dataclass(frozen=True)
@@ -131,17 +132,17 @@ class Pair:
 
 def pairs(record: str, rounds: str, without: str, with_: str, callers: int = 2) -> list[Pair]:
     """A comparison round by round. A round's objective comes from its own calls alone."""
-    alone = {run.round: run.p95 + MARGIN_MS for run in runs(record, VOICE[callers], rounds)}
+    allowed = {run.round: run.p95 + MARGIN_MS for run in alone(record, rounds, callers)}
     before = {run.round: run for run in runs(record, without, rounds)}
     after = {run.round: run for run in runs(record, with_, rounds)}
     return [
         Pair(
             name,
             len(after[name].replies),
-            tuple(r[name].late(alone[name]) / len(r[name].replies) for r in (before, after)),
+            tuple(r[name].late(allowed[name]) / len(r[name].replies) for r in (before, after)),
             tuple(r[name].tokens for r in (before, after)),
         )
-        for name in sorted(alone)
+        for name in sorted(allowed)
         if name in before and name in after
     ]
 

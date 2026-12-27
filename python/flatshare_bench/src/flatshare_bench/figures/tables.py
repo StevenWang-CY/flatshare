@@ -44,49 +44,90 @@ def _late(count: int, replies: int) -> str:
     return f"{share:.1f}%" if share < 10 else f"{share:.0f}%"
 
 
-def main() -> str:
-    """The report's Table 1: two calls beside 24 agent sessions."""
+COMPARED = (
+    ("Calls alone", data.MAIN, data.VOICE[2], "*"),
+    ("vLLM (tuned)", data.MAIN, TUNED, "*"),
+    ("Abort and resubmit", data.MAIN, RESUBMIT, "*"),
+    ("vLLM (tuned), Flatshare's samples", data.STEPS, TUNED, "rg-r[1-3]"),
+    ("**Flatshare**", data.RELEASE, RELEASE, "env-r*"),
+)
+
+
+def _compared() -> list[list[str]]:
+    """Two calls beside 24 agent sessions, a row for each configuration: its name and its runs; the calls' p50 and p95
+    in s and their late replies; the agents' tokens a second, finished requests, and p50 and p99 to a first token."""
     rows = []
-    for name, record, point, rounds in (
-        ("Calls alone", data.MAIN, data.VOICE[2], "*"),
-        ("vLLM (tuned)", data.MAIN, TUNED, "*"),
-        ("Abort and resubmit", data.MAIN, RESUBMIT, "*"),
-        ("vLLM (tuned), Flatshare's samples", data.STEPS, TUNED, "rg-r[1-3]"),
-        ("**Flatshare**", data.RELEASE, RELEASE, "env-r*"),
-    ):
+    for name, record, point, rounds in COMPARED:
         found = data.runs(record, point, rounds)
         replies = data.pooled(found)
-        latency = f"{_seconds(data.percentile(replies, 50))} / {_seconds(statistics.median(r.p95 for r in found))}"
         late = sum(
-            round(s * len(r.replies))
-            for s, r in zip(data.late_shares(record, found), found, strict=True)
+            round(share * len(run.replies))
+            for share, run in zip(data.late_shares(record, found), found, strict=True)
         )
-        if point == data.VOICE[2]:
-            shares = [_late(late, len(replies)), *["no agents"] * 3]
-            rows.append([name, str(len(found)), latency, *shares])
-            continue
-        cells = [
-            latency,
-            _late(late, len(replies)),
-            _rate(statistics.median(r.tokens for r in found)),
-            f"{statistics.median(r.finished for r in found):.0f}",
-            f"{_wait(statistics.median(r.agents_first[0] for r in found))} / "
-            f"{statistics.median(r.agents_first[1] for r in found):.0f}",
+        agents = [
+            _rate(statistics.median(run.tokens for run in found)),
+            f"{statistics.median(run.finished for run in found):.0f}",
+            _wait(statistics.median(run.agents_first[0] for run in found)),
+            f"{statistics.median(run.agents_first[1] for run in found):.0f}",
         ]
-        if name.startswith("**"):
-            cells[:4] = [f"**{cell}**" for cell in cells[:4]]
-        rows.append([name, str(len(found)), *cells])
+        rows.append(
+            [
+                name,
+                str(len(found)),
+                _seconds(data.percentile(replies, 50)),
+                _seconds(statistics.median(run.p95 for run in found)),
+                _late(late, len(replies)),
+                *(agents if point != data.VOICE[2] else [""] * 4),
+            ]
+        )
+    return rows
+
+
+def _strong(row: list[str], cells: slice) -> list[str]:
+    """``row`` with ``cells`` set in bold where its name is."""
+    if row[0].startswith("**"):
+        row[cells] = [f"**{cell}**" for cell in row[cells]]
+    return row
+
+
+def main() -> str:
+    """The report's Table 1: two calls beside 24 agent sessions."""
+    rows = [
+        _strong(
+            [
+                name,
+                runs,
+                f"{p50} / {p95}",
+                late,
+                *([tokens, requests, f"{first} / {last}"] if tokens else ["none"] * 3),
+            ],
+            slice(2, 6),
+        )
+        for name, runs, p50, p95, late, tokens, requests, first, last in _compared()
+    ]
     return _table(
         [
             "Configuration",
             "Runs",
-            "Voice-to-voice latency, p50 / p95 (s)",
-            "Late replies",
-            "Agents' tokens/s",
-            "Agents' requests",
-            "Agents' first token, p50 / p99 (s)",
+            "Voice-to-voice<br>p50 / p95 (s)",
+            "Late<br>replies",
+            "Agents'<br>tokens/s",
+            "Agents'<br>requests",
+            "Agents' wait<br>p50 / p99 (s)",
         ],
         rows,
+    )
+
+
+def headline() -> str:
+    """The README's table: the calls alone, tuned vLLM and Flatshare."""
+    calls, vllm, _, _, flatshare = _compared()
+    return _table(
+        ["", "Voice-to-voice latency, p95", "Late replies", "Agents' tokens/s"],
+        [
+            _strong([name, f"{p95} s", late, tokens or "none"], slice(1, 4))
+            for name, _, _, p95, late, tokens, *_ in (calls, vllm, flatshare)
+        ],
     )
 
 
@@ -177,7 +218,7 @@ def settings() -> str:
             ]
         )
     return _table(
-        ["Setting", "Late replies", "Voice-to-voice latency, p95 (s)", "Agents' tokens/s"], rows
+        ["Setting", "Late replies", "Voice-to-voice latency<br>p95 (s)", "Agents' tokens/s"], rows
     )
 
 
@@ -213,12 +254,13 @@ def alternatives() -> str:
             [
                 name,
                 str(len(found)),
-                f"{_seconds(statistics.median(run.p95 for run in found))} s",
+                _seconds(statistics.median(run.p95 for run in found)),
                 f"{100 * statistics.fmean(shares):.0f}%",
                 _rate(statistics.median(run.tokens for run in found)),
             ]
         )
-    return _table(["Configuration", "Runs", "p95", "Late replies", "Agents' tokens/s"], rows)
+    head = ["Configuration", "Runs", "p95 (s)", "Late<br>replies", "Agents'<br>tokens/s"]
+    return _table(head, rows)
 
 
 def sessions() -> str:
@@ -270,10 +312,15 @@ def _queue(found: dict[str, list[data.Order]], sessions: str) -> str:
                     *([f"{statistics.fmean(order.calls):.0f} ms"] if beside_calls else []),
                 ]
             )
-    head = ["The agents' queue", sessions, "Prompt tokens/s", "Prompt computed", "Mean wait"]
-    return _table(
-        [*head, "Longest wait", *(["Calls' first token p95"] if beside_calls else [])], rows
-    )
+    head = [
+        "The agents' queue",
+        sessions,
+        "Prompt<br>tokens/s",
+        "Prompt<br>computed",
+        "Mean<br>wait",
+        "Longest<br>wait",
+    ]
+    return _table([*head, *(["Calls' first<br>token p95"] if beside_calls else [])], rows)
 
 
 def queue_simulated() -> str:
@@ -286,9 +333,19 @@ def queue_measured() -> str:
     return _queue({order: data.measured(order) for order in ("arrival", "share:0.25")}, "Agents")
 
 
-TABLES = (main, sessions, parts, settings, alternatives, queue_simulated, queue_measured)
+SHOWN = {
+    headline: ("README.md",),
+    main: ("docs/REPORT.md", "docs/BENCHMARKS.md"),
+    parts: ("docs/REPORT.md", "docs/BENCHMARKS.md"),
+    settings: ("docs/REPORT.md", "docs/BENCHMARKS.md"),
+    sessions: ("docs/BENCHMARKS.md",),
+    alternatives: ("docs/BENCHMARKS.md",),
+    queue_simulated: ("docs/BENCHMARKS.md",),
+    queue_measured: ("docs/BENCHMARKS.md",),
+}
+"""Each table and the documents that show it."""
 
 
 if __name__ == "__main__":
-    for table in TABLES:
+    for table in SHOWN:
         print(table(), end="\n\n")

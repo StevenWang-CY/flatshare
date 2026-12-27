@@ -1,7 +1,7 @@
 """Recorded coding-agent sessions, scaled to a small context (``flatshare-bench scale-traces``).
 
-A session of the corpus (Weka's format) lists each request as the hashes of its 64-token blocks, and its median prompt
-is 254,000 tokens. Dividing the tokens of a block by ``factor`` divides every request by it and leaves the hashes, and
+A session of the corpus (Weka's format) lists each request as the hashes of its 64-token blocks, and the main agents'
+median prompt is 254,000 tokens. Dividing the tokens of a block by ``factor`` divides every request by it and leaves the hashes, and
 with them which requests share a prefix, exactly as recorded:
 
     block_size  ->  block_size / factor

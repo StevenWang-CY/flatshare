@@ -33,7 +33,7 @@ whose context is still cached, which more than pays for the room the calls take.
 
 <picture>
   <source media="(max-width: 767px)" srcset="figures/method-narrow.svg">
-  <img src="figures/method.svg" width="100%" alt="Two timelines of one voice turn beside three coding agents, vLLM above and Flatshare below. Each shows the call as sound, the KV cache as rows of blocks by holder, the CPU tier's copies, and the engine's steps. On vLLM the turn waits until agent C ends and then shares each step with the agents' prefill, so the caller waits through a long silence. On Flatshare the turn takes agent C's place at the next step, its steps carry no agents' prefill, and agent C's blocks come back from the CPU tier.">
+  <img src="figures/method.svg" width="100%" alt="Two timelines of the same voice turn. On vLLM the KV cache is full of three agents' blocks when the turn arrives, so the turn waits until agent C ends, and then every step of its reply also carries agents' prefill: the caller hears the reply after a long silence. On Flatshare the turn takes agent C's place at the next step (1), the steps of the reply's first sentence carry no agents' prefill and are short (2), and agent C's blocks come back from their copies in the CPU tier: the silence is a quarter as long.">
 </picture>
 
 **Figure 1. Flatshare makes room for a voice turn inside the engine.** Each half shows, from the top, what the caller
@@ -67,7 +67,7 @@ of 16,000 tokens takes 3.26 s to compute, 0.51 s to load from host memory and 0.
 
 <picture>
   <source media="(max-width: 767px)" srcset="figures/report-stages-narrow.svg">
-  <img src="figures/report-stages.svg" width="100%" alt="Three stacked bars of a mean voice turn on an axis of seconds since the caller stopped speaking. The calls alone take 1.62 s, tuned vLLM 5.30 s and Flatshare 1.70 s. On vLLM the wait for the first token takes 2.81 s and the first sentence 1.07 s; the calls alone need 0.09 s and 0.22 s, and Flatshare 0.11 s and 0.20 s. The other stages differ little.">
+  <img src="figures/report-stages.svg" width="100%" alt="Three stacked bars of the mean voice turn, on an axis of seconds since the caller stopped speaking. The calls alone take 1.62 s, tuned vLLM 5.30 s and Flatshare 1.70 s. On vLLM the wait for the first token takes 2.81 s and the rest of the first sentence 1.07 s. The calls alone need 0.09 s and 0.22 s, and Flatshare 0.11 s and 0.20 s. The other stages differ little.">
 </picture>
 
 **Figure 2. The time is lost inside the language model.** A mean voice turn, from the caller's last word to the reply's
@@ -125,7 +125,7 @@ reply's later tokens share their steps again, and the 40th comes at 3.8 s instea
 
 <picture>
   <source media="(max-width: 767px)" srcset="figures/report-window-narrow.svg">
-  <img src="figures/report-window.svg" width="100%" alt="Two plots by the length of the window. The 95th percentile of the time to a reply's 40th token falls from 3.8 s with a window of 16 tokens to 1.0 s at 48 and stays there at 64, while the first token stays at about 0.4 s. The agents' prompt tokens a second fall from 3,500 at 16 to 3,200 at 48 and stay there at 64.">
+  <img src="figures/report-window.svg" width="100%" alt="Two plots by the length of the window. The 95th percentile of the time to a reply's 40th token falls from 3.8 s with a window of 16 tokens to 1.0 s with 48, and stays there with 64, while the first token stays at 0.4 s. The agents' prompt tokens a second fall by 8% from a window of 16 to one of 48 and no further.">
 </picture>
 
 **Figure 4. A window of 48 tokens covers the reply, and a longer one costs nothing more.** The engine alone, with
@@ -213,10 +213,11 @@ The GPU is an RTX 5060 Ti with 16 GB on a PCIe 3.0 x8 link. It serves the whole 
 [[16](#ref-16)] in FP8 on vLLM 0.32, a KV cache of 36,400 tokens and a CPU tier of 20 GiB.
 
 **Calls.** Two scripted callers talk to the voice agent through LiveKit, with 25 turns each and an interruption in 9 of
-the 50. Latency is read from the callers' recordings. **Agents.** AIPerf [[17](#ref-17)] replays recorded Claude Code
-sessions [[18](#ref-18)] in a closed loop, with their subagents and pauses. Token blocks are scaled down 32 times, which
-keeps the prefixes that requests share and fits every request into the model's context. Unless stated otherwise, 24
-sessions replay the traces with the longest contexts.
+the 50. Latency is read from the callers' recordings.
+
+**Agents.** AIPerf [[17](#ref-17)] replays recorded Claude Code sessions [[18](#ref-18)] in a closed loop, with their
+subagents and pauses. Token blocks are scaled down 32 times, which keeps the prefixes that requests share and fits every
+request into the model's context. Unless stated otherwise, 24 sessions replay the traces with the longest contexts.
 
 **Configurations.** *vLLM (tuned)* uses priority scheduling, prefix caching, the CPU tier and steps of 512 tokens, at
 most 256 of them from one prompt. The 14 alternatives are four other settings of vLLM, SGLang with and without its host
@@ -236,7 +237,7 @@ Algorithm 1 gives the longest wait a quarter share. §5.5 compares the two.
 
 <picture>
   <source media="(max-width: 767px)" srcset="figures/report-configurations-narrow.svg">
-  <img src="figures/report-configurations.svg" width="100%" alt="A scatter of configurations beside 24 agent sessions: the share of late replies, from 0 to 100%, against the agents' tokens a second, from 0 to 9,000. Tuned vLLM, its other settings, SGLang and most gateways lie at 85 to 98% late and 3,300 to 4,300 tokens a second. A gateway that admits one agents' request at a time lies at 69% late, and one that aborts them at 44%. Flatshare's versions run from 89% to 32, 15, 5 and at last 2% late, and the last one serves the agents 7,250 tokens a second.">
+  <img src="figures/report-configurations.svg" width="100%" alt="A scatter of configurations beside 24 agent sessions: the share of voice replies later than the latency objective, from 0 to 100%, against the agents' tokens a second, from 0 to 9,000. Tuned vLLM, its other settings, SGLang and most gateways lie at 85 to 98% late and 3,300 to 4,300 tokens a second. A gateway that admits one agents' request at a time lies at 69% late, and one that aborts them at 44%. Flatshare's versions run from 89% to 32, 15, 5 and at last 2% late, and the last one serves the agents 7,250 tokens a second.">
 </picture>
 
 **Figure 5. Only Flatshare serves the calls on time, and it serves the agents the most.** Every configuration beside 24
@@ -254,11 +255,12 @@ the 512 of tuned vLLM, with 94% late in place of 97 in the same rounds.
 
 **Table 1. Beside 24 agent sessions, Flatshare keeps the calls nearly as fast as alone and serves the agents twice as
 much.** Late replies and the calls' p50 are over all replies, and the other values are the median run's. The agents'
-requests are those finished in the four minutes. Flatshare ran on three later samples, and so did the row above it.
+requests are those finished in the four minutes, and their wait is for a request's first token. Flatshare ran on three
+later samples, and so did the row above it.
 
-| Configuration | Runs | Voice-to-voice latency, p50 / p95 (s) | Late replies | Agents' tokens/s | Agents' requests | Agents' first token, p50 / p99 (s) |
+| Configuration | Runs | Voice-to-voice<br>p50 / p95 (s) | Late<br>replies | Agents'<br>tokens/s | Agents'<br>requests | Agents' wait<br>p50 / p99 (s) |
 |---|---:|---:|---:|---:|---:|---:|
-| Calls alone | 5 | 1.62 / 1.78 | 0.3% | no agents | no agents | no agents |
+| Calls alone | 5 | 1.62 / 1.78 | 0.3% | none | none | none |
 | vLLM (tuned) | 10 | 4.61 / 10.48 | 90% | 3,305 | 69 | 63 / 106 |
 | Abort and resubmit | 5 | 2.01 / 2.52 | 44% | 3,332 | 101 | 32 / 193 |
 | vLLM (tuned), Flatshare's samples | 3 | 5.18 / 11.17 | 92% | 3,399 | 65 | 67 / 109 |
@@ -315,7 +317,7 @@ when a turn arrives, and a run has at most 6 preemptions.
 
 <picture>
   <source media="(max-width: 767px)" srcset="figures/report-queue-narrow.svg">
-  <img src="figures/report-queue.svg" width="100%" alt="Three plots against the number of agent sessions. In arrival order the simulated card serves 6,500 prompt tokens a second at 16 sessions, 3,700 at 24 and 3,600 beyond, and the mean wait grows to 135 s at 40. The agents' queue with its earlier rule serves 9,000 at 24 sessions and falls to 4,700 at 40. As described here it serves 8,500 to 10,400 at every load, with a mean wait of 21 s at most. On an M5 Max arrival order and the queue serve alike at 6 agents, and from 10 to 20 the queue serves a third to a half more.">
+  <img src="figures/report-queue.svg" width="100%" alt="Three plots against the number of agent sessions. In arrival order the simulated card serves 6,500 prompt tokens a second at 16 sessions, 3,700 at 24 and 3,600 beyond, and the mean wait grows to 135 s at 40. The agents' queue with its earlier rule serves 9,000 at 24 sessions and falls back to 4,700 at 40. With its present one it serves 8,500 to 10,400 at every load, with a mean wait of 21 s at most. On an M5 Max arrival order and the queue serve alike at 6 agents, and from 10 to 20 the queue serves a third to a half more.">
 </picture>
 
 **Figure 7. The agents' queue keeps serving as sessions are added, and arrival order does not.** Left and middle, the
@@ -343,7 +345,7 @@ order makes no difference. The simulator replays the same traces with the measur
 from vLLM (tuned) to Flatshare with these two rules alone, beside two calls. The settings ran five rounds, and the last
 one two.
 
-| Setting | Late replies | Voice-to-voice latency, p95 (s) | Agents' tokens/s |
+| Setting | Late replies | Voice-to-voice latency<br>p95 (s) | Agents' tokens/s |
 |---|---:|---:|---:|
 | RTX 5060 Ti, 16 sessions with shorter contexts | 24% → 16% | 2.52 → 2.05 | 7,131 → 6,815 |
 | A100, 24 sessions | 78% → 2% | 4.99 → 1.63 | 8,633 → 8,651 |

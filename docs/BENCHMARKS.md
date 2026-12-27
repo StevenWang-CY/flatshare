@@ -39,41 +39,43 @@ first four minutes.
 
 ## Two calls beside 24 agent sessions
 
-| Configuration | Runs | Voice-to-voice latency, p50 / p95 (s) | Late replies | Agents' tokens/s | Agents' requests | Agents' first token, p50 / p99 (s) |
+| Configuration | Runs | Voice-to-voice<br>p50 / p95 (s) | Late<br>replies | Agents'<br>tokens/s | Agents'<br>requests | Agents' wait<br>p50 / p99 (s) |
 |---|---:|---:|---:|---:|---:|---:|
-| Calls alone | 5 | 1.62 / 1.78 | 0.3% | no agents | no agents | no agents |
+| Calls alone | 5 | 1.62 / 1.78 | 0.3% | none | none | none |
 | vLLM (tuned) | 10 | 4.61 / 10.48 | 90% | 3,305 | 69 | 63 / 106 |
 | Abort and resubmit | 5 | 2.01 / 2.52 | 44% | 3,332 | 101 | 32 / 193 |
 | vLLM (tuned), Flatshare's samples | 3 | 5.18 / 11.17 | 92% | 3,399 | 65 | 67 / 109 |
 | **Flatshare** | 3 | **1.69 / 1.87** | **1.7%** | **7,253** | **166** | 4.3 / 133 |
 
 Late replies and the calls' p50 are over all replies, and the other values are the median run. The agents' requests are
-those finished in the four minutes. Flatshare and the row above it ran on three later samples. Records:
+those finished in the four minutes, and their wait is for a request's first token. Flatshare and the row above it ran on
+three later samples. Records:
 [the main comparison](../benchmarks/results/2026-10-24-e2-w5/README.md) and
 [the release](../benchmarks/results/2026-11-08-envelope/README.md).
 
 ## What an operator can deploy without Flatshare
 
-| Configuration | Runs | p95 | Late replies | Agents' tokens/s |
+| Configuration | Runs | p95 (s) | Late<br>replies | Agents'<br>tokens/s |
 |---|---:|---:|---:|---:|
-| vLLM, tuned: 512-token steps, at most 256 tokens of one prompt | 5 | 10.14 s | 97% | 3,552 |
-| vLLM, 1,024-token steps | 5 | 8.79 s | 94% | 3,888 |
-| vLLM, a tenth of the KV cache kept free | 1 | 10.65 s | 90% | 3,649 |
-| vLLM, at most 8,192 queued tokens | 1 | 30.00 s | 96% | 5,584 |
-| vLLM with #54530, 12 running requests | 1 | 10.93 s | 95% | 3,624 |
-| SGLang, priority preemption | 1 | 12.05 s | 90% | 3,577 |
-| SGLang, with its host tier | 5 | 11.95 s | 86% | 4,330 |
-| Gateway: one agents' request at a time | 1 | 4.42 s | 69% | 3,357 |
-| Gateway: at most 2 | 1 | 8.57 s | 92% | 3,446 |
-| Gateway: at most 8 | 1 | 9.88 s | 97% | 3,586 |
-| Gateway: 2,048 tokens of KV cache reserved | 5 | 5.67 s | 95% | 3,551 |
-| Gateway: llm-d's flow control | 1 | 10.99 s | 98% | 3,684 |
-| Gateway: SMG | 1 | 11.05 s | 98% | 3,446 |
-| Gateway: agents deferred by the course of the call | 3 | 10.99 s | 94% | 3,633 |
-| Gateway: agents' requests aborted and resubmitted | 5 | 2.59 s | 42% | 3,593 |
+| vLLM, tuned: 512-token steps, at most 256 tokens of one prompt | 5 | 10.14 | 97% | 3,552 |
+| vLLM, 1,024-token steps | 5 | 8.79 | 94% | 3,888 |
+| vLLM, a tenth of the KV cache kept free | 1 | 10.65 | 90% | 3,649 |
+| vLLM, at most 8,192 queued tokens | 1 | 30.00 | 96% | 5,584 |
+| vLLM with #54530, 12 running requests | 1 | 10.93 | 95% | 3,624 |
+| SGLang, priority preemption | 1 | 12.05 | 90% | 3,577 |
+| SGLang, with its host tier | 5 | 11.95 | 86% | 4,330 |
+| Gateway: one agents' request at a time | 1 | 4.42 | 69% | 3,357 |
+| Gateway: at most 2 | 1 | 8.57 | 92% | 3,446 |
+| Gateway: at most 8 | 1 | 9.88 | 97% | 3,586 |
+| Gateway: 2,048 tokens of KV cache reserved | 5 | 5.67 | 95% | 3,551 |
+| Gateway: llm-d's flow control | 1 | 10.99 | 98% | 3,684 |
+| Gateway: SMG | 1 | 11.05 | 98% | 3,446 |
+| Gateway: agents deferred by the course of the call | 3 | 10.99 | 94% | 3,633 |
+| Gateway: agents' requests aborted and resubmitted | 5 | 2.59 | 39% | 3,593 |
 
 Beside 24 agent sessions on one sample. The limit on queued tokens left 48 of 50 turns unanswered. The gateway that
-aborts requests kept a request of an agent waiting for 160 s at the 99th percentile. Records: [every
+aborts requests kept a request of an agent waiting for 160 s at the 99th percentile. Except for the gateway that lets in
+one request, these runs had no warm-up turn, which every later run has. Records: [every
 configuration](../benchmarks/results/2026-10-23-e2/README.md), and [the
 sweep](../benchmarks/results/2026-10-27-sweep/README.md) for the gateway that lets in one request.
 
@@ -136,7 +138,7 @@ for its first token. With the least left first, 20% were, and the median wait wa
 wait of all. On the card itself, beside two calls, the first two orders served 3,084 and 7,773 prompt tokens a second at
 24 sessions of the third sample, where the simulator serves 3,984 and 9,494.
 
-| The agents' queue | Sessions | Prompt tokens/s | Prompt computed | Mean wait | Longest wait |
+| The agents' queue | Sessions | Prompt<br>tokens/s | Prompt<br>computed | Mean<br>wait | Longest<br>wait |
 |---|---:|---:|---:|---:|---:|
 | Arrival order | 16 | 6,543 | 32% | 13 s | 77 s |
 | Least left first, at most 120 s | 16 | 8,727 | 13% | 3.5 s | 139 s |
@@ -157,7 +159,7 @@ wait of all. On the card itself, beside two calls, the first two orders served 3
 
 **On an M5 Max**, two calls beside agents with Qwen3-1.7B and a KV cache of 37,440 tokens, two runs of 130 s:
 
-| The agents' queue | Agents | Prompt tokens/s | Prompt computed | Mean wait | Longest wait | Calls' first token p95 |
+| The agents' queue | Agents | Prompt<br>tokens/s | Prompt<br>computed | Mean<br>wait | Longest<br>wait | Calls' first<br>token p95 |
 |---|---:|---:|---:|---:|---:|---:|
 | Arrival order | 6 | 9,178 | 23% | 0.5 s | 6 s | 198 ms |
 | Least left first, a quarter to the oldest | 6 | 9,028 | 22% | 0.5 s | 6 s | 220 ms |
@@ -188,7 +190,7 @@ queue. Records: [vLLM](../benchmarks/results/2026-10-28-rounds/README.md) and
 
 ## Other settings
 
-| Setting | Late replies | Voice-to-voice latency, p95 (s) | Agents' tokens/s |
+| Setting | Late replies | Voice-to-voice latency<br>p95 (s) | Agents' tokens/s |
 |---|---:|---:|---:|
 | RTX 5060 Ti, 16 sessions with shorter contexts | 24% → 16% | 2.52 → 2.05 | 7,131 → 6,815 |
 | A100, 24 sessions | 78% → 2% | 4.99 → 1.63 | 8,633 → 8,651 |
@@ -201,11 +203,13 @@ KV preemption and held prefill alone, vLLM (tuned) against Flatshare. Records:
 **More callers**, beside 24 sessions. The early start ran five rounds. The held decodes ran two others, in which the
 early start left 9.3%, 6.3% and 8.0% late.
 
-| Callers | Short steps | + early start | + held decodes |
-|---:|---:|---:|---:|
-| 2 | 18.6% late | 5.4% | 5.1% |
-| 4 | 18.5% | 6.4% | 0.8% |
-| 6 | 18.0% | 5.8% | 2.2% |
+| Part added | Rounds | Late replies | Agents' tokens/s |
+|---|---:|---:|---:|
+| KV preemption and held prefill | 5 | 88.5% → 31.9% | 3,399 → 3,303 |
+| Short steps | 5 | 31.9% → 14.9% | 3,303 → 3,067 |
+| Early start | 5 | 18.6% → 5.4% | 3,010 → 2,938 |
+| Held decodes, with 2, 4 and 6 callers | 2 | 7.6% → 2.2% | 2,697 → 2,590 |
+| The agents' queue, with faster loads | 3 | 2.8% → 6.2% | 3,089 → 7,777 |
 
 Beside 16 sessions with shorter contexts the early start took the late replies from 7.5% to 3.4%. Record: [the early
 start](../benchmarks/results/2026-11-02-opt-rounds/README.md).
@@ -263,7 +267,7 @@ Records: [the drills](../benchmarks/results/2026-10-25-drills/README.md) and
 
 **A prompt**, by where its KV cache is, on the reference card and an A100:
 
-| Prompt tokens | Computed | From the CPU tier | On the GPU | A100: computed | from the CPU tier | on the GPU |
+| Prompt<br>tokens | Computed | From the<br>CPU tier | On the<br>GPU | A100:<br>computed | from the<br>CPU tier | on the<br>GPU |
 |---:|---:|---:|---:|---:|---:|---:|
 | 1,024 | 135 ms | 64 ms | 45 ms | 64 ms | 32 ms | 18 ms |
 | 4,096 | 437 ms | 157 ms | 48 ms | 269 ms | 81 ms | 25 ms |
