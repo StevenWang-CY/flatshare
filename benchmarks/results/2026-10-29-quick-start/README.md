@@ -21,7 +21,7 @@ tokens running and 6 of the pool's 3,936 blocks free.
 - **The pool was the card's own, 62,992 tokens**, where the deployment fixes 36,400
   ([`engine.yaml`](../../../deploy/phastform/engine.yaml)): the quick start sets none, so vLLM sizes it from the card's
   memory. The probe sizes its load from the pool it finds, so stock vLLM's wait depends on the card;
-  [BENCHMARKS](../../../docs/BENCHMARKS.md#the-kv-case-make-room) gives it on the deployment's pool.
+  [BENCHMARKS](../../../docs/BENCHMARKS.md#a-call-on-the-engine-alone) gives it on the deployment's pool.
 
 ## How it ran
 

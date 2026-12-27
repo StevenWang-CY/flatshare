@@ -45,7 +45,7 @@ lowered Phastform's bound to three sessions for another 24 hours. Of the first f
 What it shows:
 
 - **The calls kept the SLO over the day.** 74 of the 5,058 replies were over the SLO, 1.5%, inside the contract's 5%
-  ([SLO.md](../../../docs/SLO.md)). The worst hour, hour 4, put 14 of 254 over (5.5%); 30 calls arrived in it, and 9 of
+  ([PRODUCTION.md](../../../docs/PRODUCTION.md#the-service-contract)). The worst hour, hour 4, put 14 of 254 over (5.5%); 30 calls arrived in it, and 9 of
   them got no agent, both lines being busy. Of the day's 476 calls the worker answered 402 and 74 got no agent: 72 with
   both lines busy and 2 while a line was free (below); none failed, dropped or was cut, and none of the 4,020 turns
   failed.

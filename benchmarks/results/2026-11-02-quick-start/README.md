@@ -52,4 +52,4 @@ card, whose pool came to 62,992 tokens then: 258–292 ms against 1,963–1,967 
 | `stock-kv.log`, `make-room-kv.log` | probe.py's output, one line a run |
 | `commands.sh` | The commands as run |
 | `environment.txt` | The box, the versions, the tree, and each engine's settings and KV pool as it logged them |
-| `table.py` | The table above (`python3 table.py`); `python/flatshare_bench/tests/test_quick_start_record.py` holds this README to it |
+| `table.py` | The table above (`python3 table.py`) |

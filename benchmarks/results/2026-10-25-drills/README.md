@@ -1,6 +1,6 @@
 # The failure drills (2026-10-25)
 
-The records behind [BENCHMARKS](../../../docs/BENCHMARKS.md#failure-drills)' failure drills: the deployed box on the
+The records behind [BENCHMARKS](../../../docs/BENCHMARKS.md#what-happens-when-a-part-fails)' failure drills: the deployed box on the
 configuration to deploy as it then was (make-room with the PRs' switches and a 48-token window), Phastform's RTX 5060 Ti
 behind cyan's gateway, on four builds. [RUNBOOK.md](../../../ops/RUNBOOK.md#drills) says how to run each one.
 

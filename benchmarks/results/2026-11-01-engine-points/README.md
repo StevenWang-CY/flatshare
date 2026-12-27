@@ -124,7 +124,7 @@ under the budget cap.
 - **At 48 tokens, the budget cap's window, the whole reply comes out of the agents' way**: the 48th token's p95 is 722
   ms on Phastform and 735 on Gray, within 50 ms of its median, against 966 and 980 at 16 and 998 and 1,016 without the
   hold, with the first token, the 16th token and the agents unchanged. The voice agent's first sentences run up to 39
-  tokens and its replies 23 at the median ([the report's §3.3](../../../docs/REPORT.md#33-sizing-the-window)), and a
+  tokens and its replies 23 at the median ([the report's §3.2](../../../docs/REPORT.md#32-held-prefill)), and a
   hold ends with its reply.
 - **In the serving profile from version 1.17.** The follow-up rounds measured the hold at 48 in the whole pipeline: it
   put 16 of 720 replies over the SLO beside 24 agent sessions against 55 without it, but cost the agents 3.8% of their
@@ -242,7 +242,7 @@ Each point started one engine on its node from the box's `engine.yaml` (FlashAtt
 pool, the CPU tier of 20 GiB, asynchronous scheduling, priority scheduling) with make-room at the serving profile's
 switches (two preemptions a step, the budget cap's 48-token window, no reserve, a 256-token step cap with no
 long-prefill threshold) and the point's own flags (`flags.txt`), then ran
-[tail.py](../../../python/flatshare_vllm/src/flatshare_vllm/make-room/tail.py) for 240 s: two calls of 48-token
+[tail.py](../../../python/flatshare_vllm/scripts/tail.py) for 240 s: two calls of 48-token
 replies, a turn every 4 to 8 s, beside 12 agents whose prompts grow from 6,000 to 30,000 tokens a turn (`grow`) or are
 new each turn (`fresh`); with a hint, each call turn was announced 250 ms before it left. Gray's speculative points
 used the EAGLE-3 head taobao-mnn/Qwen3-4B-Instruct-2507-Eagle3 at a pool of the same 2,275 blocks.

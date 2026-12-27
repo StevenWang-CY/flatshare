@@ -1,0 +1,46 @@
+tail: 10 agents with growing prompts of 1,629-8,144 tokens beside 2 calls with 16-token replies, for 130 s; mlx-community/Qwen3-1.7B-4bit, a context of 8,192 tokens, a pool of 37,440; seed 1
+02:37:45.824 call 2 ttft     47 ms
+02:37:48.295 call 1 ttft     65 ms
+02:37:52.839 call 2 ttft     67 ms
+02:37:56.097 call 1 ttft     50 ms
+02:37:59.844 call 2 ttft    121 ms
+02:38:00.742 call 1 ttft     67 ms
+02:38:06.821 call 1 ttft     92 ms
+02:38:07.463 call 2 ttft    109 ms
+02:38:12.394 call 1 ttft     67 ms
+02:38:13.398 call 2 ttft    213 ms
+02:38:17.809 call 1 ttft    173 ms
+02:38:19.380 call 2 ttft    134 ms
+02:38:24.018 call 1 ttft    195 ms
+02:38:24.274 call 2 ttft     98 ms
+02:38:29.899 call 1 ttft    147 ms
+02:38:32.674 call 2 ttft    114 ms
+02:38:37.740 call 1 ttft    154 ms
+02:38:38.494 call 2 ttft     89 ms
+02:38:44.291 call 2 ttft     93 ms
+02:38:45.857 call 1 ttft    145 ms
+02:38:49.393 call 2 ttft     84 ms
+02:38:51.538 call 1 ttft    107 ms
+02:38:56.189 call 1 ttft     73 ms
+02:38:57.147 call 2 ttft    199 ms
+02:39:02.446 call 2 ttft     82 ms
+02:39:03.470 call 1 ttft    220 ms
+02:39:08.012 call 2 ttft    183 ms
+02:39:11.433 call 1 ttft    187 ms
+02:39:13.500 call 2 ttft    146 ms
+02:39:16.097 call 1 ttft     58 ms
+02:39:18.509 call 2 ttft    126 ms
+02:39:21.330 call 1 ttft     61 ms
+02:39:23.247 call 2 ttft     65 ms
+02:39:28.705 call 1 ttft    251 ms
+02:39:30.096 call 2 ttft    275 ms
+02:39:36.199 call 1 ttft    312 ms
+02:39:36.627 call 2 ttft    200 ms
+02:39:42.066 call 2 ttft    239 ms
+02:39:43.281 call 1 ttft    223 ms
+02:39:49.406 call 2 ttft    369 ms
+02:39:49.983 call 1 ttft    109 ms
+02:39:54.538 call 2 ttft    228 ms
+agents: 120 requests in 130 s, 0.92 a second, with 4,464 prompt and 44 output tokens a second
+agents' first tokens: mean 5.6 p50 5.1 p90 11.2 max 13.1 s, 6 still waiting at the end; 83.0% of the prompt computed
+calls: 42 turns, 0 failed (counted at 30,000 ms), TTFT p50 123 p90 238 p95 274 max 369 ms; agents: 0 of 10 stopped early

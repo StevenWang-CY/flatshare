@@ -1,6 +1,6 @@
 # E2 records of FB, the final code against W5 (2026-10-25)
 
-The compact records of FB's five rounds ([E2](../../../docs/EXPERIMENTS.md#e2-voice-under-agent-load)): 15 points in
+The compact records of FB's five rounds ([how they are measured](../../../docs/BENCHMARKS.md#how-the-calls-and-the-agents-are-measured)): 15 points in
 the campaigns of [`benchmarks/e2`](../../e2/README.md), all on vLLM 0.32.0 and Qwen3-4B-Instruct-2507-FP8 on
 Phastform's RTX 5060 Ti. FB re-measures, on the final code, the three configurations of W5's own campaign that the
 README and the PRs cite: voice alone, the frozen box, and the PRs' 48-token configuration in the discriminating
@@ -17,7 +17,7 @@ What differs from W5's points, all of it the final code's:
   tunnel one SSH session per connection to each socket, and the gateway on its socket unit, where W5's points went
   through TCP forwards of one SSH session.
 - **The budget cap's count of a reply's first tokens.** It counts the tokens in flight too
-  ([after W5](../../../docs/BENCHMARKS.md#after-w5-the-first-tokens-in-flight)), as #63351 does since its revision
+  (fixed since), as #63351 does since its revision
   9013ed433, so the hold ends at its window instead of a step past it; with the 48-token window that step touched 1 of
   W5's 2,469 replies.
 - **The harness**: the callers join their rooms a quarter second apart, and the window a point measures ends at the

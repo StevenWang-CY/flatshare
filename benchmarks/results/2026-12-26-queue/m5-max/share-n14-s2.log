@@ -1,0 +1,45 @@
+tail: 14 agents with growing prompts of 1,629-8,144 tokens beside 2 calls with 16-token replies, for 130 s; mlx-community/Qwen3-1.7B-4bit, a context of 8,192 tokens, a pool of 37,440; seed 2
+03:27:25.665 call 2 ttft     75 ms
+03:27:26.083 call 1 ttft     84 ms
+03:27:32.063 call 1 ttft    120 ms
+03:27:32.105 call 2 ttft     79 ms
+03:27:38.869 call 2 ttft    181 ms
+03:27:39.985 call 1 ttft    124 ms
+03:27:44.717 call 2 ttft    213 ms
+03:27:46.776 call 1 ttft     97 ms
+03:27:50.365 call 2 ttft    211 ms
+03:27:53.933 call 1 ttft    135 ms
+03:27:58.442 call 2 ttft    139 ms
+03:28:02.121 call 1 ttft    483 ms
+03:28:04.735 call 2 ttft    142 ms
+03:28:09.997 call 2 ttft    203 ms
+03:28:10.043 call 1 ttft    170 ms
+03:28:14.697 call 2 ttft    149 ms
+03:28:18.406 call 1 ttft    141 ms
+03:28:20.567 call 2 ttft    179 ms
+03:28:24.885 call 1 ttft    164 ms
+03:28:28.343 call 2 ttft    123 ms
+03:28:29.787 call 1 ttft    119 ms
+03:28:34.346 call 2 ttft    146 ms
+03:28:38.134 call 1 ttft    201 ms
+03:28:41.138 call 2 ttft    328 ms
+03:28:42.810 call 1 ttft    173 ms
+03:28:46.172 call 2 ttft    236 ms
+03:28:49.573 call 1 ttft    204 ms
+03:28:51.639 call 2 ttft    214 ms
+03:28:55.111 call 1 ttft    170 ms
+03:28:57.269 call 2 ttft    192 ms
+03:29:00.401 call 1 ttft    296 ms
+03:29:03.894 call 2 ttft    317 ms
+03:29:06.015 call 1 ttft    321 ms
+03:29:11.092 call 2 ttft    235 ms
+03:29:13.211 call 1 ttft    259 ms
+03:29:17.080 call 2 ttft    383 ms
+03:29:19.305 call 1 ttft    223 ms
+03:29:21.899 call 2 ttft    315 ms
+03:29:26.371 call 1 ttft    218 ms
+03:29:28.245 call 2 ttft    342 ms
+03:29:32.883 call 1 ttft    334 ms
+agents: 147 requests in 130 s, 1.13 a second, with 5,485 prompt and 54 output tokens a second
+agents' first tokens: mean 6.5 p50 2.5 p90 19.1 max 32.3 s, 7 still waiting at the end; 63.7% of the prompt computed
+calls: 41 turns, 0 failed (counted at 30,000 ms), TTFT p50 192 p90 328 p95 342 max 483 ms; agents: 0 of 14 stopped early

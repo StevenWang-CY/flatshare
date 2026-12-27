@@ -1,7 +1,7 @@
 # E2 records of W5's re-measure (2026-10-24)
 
 The compact records of the points W5 measured after its fixes to make-room and to E2's harness
-([E2](../../../docs/EXPERIMENTS.md#e2-voice-under-agent-load)): 72 points in the campaigns of
+([how they are measured](../../../docs/BENCHMARKS.md#how-the-calls-and-the-agents-are-measured)): 72 points in the campaigns of
 [`benchmarks/e2`](../../e2/README.md), all on vLLM 0.32.0 and Qwen3-4B-Instruct-2507-FP8 on Phastform's RTX 5060 Ti.
 `compare.py` gives BENCHMARKS' W5 tables from them, and `make reproduce-e2-w5` W5's report.
 
@@ -24,7 +24,7 @@ every GPU node's deployed revision (`versions.gpu_source`).
 |---|---|
 | The release | Phastform at v0.3-71-g66deebb for W5's campaign and the PR campaign, and at v0.3-90-gd43b46d for the extension and calls per GPU. `versions.flatshare_bench` is 0.1.0, as in W4's records: cyan's editable install kept its metadata from before the packages' 0.3.0 version, while the code it ran is the revision in `versions.source` |
 | The rounds | Round N of each campaign replays the same sample of the agents' traces (`agents-seed` 10 + N) and rotates the order of its configurations, or of its engine groups, from round to round |
-| The PRs' rows | The `make-room` variant on vLLM 0.32.0 with the PRs' switch values, as W5 built it: it counted a request's first tokens from the outputs processed, so under the box's asynchronous scheduling the budget cap held a step past its window, which only a reply of at least the window's tokens meets ([after W5](../../../docs/BENCHMARKS.md#after-w5-the-first-tokens-in-flight)) |
+| The PRs' rows | The `make-room` variant on vLLM 0.32.0 with the PRs' switch values, as W5 built it: it counted a request's first tokens from the outputs processed, so under the box's asynchronous scheduling the budget cap held a step past its window, which only a reply of at least the window's tokens meets (fixed since) |
 | The callers' joins | `w5-cap-r1`, like every campaign before it, created a point's rooms all at once. In `w5-cap-r2`'s first run, LiveKit's dispatcher dropped the agent job of a room created within milliseconds of the others ("no workers with sufficient capacity", 2026-10-25 08:38 and 08:44 UTC, its first point twice) and does not retry, so that room's caller waited for an agent that never came; its round was run again after `w5-cap-r3`. From 08:46:20 UTC cyan's callers joined their rooms a quarter second apart (`JOIN_STAGGER_S` in `flatshare-voice bots`), which `w5-cap-r3` and `w5-cap-r2` ran with: the voice worker received their rooms' job requests 236–268 ms apart, against 0–11 ms in `w5-cap-r1`. The stagger is at most 1.25 s, with six callers, within the warm-up turn every call opens with, and the callers' think times (1–3 s a turn) set the calls' turns apart from then on |
 
 ## Files

@@ -1,10 +1,9 @@
 # The A100 run on Google Colab (2026-10-26)
 
-The records of [the A100 run](../../../docs/HARDWARE.md#the-a100-run): the release's kit
+The records of the A100 run: the release's kit
 ([`benchmarks/a100`](../../a100), `deploy/a100`) on one A100 SXM4 80 GB, a Colab runtime with high RAM, from its
-creation at 04:07Z to its stop at 09:12Z. The analysis is [`a100.md`](a100.md);
-[docs/HARDWARE.md](../../../docs/HARDWARE.md#what-it-measured-2026-10-26) gives each number against the forecast and
-the box, and [the report](../../../docs/REPORT.md#67-the-rules-carry-to-an-a100) what they say.
+creation at 04:07Z to its stop at 09:12Z. The analysis is [`a100.md`](a100.md),
+and [the report](../../../docs/REPORT.md#55-other-settings) says what it means.
 
 ## How it ran
 
@@ -12,7 +11,7 @@ the box, and [the report](../../../docs/REPORT.md#67-the-rules-carry-to-an-a100)
 |---|---|
 | The host | 12 vCPUs of a 2.20 GHz Xeon (Cascade Lake, PCIe 3.0 root ports), 167 GiB of RAM, driver 580.82.07; the node rendered from the A100 profile (`a100-40gb`, which keeps the box's pool on either A100) under flatshare-svc |
 | The tree | The core ran the v1.0 release's tree (`src/DEPLOYED`: v1.0); the arms after it ran this repository's `run.sh`, `batch.sh` and `probes.sh` |
-| The arms | [`a100-tuned-s24.toml`](../../a100/arms/a100-tuned-s24.toml), [`a100-pr-ab48-2048-s24.toml`](../../a100/arms/a100-pr-ab48-2048-s24.toml) (written during the run), [`a100-aprime-frozen-s32.toml`](../../a100/arms/a100-aprime-frozen-s32.toml) and [`a100-aprime-pr-ab48-s32.toml`](../../a100/arms/a100-aprime-pr-ab48-s32.toml) |
+| The arms | [`a100-tuned-s24.toml`](../../a100/arms/a100-tuned-s24.toml), [`a100-pr-ab48-2048-s24.toml`](../../a100/arms/a100-pr-ab48-2048-s24.toml) (written during the run), `a100-aprime-frozen-s32.toml` and `a100-aprime-pr-ab48-s32.toml` |
 | Compute units | 34.35 of Colab's (37.38 at the runtime's creation, 3.03 at its stop), at 6.77 an hour |
 
 | Step | UTC | Minutes | What it did |
@@ -49,7 +48,7 @@ the box, and [the report](../../../docs/REPORT.md#67-the-rules-carry-to-an-a100)
 | `backend/` | The backend arm: the KV case three times on the frozen engine with FlashInfer's attention, and its log, the first attempt's refusal in it |
 | `e2/` | Every complete E2 point as `flatshare-bench e2 export` keeps it, by campaign (`a100-r1` to `-r5`: the core; `a100-tuned-r1`, `-r2`; `a100-prtuned-r1`, `-r2`; `a100-aprime-r1`), with each campaign's log and frontier, and `durations.tsv`, each point's and engine switch's measured seconds |
 | `report/` | `make reproduce-e2-a100`: `flatshare-bench e2 report` over the core, tuned vLLM and the PRs' values at its cap |
-| `a100.md`, `steps.json` | `make reproduce-a100` over the raw records |
+| `a100.md`, `steps.json` | `make reproduce-a100` over the raw records, at any release from v1.1 to v1.28 |
 
 `make reproduce-a100 RECORDS=<these records, raw> CORPUS=<weka-x32>` writes [`a100.md`](a100.md) from the v1.1
 release's raw-records asset (`leaseholder-raw-records-a100.tar.gz`, every file the host wrote but the units' journal),

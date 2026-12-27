@@ -4,7 +4,7 @@ Background goodput (prompt and completion tokens per second of the agent request
 
 ## Workload: weka-x32-long, 2 callers, NVIDIA A100-SXM4-80GB
 
-No point of voice alone with 2 callers sets a voice SLO. Figure: `frontier-weka-x32-long-nvidia-a100-sxm4-80gb.svg`.
+No point of voice alone with 2 callers sets a voice SLO.
 
 ### Arm 3
 
@@ -30,7 +30,7 @@ vLLM's own counts over the calls, in tokens. vLLM 0.32 counts a request's prompt
 
 ## Stage waterfall
 
-Each configuration's voice turn as stages that follow one another, in ms, the mean over the replies of its runs: the end-of-turn decision after the end of speech (endpointing), the reply's first sentence after that decision and its first audio from TTS, as the voice worker times them, then the rest of the callers' V2V, transport and playout. The four add up to the mean V2V. The LLM's own first token is timed from its request, which under preemptive generation starts at the final transcript, before the end of the turn, so it is not a stage of its own. Its V2V p50 and p95 pool the replies of the configuration's runs, where the tables above give the median of the runs' own. waterfall.svg stacks the four and marks the pooled median and p95.
+Each configuration's voice turn as stages that follow one another, in ms, the mean over the replies of its runs: the end-of-turn decision after the end of speech (endpointing), the reply's first sentence after that decision and its first audio from TTS, as the voice worker times them, then the rest of the callers' V2V, transport and playout. The four add up to the mean V2V. The LLM's own first token is timed from its request, which under preemptive generation starts at the final transcript, before the end of the turn, so it is not a stage of its own. Its V2V p50 and p95 pool the replies of the configuration's runs, where the tables above give the median of the runs' own.
 
 | Configuration | Runs | Replies | Endpointing | Reply to first sentence | TTS first audio | Transport and playout | Mean V2V | Pooled V2V p50 | Pooled V2V p95 | LLM first token |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|

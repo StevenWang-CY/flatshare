@@ -1,6 +1,6 @@
 # The make-room probes on Gray (2026-10-23)
 
-The outputs behind [BENCHMARKS](../../../docs/BENCHMARKS.md#the-kv-case-make-room)' three probe tables, the KV case,
+The outputs behind [BENCHMARKS](../../../docs/BENCHMARKS.md#a-call-on-the-engine-alone)' three probe tables, the KV case,
 the prefill case and the calls' first-token tail, run on Gray, the second RTX 5060 Ti, before W5's fixes to make-room.
 vLLM [#63350](https://github.com/vllm-project/vllm/pull/63350) and
 [#63351](https://github.com/vllm-project/vllm/pull/63351) cited them at the time; as of 2026-11-02 they cite
@@ -11,7 +11,7 @@ vLLM [#63350](https://github.com/vllm-project/vllm/pull/63350) and
 | | |
 |---|---|
 | The engine | The frozen box's units, pins and pool on Gray: vLLM 0.32.0, Qwen3-4B-Instruct-2507-FP8, 2,274 blocks of 16 tokens |
-| The probes | [`probe.py`](../../../python/flatshare_vllm/src/flatshare_vllm/make-room/probe.py) and [`tail.py`](../../../python/flatshare_vllm/src/flatshare_vllm/make-room/tail.py), on 2026-10-23 |
+| The probes | [`probe.py`](../../../python/flatshare_vllm/scripts/probe.py) and [`tail.py`](../../../python/flatshare_vllm/scripts/tail.py), on 2026-10-23 |
 | The switches | `make-room`'s: the KV preemption (at most 2 victims a step; #63350), the budget cap (#63351) and the 2,048-token reserve (arm 9 only) |
 | The revisions | The drivers' logs under `logs/` give, for each run, the revision Gray had deployed (its `DEPLOYED` line) and the engine's `additional_config` as `/server_info` read it back. The revisions after the KV-load rule schedule these probes alike: e19fba5's module and 6967456's differ by 1460bfc only, which holds nothing back when every running slot is taken, 256 requests, and no probe comes near it; d307801's module is 6967456's |
 | The check | `python3 check.py` recomputes every row of the three tables from these files: each run of a row, or its median and range from four runs on, and for a tail, tail.py's summary line, recomputed from the run's per-turn lines (within their 1 ms rounding; the check fails otherwise). None of the tails had a failed call turn |

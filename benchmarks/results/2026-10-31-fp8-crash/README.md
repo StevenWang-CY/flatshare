@@ -2,7 +2,7 @@
 
 The 2026-10-27 sweep's FP8 KV cache died both times it ran beside vLLM's CPU tier
 ([its record](../2026-10-27-sweep/README.md#the-fp8-kv-cache)). These runs find why. On Phastform's RTX 5060 Ti,
-[`benchmarks/fp8`](../../fp8/README.md) served stock vLLM, with none of the change's code, under a load of its own, and
+[`benchmarks/fp8`](https://github.com/StevenWang-CY/flatshare/blob/v1.28/benchmarks/fp8/README.md) served stock vLLM, with none of the change's code, under a load of its own, and
 varied one thing at a time: the CPU tier, asynchronous scheduling, the attention backend, the KV cache's type and the
 decode kernel. It then tested the cause with the wait of vLLM [#64165](https://github.com/vllm-project/vllm/pull/64165),
 with a counter of the plans that find their buffer's last copy still pending, on vLLM 0.33.0rc3 and main, with blocking
@@ -64,7 +64,7 @@ What each run did:
 
 r3 ran before `load.py` could detect a stall, so `run.sh` said it survived; no request was answered after 226 s of its
 900, and its snapshot at 21:55:54 UTC ([`stall-snapshot.txt`](runs/r3-bf16-flashinfer-offload/stall-snapshot.txt))
-shows the GPU at 100% and 43 W, the engine core waiting. [`summarize.py`](../../fp8/summarize.py) holds it to
+shows the GPU at 100% and 43 W, the engine core waiting. [`summarize.py`](https://github.com/StevenWang-CY/flatshare/blob/v1.28/benchmarks/fp8/summarize.py) holds it to
 `load.py`'s rule after the fact. r20w, main's 180 s warm-up, ended in 67 s without an answer, too short a silence for
 that rule, with the GPU at 100% and 44 W as it ended (read by hand at 02:04:04 UTC); its row says so and leaves its
 verdict. Times are from the load's start, a stalled run's from its last answer; "plans" counts
@@ -135,7 +135,7 @@ plans were enough (r16, r17).
 
 ## What it changes
 
-The serving profile keeps its BF16 cache (REPORT §9): stock vLLM crashes or stalls beside the CPU tier on 0.32.0,
+The serving profile keeps its BF16 cache: stock vLLM crashes or stalls beside the CPU tier on 0.32.0,
 0.33.0rc3 and main, the fix is a pull request, open as of 2026-11-02, and an FP8 profile would ship an unreviewed patch
 to the engine. vLLM 0.33.0 (2026-11-02) does not ship the wait; when a release does, an FP8 pool is the first
 measurement on it. These runs are the data point given on #64165.
@@ -146,8 +146,8 @@ measurement on it. These runs are the data point given on #64165.
 |---|---|
 | The box | An RTX 5060 Ti 16 GB (sm_120), driver 580.173.02 (CUDA 13.0), on a PCIe 3.0 x8 link (6.8 GB/s to the GPU and 7.2 GB/s back, in [`copy-contention.json`](runs/copy-contention.json)) |
 | The builds | vLLM 0.32.0 from PyPI, with torch 2.13.0+cu130 and FlashInfer 0.7.0.post1 (JIT), the box's engine environment; vLLM 0.33.0rc3 and main (the nightly build of 564ac0de1) with torch 2.14.0 and FlashInfer 0.7.2.post1 |
-| The engine | Qwen3-4B-Instruct-2507-FP8 at the box's engine settings ([`offload.yaml`](../../fp8/offload.yaml)): a 5 GiB pool, priority scheduling, 512-token steps with a 256-token long-prefill threshold, prefix caching, asynchronous scheduling (vLLM's default) and the `OffloadingConnector` with 20 GiB, write-through |
-| The load | [`load.py`](../../fp8/load.py): 24 agent sessions that resend 8k–24k-token contexts growing each turn, with pauses, so that the pool overflows into the CPU tier and resumed sessions load their prefixes back, beside two streams of short priority-0 turns |
+| The engine | Qwen3-4B-Instruct-2507-FP8 at the box's engine settings ([`offload.yaml`](https://github.com/StevenWang-CY/flatshare/blob/v1.28/benchmarks/fp8/offload.yaml)): a 5 GiB pool, priority scheduling, 512-token steps with a 256-token long-prefill threshold, prefix caching, asynchronous scheduling (vLLM's default) and the `OffloadingConnector` with 20 GiB, write-through |
+| The load | [`load.py`](https://github.com/StevenWang-CY/flatshare/blob/v1.28/benchmarks/fp8/load.py): 24 agent sessions that resend 8k–24k-token contexts growing each turn, with pauses, so that the pool overflows into the CPU tier and resumed sessions load their prefixes back, beside two streams of short priority-0 turns |
 
 ## Files
 
@@ -163,7 +163,7 @@ Each run's directory, `runs/RUN/`, keeps what `run.sh` wrote:
 
 Beside them, the `runs/queue-*.log` files give the order the runs ran in, `runs/copy-contention.json` the copy engines'
 measurement and `runs/dump-selftest.json` the dump's positive control. Home directories are written as `~` and the
-runtime directory as `$XDG_RUNTIME_DIR`. [`summarize.py`](../../fp8/summarize.py) prints the two tables:
+runtime directory as `$XDG_RUNTIME_DIR`. [`summarize.py`](https://github.com/StevenWang-CY/flatshare/blob/v1.28/benchmarks/fp8/summarize.py) prints the two tables:
 
 ```sh
 python benchmarks/fp8/summarize.py benchmarks/results/2026-10-31-fp8-crash/runs

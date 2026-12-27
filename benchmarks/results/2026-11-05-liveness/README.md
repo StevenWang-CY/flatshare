@@ -5,8 +5,7 @@ whose KV load is done held lower-priority prefill back without a bound, and when
 allocation, the waiting loop never reached it, while the prefill it held back was what would have freed the blocks. A fresh
 review of [#65282](https://github.com/vllm-project/vllm/pull/65282) and #65283 then found a prefill scheduled nothing doing
 the same, and the KV preemption's gate waiting on a load. This record is the search for stalls of that kind, and the rows
-the description of #65283 and
-[BENCHMARKS](../../../docs/BENCHMARKS.md#the-search-for-stalls-2026-11-05) cite.
+the description of #65283 cites.
 
 ## How it ran
 

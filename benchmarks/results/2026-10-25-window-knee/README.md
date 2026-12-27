@@ -22,14 +22,14 @@ The medians of each window's two runs, in ms (per run in `table.py`'s first tabl
   than every reply costs no more than one just long enough.
 - **The first token does not depend on the window**, which acts only after it: 326–448 ms at p95 across the sweep.
 - **The window to deploy follows**: long enough to cover the reply the voice agent speaks first, its first sentence, at
-  its longest ([PRODUCTION.md](../../../docs/PRODUCTION.md#the-replys-first-tokens)). These replies are fixed at 40
+  its longest ([PRODUCTION.md](../../../docs/PRODUCTION.md#the-configuration)). These replies are fixed at 40
   tokens; E2's voice agent's replies ran 23 tokens at the median and 52 at most, and E2 measured 16 and 48.
 
 ## How it ran
 
 | | |
 |---|---|
-| The sweep | [`knee.sh`](../../../python/flatshare_vllm/src/flatshare_vllm/make-room/knee.sh) on Phastform's RTX 5060 Ti, on 2026-10-25 15:27–16:29 UTC |
+| The sweep | [`knee.sh`](https://github.com/StevenWang-CY/flatshare/blob/v1.28/python/flatshare_vllm/src/flatshare_vllm/make-room/knee.sh) on Phastform's RTX 5060 Ti, on 2026-10-25 15:27–16:29 UTC |
 | The engine | The frozen box's units and pool at v0.3-191-g987fd09 (`DEPLOYED`), with make-room at the PRs' switches (two preemptions a step, the budget cap on, no reserve) and each window read back from the engine's `/server_info` |
 | The load | For each window two 240 s runs of `tail.py` beside the box's closed-loop agents, with fresh prompts and call replies of 40 tokens timed to their first, 16th and last token |
 

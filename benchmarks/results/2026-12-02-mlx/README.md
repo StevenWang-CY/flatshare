@@ -127,7 +127,7 @@ HF_HUB_OFFLINE=1 build/engine/bin/python deploy/portable/serve.py "$node" "$mode
 
 ```sh
 # Set round to 1, 2, 3, 4 in turn. Restart the engine before each arm.
-p=python/flatshare_vllm/src/flatshare_vllm/make-room
+p=python/flatshare_vllm/scripts
 for case_name in prefill kv; do
   for trial in 0 1 2 3; do
     seed=$((100 * round + trial))

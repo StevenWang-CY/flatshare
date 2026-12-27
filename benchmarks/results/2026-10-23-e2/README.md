@@ -1,8 +1,8 @@
 # E2 records (2026-10-23)
 
-The compact records of E2's points ([E2](../../../docs/EXPERIMENTS.md#e2-voice-under-agent-load)): 129 points in the
+The compact records of E2's points ([how they are measured](../../../docs/BENCHMARKS.md#how-the-calls-and-the-agents-are-measured)): 129 points in the
 campaigns of [`benchmarks/e2`](../../e2/README.md), all on vLLM 0.32.0 and Qwen3-4B-Instruct-2507-FP8 on Phastform's
-RTX 5060 Ti. [The report](../../../python/flatshare_bench/README.md#e2-points) gives the same tables and figures, byte
+RTX 5060 Ti. [The report](../../../python/flatshare_bench/README.md#a-run-beside-callers) gives the same tables and figures, byte
 for byte, from these records as from the points' run directories.
 
 | Campaign | Points | What |

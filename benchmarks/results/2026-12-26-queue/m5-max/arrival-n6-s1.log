@@ -1,0 +1,47 @@
+tail: 6 agents with growing prompts of 1,629-8,144 tokens beside 2 calls with 16-token replies, for 130 s; mlx-community/Qwen3-1.7B-4bit, a context of 8,192 tokens, a pool of 37,440; seed 1
+02:32:16.764 call 2 ttft     26 ms
+02:32:19.236 call 1 ttft     45 ms
+02:32:23.722 call 2 ttft     74 ms
+02:32:26.959 call 1 ttft     78 ms
+02:32:30.595 call 2 ttft     51 ms
+02:32:31.503 call 1 ttft     20 ms
+02:32:37.243 call 1 ttft     72 ms
+02:32:37.901 call 2 ttft     68 ms
+02:32:42.565 call 1 ttft     55 ms
+02:32:43.672 call 2 ttft    116 ms
+02:32:47.823 call 1 ttft     71 ms
+02:32:49.537 call 2 ttft     68 ms
+02:32:53.721 call 1 ttft     28 ms
+02:32:54.365 call 2 ttft     40 ms
+02:32:59.132 call 1 ttft     29 ms
+02:33:02.484 call 2 ttft     37 ms
+02:33:06.588 call 1 ttft    101 ms
+02:33:08.231 call 2 ttft     92 ms
+02:33:13.914 call 2 ttft     82 ms
+02:33:14.626 call 1 ttft    118 ms
+02:33:18.857 call 2 ttft     86 ms
+02:33:20.223 call 1 ttft    108 ms
+02:33:24.763 call 1 ttft     44 ms
+02:33:26.490 call 2 ttft    147 ms
+02:33:31.607 call 2 ttft     56 ms
+02:33:31.873 call 1 ttft    123 ms
+02:33:37.133 call 2 ttft    142 ms
+02:33:39.669 call 1 ttft    108 ms
+02:33:42.500 call 2 ttft    131 ms
+02:33:44.122 call 1 ttft     78 ms
+02:33:47.429 call 2 ttft    183 ms
+02:33:49.286 call 1 ttft     43 ms
+02:33:52.274 call 2 ttft    115 ms
+02:33:56.515 call 1 ttft    122 ms
+02:33:59.072 call 2 ttft     60 ms
+02:34:03.671 call 1 ttft     75 ms
+02:34:05.114 call 2 ttft    155 ms
+02:34:10.367 call 1 ttft     96 ms
+02:34:10.508 call 2 ttft     50 ms
+02:34:17.038 call 1 ttft    157 ms
+02:34:17.479 call 2 ttft    158 ms
+02:34:21.989 call 2 ttft     71 ms
+02:34:22.915 call 1 ttft    165 ms
+agents: 246 requests in 130 s, 1.89 a second, with 9,748 prompt and 91 output tokens a second
+agents' first tokens: mean 0.5 p50 0.3 p90 1.1 max 6.0 s, 1 still waiting at the end; 24.0% of the prompt computed
+calls: 43 turns, 0 failed (counted at 30,000 ms), TTFT p50 78 p90 154 p95 158 max 183 ms; agents: 0 of 6 stopped early

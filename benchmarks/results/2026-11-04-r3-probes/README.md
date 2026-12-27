@@ -1,7 +1,7 @@
 # The pull requests' probes on their revision of 3 November (2026-11-04)
 
 The outputs behind the GPU tables of vLLM [#65282](https://github.com/vllm-project/vllm/pull/65282) and
-[#65283](https://github.com/vllm-project/vllm/pull/65283) as revised on 2026-11-03, and [BENCHMARKS](../../../docs/BENCHMARKS.md#the-probes-on-the-pull-requests-revision-of-3-november-2026-11-04)'
+[#65283](https://github.com/vllm-project/vllm/pull/65283) as revised on 2026-11-03, and [BENCHMARKS](../../../docs/BENCHMARKS.md#a-call-on-the-engine-alone)'
 section on them: the KV case and the prefill case on Phastform's RTX 5060 Ti in one session, for stock vLLM 0.32.0 (the
 control), the KV preemption alone and both pull requests at the budget cap's default 16-token window. They repeat the
 [session of 2026-10-25](../2026-10-24-w5-probes/README.md) on the revision's code, without its tails.
@@ -12,7 +12,7 @@ control), the KV preemption alone and both pull requests at the budget cap's def
 |---|---|
 | The engine | Phastform's RTX 5060 Ti with the frozen box's units, pins and pool: vLLM 0.32.0, Qwen3-4B-Instruct-2507-FP8, 2,274 blocks of 16 tokens |
 | The code | Release 4c1d1f6 (`v1.20-1-g4c1d1f6` in `run.log`), v1.21's engine: make-room's patches carry the revision, #65282 361b2a81b and #65283 5aae512d0, backported to v0.32.0 |
-| The probes | [`probe.py`](../../../python/flatshare_vllm/src/flatshare_vllm/make-room/probe.py) through the engine's socket, on 2026-11-04 from 01:10:48Z to 01:18:48Z, driven by `r3-pr-blocks.sh` |
+| The probes | [`probe.py`](../../../python/flatshare_vllm/scripts/probe.py) through the engine's socket, on 2026-11-04 from 01:10:48Z to 01:18:48Z, driven by `r3-pr-blocks.sh` |
 | The blocks | stock (the frozen box), a (`budget_cap false`, `reserve_tokens 0`) and ab (`reserve_tokens 0`), two preemptions a step in a and ab; each the KV case 4 times, then the prefill case 4 times |
 | The check | `python3 check.py` prints each block's rows, and checks that each block's engine came up with its switches, that each log has its four runs and that no block logged an error; it exits 1 if a check fails |
 

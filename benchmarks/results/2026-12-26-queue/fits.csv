@@ -1,0 +1,9 @@
+sessions,seed,order,finished_requests,prompt_tokens_per_s,computed_share,mean_wait_s,longest_wait_s
+24,33,least left,2125,10091,0.158,7.7,1504
+24,33,least left that fits,2278,10262,0.172,7.1,735
+24,36,least left,1770,9682,0.186,7.3,662
+24,36,least left that fits,1738,9294,0.222,7.2,706
+32,33,least left,2217,10842,0.154,13.0,1879
+32,33,least left that fits,2215,10575,0.178,13.0,1896
+32,36,least left,1760,10704,0.175,16.1,1908
+32,36,least left that fits,1746,10316,0.202,16.0,1904

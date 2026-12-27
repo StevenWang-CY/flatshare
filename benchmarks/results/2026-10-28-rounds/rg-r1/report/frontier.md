@@ -4,7 +4,7 @@ Background goodput (prompt and completion tokens per second of the agent request
 
 ## Workload: weka-x32-long, no calls
 
-Points without calls: the agents alone on the card, each over a fixed window (`[agents] window_s`) where a point with calls is measured over its calls. No voice SLO applies, nothing is placed on a frontier and no figure is drawn; the background goodput is the measure.
+Points without calls: the agents alone on the card, each over a fixed window (`[agents] window_s`) where a point with calls is measured over its calls. No voice SLO applies and nothing is placed on a frontier; the background goodput is the measure.
 
 ### Arm 2-agents-only
 
@@ -62,7 +62,7 @@ Points without calls: the agents alone on the card, each over a fixed window (`[
 
 ## Workload: weka-x32, 2 callers, 1 warm-up turn
 
-The voice SLO allows a V2V p95 of 2,000 ms, 250 ms above voice alone with as many callers (w5-a1-voice: 1,750 ms). Figure: `frontier-1-warm-up-turn.svg`.
+The voice SLO allows a V2V p95 of 2,000 ms, 250 ms above voice alone with as many callers (w5-a1-voice: 1,750 ms).
 
 ### Arm 1
 
@@ -72,7 +72,7 @@ The voice SLO allows a V2V p95 of 2,000 ms, 250 ms above voice alone with as man
 
 ## Workload: weka-x32, 1 caller, 1 warm-up turn
 
-The voice SLO allows a V2V p95 of 1,988 ms, 250 ms above voice alone with as many callers (rg-voice-c1: 1,738 ms). Figure: `frontier-1-callers-1-warm-up-turn.svg`.
+The voice SLO allows a V2V p95 of 1,988 ms, 250 ms above voice alone with as many callers (rg-voice-c1: 1,738 ms).
 
 ### Arm 1-c1
 
@@ -82,7 +82,7 @@ The voice SLO allows a V2V p95 of 1,988 ms, 250 ms above voice alone with as man
 
 ## Workload: weka-x32-long, 1 caller, 1 warm-up turn
 
-The voice SLO allows a V2V p95 of 1,988 ms, 250 ms above voice alone with as many callers (rg-voice-c1: 1,738 ms). Figure: `frontier-weka-x32-long-1-callers-1-warm-up-turn.svg`.
+The voice SLO allows a V2V p95 of 1,988 ms, 250 ms above voice alone with as many callers (rg-voice-c1: 1,738 ms).
 
 ### Arm 4-c1
 
@@ -98,7 +98,7 @@ The voice SLO allows a V2V p95 of 1,988 ms, 250 ms above voice alone with as man
 
 ## Workload: weka-x32-long, 2 callers, 1 warm-up turn
 
-The voice SLO allows a V2V p95 of 2,000 ms, 250 ms above voice alone with as many callers (w5-a1-voice: 1,750 ms). Figure: `frontier-weka-x32-long-1-warm-up-turn.svg`.
+The voice SLO allows a V2V p95 of 2,000 ms, 250 ms above voice alone with as many callers (w5-a1-voice: 1,750 ms).
 
 ### Arm 4
 
@@ -221,7 +221,7 @@ vLLM's own counts over the calls, in tokens. vLLM 0.32 counts a request's prompt
 
 ## Stage waterfall
 
-Each configuration's voice turn as stages that follow one another, in ms, the mean over the replies of its runs: the end-of-turn decision after the end of speech (endpointing), the reply's first sentence after that decision and its first audio from TTS, as the voice worker times them, then the rest of the callers' V2V, transport and playout. The four add up to the mean V2V. The LLM's own first token is timed from its request, which under preemptive generation starts at the final transcript, before the end of the turn, so it is not a stage of its own. Its V2V p50 and p95 pool the replies of the configuration's runs, where the tables above give the median of the runs' own. waterfall.svg stacks the four and marks the pooled median and p95.
+Each configuration's voice turn as stages that follow one another, in ms, the mean over the replies of its runs: the end-of-turn decision after the end of speech (endpointing), the reply's first sentence after that decision and its first audio from TTS, as the voice worker times them, then the rest of the callers' V2V, transport and playout. The four add up to the mean V2V. The LLM's own first token is timed from its request, which under preemptive generation starts at the final transcript, before the end of the turn, so it is not a stage of its own. Its V2V p50 and p95 pool the replies of the configuration's runs, where the tables above give the median of the runs' own.
 
 | Configuration | Runs | Replies | Endpointing | Reply to first sentence | TTS first audio | Transport and playout | Mean V2V | Pooled V2V p50 | Pooled V2V p95 | LLM first token |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|

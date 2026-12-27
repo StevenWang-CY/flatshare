@@ -1,7 +1,6 @@
 # W6 transport records (2026-10-25)
 
-The records behind [BENCHMARKS](../../../docs/BENCHMARKS.md#the-control-plane-flatshare-gateway-in-front-of-the-engine)'
-numbers for the final transport: every GPU server on a Unix socket on Phastform, reached from cyan through
+The records of the final transport: every GPU server on a Unix socket on Phastform, reached from cyan through
 `flatshare-tunnel@phastform`, one SSH session per connection (the frozen engine with the measurement drop-in), measured
 from cyan with flatshare-bench's venv; and the transport A/B against W5's, one SSH connection's TCP forwards to the
 servers' ports.

@@ -1,6 +1,6 @@
 # The A100 kit, rehearsed on the box (2026-10-25)
 
-The records of [`benchmarks/a100/rehearsal`](../../a100/rehearsal/README.md)'s run on Phastform, the box's RTX 5060 Ti
+The records of a rehearsal of the A100 run on Phastform, the box's RTX 5060 Ti
 host, standing in for the A100's: every step of the kit from `deploy/a100/push.sh` to `make reproduce-a100`, under
 flatshare-svc in a home of its own beside the box's deployment, which the rehearsal left as it found it (`cleanup`:
 253,192 lines of units and files alike). The node was rendered from the A100's profile (`a100-40gb`) with Phastform's

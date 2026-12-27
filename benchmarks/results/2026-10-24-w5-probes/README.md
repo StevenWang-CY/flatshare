@@ -1,6 +1,6 @@
 # W5's make-room probes on Phastform (2026-10-24)
 
-The outputs behind [BENCHMARKS](../../../docs/BENCHMARKS.md#w5-the-fixed-make-room-on-phastform)' W5 probe tables and
+The outputs behind [BENCHMARKS](../../../docs/BENCHMARKS.md#a-call-on-the-engine-alone)' W5 probe tables and
 the GPU numbers vLLM [#63350](https://github.com/vllm-project/vllm/pull/63350) and
 [#63351](https://github.com/vllm-project/vllm/pull/63351) cite: the GPU check of make-room after W5's fixes, and the
 probes of stock vLLM, #63350 alone and both PRs in one session. The earlier probes, on Gray before W5's fixes, are in
@@ -54,7 +54,7 @@ tail.py fresh and growing twice each, and kept the engine's make-room counter li
 | | |
 |---|---|
 | The engine | Phastform's RTX 5060 Ti, the GPU every E2 point ran on, with the frozen box's units, pins and pool: vLLM 0.32.0, Qwen3-4B-Instruct-2507-FP8, 2,274 blocks of 16 tokens |
-| The probes | [`probe.py`](../../../python/flatshare_vllm/src/flatshare_vllm/make-room/probe.py) and [`tail.py`](../../../python/flatshare_vllm/src/flatshare_vllm/make-room/tail.py) (then in deploy/phastform/variants/make-room), on 2026-10-24 and 25 |
+| The probes | [`probe.py`](../../../python/flatshare_vllm/scripts/probe.py) and [`tail.py`](../../../python/flatshare_vllm/scripts/tail.py) (then in deploy/phastform/variants/make-room), on 2026-10-24 and 25 |
 | The check | `python3 check.py` prints each block's rows and checks them: that each block's engine came up, that it read every line of each probe log, and that each tail run's summary line agrees with its per-turn lines (within their 1 ms rounding). Its tables' percentiles are inclusive, as E2's report computes them; the summary lines were printed by tail.py before it took the inclusive method too (a3465a4), so it checks them by the exclusive one. It exits 1 if a check fails |
 
 ## Files

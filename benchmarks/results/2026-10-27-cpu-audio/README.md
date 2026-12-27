@@ -12,7 +12,7 @@ own TTS server and Whisper large-v3-turbo on the CPU, with 1, 2 and 4 requests a
 | 4 | 3,988 / 7,353 ms | 1.28 | 30,505 / 33,655 ms | 31,100 / 34,411 ms |
 
 The lines last 2.76 s at the median, and the transcripts' word error rate is 3.8% with either thread count. On the GPU
-the TTS stage takes 211–242 ms and the voice turn's whole budget over voice alone is 250 ms (docs/SLO.md).
+the TTS stage takes 211–242 ms and the voice turn's whole budget over voice alone is 250 ms.
 
 - **Neither server can move to these CPUs without breaking the SLO.** The CPU's first audio alone is 0.75 s later with
   one call and seconds later with two, and a transcript takes 9 s or more: every utterance pays the encoder's pass over

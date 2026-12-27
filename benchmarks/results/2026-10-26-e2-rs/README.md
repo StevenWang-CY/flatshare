@@ -1,11 +1,10 @@
 # E2 records of RS, the box's running share (2026-10-26)
 
-The compact records of RS's five rounds ([E2](../../../docs/EXPERIMENTS.md#e2-voice-under-agent-load)): 10 points in
+The compact records of RS's five rounds ([how they are measured](../../../docs/BENCHMARKS.md#how-the-calls-and-the-agents-are-measured)): 10 points in
 the campaigns of [`benchmarks/e2`](../../e2/README.md), all on vLLM 0.32.0 and Qwen3-4B-Instruct-2507-FP8 on
 Phastform's RTX 5060 Ti. RS measures on the box what W5's and FB's points did not sample: the running share, the share
 of the engine's free-KV samples, taken every 0.5 s while the agents ran, in which free KV was under two calls' 2,048
-tokens ([the glossary](../../../docs/GLOSSARY.md#measures)). Until RS, the documents gave the box the simulator's 17%,
-on the box's measured costs.
+tokens. Until RS, the documents gave the box the simulator's 17%, on the box's measured costs.
 
 | Campaign | Points | What |
 |---|---:|---|
