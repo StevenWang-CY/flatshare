@@ -58,25 +58,25 @@
 <path d="M107.8 40.8L153.5 91.1L199.2 126.6L290.8 163.3L382.2 164.2" class="blue-line" stroke-width="2"/>
 <circle cx="107.8" cy="43" r="3.5" class="blue" style="stroke:var(--page);stroke-width:1"/>
 <circle cx="107.8" cy="38.7" r="3.5" class="blue" style="stroke:var(--page);stroke-width:1"/>
-<circle cx="153.5" cy="91.3" r="3.5" class="blue" style="stroke:var(--page);stroke-width:1"/>
 <circle cx="153.5" cy="90.9" r="3.5" class="blue" style="stroke:var(--page);stroke-width:1"/>
+<circle cx="153.5" cy="91.3" r="3.5" class="blue" style="stroke:var(--page);stroke-width:1"/>
 <circle cx="199.2" cy="124.3" r="3.5" class="blue" style="stroke:var(--page);stroke-width:1"/>
 <circle cx="199.2" cy="128.9" r="3.5" class="blue" style="stroke:var(--page);stroke-width:1"/>
-<circle cx="290.8" cy="167.8" r="3.5" class="blue" style="stroke:var(--page);stroke-width:1"/>
 <circle cx="290.8" cy="158.9" r="3.5" class="blue" style="stroke:var(--page);stroke-width:1"/>
-<circle cx="382.2" cy="166.1" r="3.5" class="blue" style="stroke:var(--page);stroke-width:1"/>
+<circle cx="290.8" cy="167.8" r="3.5" class="blue" style="stroke:var(--page);stroke-width:1"/>
 <circle cx="382.2" cy="162.3" r="3.5" class="blue" style="stroke:var(--page);stroke-width:1"/>
+<circle cx="382.2" cy="166.1" r="3.5" class="blue" style="stroke:var(--page);stroke-width:1"/>
 <path d="M107.8 189.8L153.5 192.6L199.2 195.3L290.8 194.4L382.2 193.5" class="blue-soft-line" stroke-width="2"/>
 <circle cx="107.8" cy="188.8" r="3.5" class="blue-soft" style="stroke:var(--page);stroke-width:1"/>
 <circle cx="107.8" cy="190.8" r="3.5" class="blue-soft" style="stroke:var(--page);stroke-width:1"/>
-<circle cx="153.5" cy="193.4" r="3.5" class="blue-soft" style="stroke:var(--page);stroke-width:1"/>
 <circle cx="153.5" cy="191.8" r="3.5" class="blue-soft" style="stroke:var(--page);stroke-width:1"/>
+<circle cx="153.5" cy="193.4" r="3.5" class="blue-soft" style="stroke:var(--page);stroke-width:1"/>
 <circle cx="199.2" cy="195.2" r="3.5" class="blue-soft" style="stroke:var(--page);stroke-width:1"/>
 <circle cx="199.2" cy="195.4" r="3.5" class="blue-soft" style="stroke:var(--page);stroke-width:1"/>
-<circle cx="290.8" cy="194.7" r="3.5" class="blue-soft" style="stroke:var(--page);stroke-width:1"/>
 <circle cx="290.8" cy="194.1" r="3.5" class="blue-soft" style="stroke:var(--page);stroke-width:1"/>
-<circle cx="382.2" cy="194.5" r="3.5" class="blue-soft" style="stroke:var(--page);stroke-width:1"/>
+<circle cx="290.8" cy="194.7" r="3.5" class="blue-soft" style="stroke:var(--page);stroke-width:1"/>
 <circle cx="382.2" cy="192.5" r="3.5" class="blue-soft" style="stroke:var(--page);stroke-width:1"/>
+<circle cx="382.2" cy="194.5" r="3.5" class="blue-soft" style="stroke:var(--page);stroke-width:1"/>
 <path d="M547.8 53.3L593.5 55.1L639.2 61.5L730.8 65.8L822.2 63.9" class="gray-line" stroke-width="2"/>
 <circle cx="547.8" cy="53.3" r="3.5" class="gray" style="stroke:var(--page);stroke-width:1"/>
 <circle cx="547.8" cy="53.3" r="3.5" class="gray" style="stroke:var(--page);stroke-width:1"/>
@@ -84,8 +84,8 @@
 <circle cx="593.5" cy="55.1" r="3.5" class="gray" style="stroke:var(--page);stroke-width:1"/>
 <circle cx="639.2" cy="62.4" r="3.5" class="gray" style="stroke:var(--page);stroke-width:1"/>
 <circle cx="639.2" cy="60.6" r="3.5" class="gray" style="stroke:var(--page);stroke-width:1"/>
-<circle cx="730.8" cy="67.6" r="3.5" class="gray" style="stroke:var(--page);stroke-width:1"/>
 <circle cx="730.8" cy="63.9" r="3.5" class="gray" style="stroke:var(--page);stroke-width:1"/>
+<circle cx="730.8" cy="67.6" r="3.5" class="gray" style="stroke:var(--page);stroke-width:1"/>
 <circle cx="822.2" cy="63.9" r="3.5" class="gray" style="stroke:var(--page);stroke-width:1"/>
 <circle cx="822.2" cy="63.9" r="3.5" class="gray" style="stroke:var(--page);stroke-width:1"/>
 <text x="170.7" y="70.5">40th token</text>

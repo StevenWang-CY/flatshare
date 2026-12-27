@@ -188,7 +188,7 @@ class Window:
 def windows() -> list[Window]:
     """The runs that sized the window, each beside closed-loop agents, with replies of 40 tokens."""
     found = []
-    for path in (RESULTS / "2026-10-25-window-knee").glob("w*-[0-9].out"):
+    for path in sorted((RESULTS / "2026-10-25-window-knee").glob("w*-[0-9].out")):
         text = path.read_text()
         fortieth = re.search(r"40 tokens p50 \d+ p90 \d+ p95 (\d+)", text)
         first = re.search(r"^calls: .*TTFT p50 \d+ p90 \d+ p95 (\d+)", text, re.MULTILINE)
