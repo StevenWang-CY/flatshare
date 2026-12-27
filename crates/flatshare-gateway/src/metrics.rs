@@ -1,15 +1,13 @@
-//! The gateway's Prometheus metrics, in a registry it owns (no global state), rendered at `GET /metrics`, and, with an
-//! admission policy, the harness's after them (`harness`).
+//! The gateway's Prometheus metrics, rendered at `GET /metrics`.
 //!
-//! Every label takes its values from a fixed set or from the configuration (tenant names), so the number of series
-//! is bounded. Every series except those of requests (labeled with a status) and lifecycle events is created at
-//! start, so it exports zero before traffic. The series a proxied request updates whose labels are fixed (its
-//! class, its outcome, its route) are resolved then too, so that their bookkeeping takes no family's lock and hashes
-//! no labels. The families labeled by tenant are looked up per request: requests by status, and offered, admitted and
-//! terminal requests by route and class, the last three about two thirds of a request's bookkeeping (the benchmark
-//! below).
+//! A family is registered where it is made, in the order of the exposition: the gateway's own ([`Metrics`]), the
+//! harness's under an admission policy ([`crate::harness`]), then the one engine's ([`EngineSeries`]) or the nodes'
+//! ([`crate::nodes`]). `metrics.txt` and `metrics-nodes.txt` hold the exposition before any traffic.
+//!
+//! Every label takes its values from a fixed set or from the configuration (tenants, nodes), so the number of series
+//! is bounded. Series whose labels are fixed are made at start: they export zero before traffic, and a request updates
+//! them without a lock or a hash. Only the families labeled by tenant are looked up per request.
 
-use std::hash::Hash;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -17,595 +15,349 @@ use flatshare_proto::SloClass;
 use prometheus_client::encoding::EncodeLabelSet;
 use prometheus_client::encoding::text::encode;
 use prometheus_client::metrics::counter::Counter;
-use prometheus_client::metrics::family::{Family, MetricConstructor};
+use prometheus_client::metrics::family::Family;
 use prometheus_client::metrics::gauge::Gauge;
 use prometheus_client::metrics::histogram::Histogram;
-use prometheus_client::registry::{Registry, Unit};
+use prometheus_client::registry::{Metric, Registry, Unit};
 
-use crate::harness;
+use crate::intake;
+use crate::sanitize::sanitized_fields;
 use crate::types::{EngineState, ErrorEvent, Outcome, Route, UpstreamError};
 use crate::usage::Usage;
 
-/// Buckets of the gateway's own overhead, from 50 us. 2 ms, the SLO, is a bucket bound.
-const OVERHEAD_BUCKETS: [f64; 12] = [
-    50e-6, 100e-6, 200e-6, 300e-6, 500e-6, 750e-6, 1e-3, 1.5e-3, 2e-3, 5e-3, 10e-3, 50e-3,
-];
+/// A label set of fixed values.
+pub(crate) type Labels<const N: usize> = [(&'static str, &'static str); N];
 
-/// Buckets of time to first byte and total duration: from realtime turns to long agent turns.
-pub(crate) const LATENCY_BUCKETS: [f64; 16] = [
-    0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0, 600.0,
-];
+/// A series for each class, strictest first, as [`SloClass`] numbers them.
+pub(crate) type ByClass<M> = [M; SloClass::ALL.len()];
 
+/// The registry of the gateway's families.
+pub(crate) fn registry() -> Registry {
+    Registry::with_prefix("flatshare_gateway")
+}
+
+/// The OpenMetrics text exposition.
+pub(crate) fn render(registry: &Registry) -> String {
+    let mut text = String::with_capacity(16 << 10);
+    encode(&mut text, registry).expect("writing to a String cannot fail");
+    text
+}
+
+/// Makes a metric, or a family of them, and registers it as `name`.
+pub(crate) fn register<M: Metric + Clone + Default>(r: &mut Registry, name: &str, help: &str) -> M {
+    let metric = M::default();
+    r.register(name, help, metric.clone());
+    metric
+}
+
+/// Registers a histogram, or a family of them, as `name` in seconds.
+pub(crate) fn register_seconds<M: Metric + Clone>(
+    r: &mut Registry,
+    name: &str,
+    help: &str,
+    histogram: M,
+) -> M {
+    r.register_with_unit(name, help, Unit::Seconds, histogram.clone());
+    histogram
+}
+
+/// The buckets of a wait, a time to first byte or a duration: from realtime turns to long agent turns.
+pub(crate) fn latency() -> Histogram {
+    Histogram::new([
+        0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0, 300.0,
+        600.0,
+    ])
+}
+
+/// The buckets of the gateway's own work, from 50 us. 2 ms, its objective, is a bucket bound.
+fn overhead() -> Histogram {
+    Histogram::new([
+        50e-6, 100e-6, 200e-6, 300e-6, 500e-6, 750e-6, 1e-3, 1.5e-3, 2e-3, 5e-3, 10e-3, 50e-3,
+    ])
+}
+
+/// The series of a family with one label, by its values.
+pub(crate) fn series<M: Clone, const N: usize>(
+    family: &Family<Labels<1>, M>,
+    label: &'static str,
+    values: [&'static str; N],
+) -> [M; N] {
+    values.map(|value| family.get_or_create_owned(&[(label, value)]))
+}
+
+/// The series of a family labeled by class.
+pub(crate) fn by_class<M: Clone>(family: &Family<Labels<1>, M>) -> ByClass<M> {
+    series(family, "class", SloClass::ALL.map(SloClass::as_str))
+}
+
+/// The series of a family labeled by class and another label, by that label's values.
+pub(crate) fn by_class_and<M: Clone, const N: usize>(
+    family: &Family<Labels<2>, M>,
+    label: &'static str,
+    values: [&'static str; N],
+) -> ByClass<[M; N]> {
+    SloClass::ALL.map(|class| {
+        values.map(|value| family.get_or_create_owned(&[("class", class.as_str()), (label, value)]))
+    })
+}
+
+/// Whose request it is, on which route and of which class: empty where the gateway does not know.
 #[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
-struct RequestLabels {
-    /// Empty when the request was not authenticated.
-    tenant: Option<Arc<str>>,
-    route: &'static str,
-    /// Empty for routes without a class.
-    class: Option<&'static str>,
-    status: u16,
+pub(crate) struct Whose {
+    pub tenant: Option<Arc<str>>,
+    pub route: &'static str,
+    pub class: Option<&'static str>,
 }
 
-#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
-struct OutcomeLabels {
-    class: &'static str,
-    outcome: &'static str,
-}
+/// Requests counted by whose they are and one label more.
+type Counted<L> = Family<(Whose, L), Counter>;
 
-/// An inference request's tenant, route and class; empty when unknown, as for `requests_total`.
-#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
-struct OfferedLabels {
-    tenant: Option<Arc<str>>,
-    route: &'static str,
-    class: Option<&'static str>,
-}
-
-#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
-struct AdmittedLabels {
-    tenant: Option<Arc<str>>,
-    route: &'static str,
-    class: Option<&'static str>,
-    /// `policy` when an admission policy held the request's class and decided when it went upstream, `none` when
-    /// none did.
-    admission: &'static str,
-}
-
-#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
-struct TerminalLabels {
-    tenant: Option<Arc<str>>,
-    route: &'static str,
-    class: Option<&'static str>,
-    outcome: &'static str,
-}
-
-#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
-struct StateLabels {
-    state: &'static str,
-}
-
-#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
-struct ResultLabels {
-    result: &'static str,
-}
-
-#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
-struct RouteLabels {
-    route: &'static str,
-}
-
-#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
-struct ClassLabels {
-    class: &'static str,
-}
-
-#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
-struct FieldLabels {
-    field: &'static str,
-}
-
-#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
-struct KindLabels {
-    kind: &'static str,
-}
-
-#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
-struct ErrorEventLabels {
-    class: &'static str,
-    r#type: &'static str,
-}
-
-#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
-struct EventLabels {
-    r#type: &'static str,
-    source: &'static str,
-    duplicate: bool,
-}
-
-#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
-struct UsageLabels {
-    class: &'static str,
-    kind: &'static str,
-}
-
-pub(crate) type Histograms<L> = Family<L, Histogram, fn() -> Histogram>;
-
-/// The kinds of `flatshare_gateway_usage_tokens_total`, in the order of [`Resolved::usage_tokens`].
-const USAGE_KINDS: [&str; 3] = ["prompt", "completion", "cached"];
-
-/// The series of fixed labels that every proxied request updates, each a handle to its family's series: by class
-/// ([`SloClass::ALL`] order), outcome ([`Outcome::ALL`]), usage kind ([`USAGE_KINDS`]) or inference route
-/// ([`Route::INFERENCE`]).
-#[derive(Clone, Debug)]
-struct Resolved {
-    outcomes: [[Counter; Outcome::ALL.len()]; 3],
-    first_byte: [Histogram; 3],
-    duration: [Histogram; 3],
-    streams_active: [Gauge; 3],
-    in_flight: [Gauge; 3],
-    sli_valid: [Counter; 3],
-    sli_good: [Counter; 3],
-    usage_tokens: [[Counter; USAGE_KINDS.len()]; 3],
-    engine_state: [Gauge; EngineState::ALL.len()],
-    /// Successes, then failures.
-    canary: [Counter; 2],
-    overhead: [Histogram; Route::INFERENCE.len()],
-    request_body: [Histogram; Route::INFERENCE.len()],
-}
-
-/// The index of `class` in [`Resolved`]'s arrays.
-fn class_index(class: SloClass) -> usize {
-    class as usize
-}
-
-/// The index of `route`, a route that proxies a body, in [`Resolved`]'s arrays.
-fn inference_index(route: Route) -> usize {
-    Route::INFERENCE
-        .iter()
-        .position(|&inference| inference == route)
-        .expect("only the inference routes time a request body")
-}
-
-/// The gateway's metrics: cloning a handle shares every series.
-#[derive(Clone, Debug)]
+/// The gateway's own series.
+#[derive(Debug)]
 pub(crate) struct Metrics {
-    registry: Arc<Registry>,
-    requests: Family<RequestLabels, Counter>,
-    outcomes: Family<OutcomeLabels, Counter>,
-    offered: Family<OfferedLabels, Counter>,
-    admitted: Family<AdmittedLabels, Counter>,
-    terminal: Family<TerminalLabels, Counter>,
-    sli_valid: Family<ClassLabels, Counter>,
-    sli_good: Family<ClassLabels, Counter>,
-    engine_state: Family<StateLabels, Gauge>,
-    canary: Family<ResultLabels, Counter>,
-    canary_seconds: Histogram,
-    overhead: Histograms<RouteLabels>,
-    request_body: Histograms<RouteLabels>,
-    first_byte: Histograms<ClassLabels>,
-    duration: Histograms<ClassLabels>,
-    streams_active: Family<ClassLabels, Gauge>,
-    in_flight: Family<ClassLabels, Gauge>,
-    buffered_body_bytes: Gauge,
-    predecessor_in_flight: Gauge,
-    sanitized: Family<FieldLabels, Counter>,
+    requests: Counted<[(&'static str, u16); 1]>,
+    outcomes: ByClass<[Counter; Outcome::LABELS.len()]>,
+    offered: Family<Whose, Counter>,
+    admitted: Counted<Labels<1>>,
+    terminal: Counted<Labels<1>>,
+    /// By inference route, as [`Route`] numbers them.
+    overhead: [Histogram; Route::INFERENCE],
+    request_body: [Histogram; Route::INFERENCE],
+    first_byte: ByClass<Histogram>,
+    duration: ByClass<Histogram>,
+    sli_valid: ByClass<Counter>,
+    sli_good: ByClass<Counter>,
+    streams_active: ByClass<Gauge>,
+    pub intake: intake::Gauges,
+    sanitized: Family<Labels<1>, Counter>,
     class_clamped: Counter,
-    upstream_errors: Family<KindLabels, Counter>,
-    error_events: Family<ErrorEventLabels, Counter>,
-    events: Family<EventLabels, Counter>,
-    usage_tokens: Family<UsageLabels, Counter>,
-    /// Whether the engine is ready.
-    node_ready: Gauge,
-    /// With `[[nodes]]`, the nodes' series, registered in place of the one engine's.
-    nodes: Option<crate::nodes::metrics::Metrics>,
-    resolved: Resolved,
+    upstream_errors: [Counter; UpstreamError::LABELS.len()],
+    error_events: ByClass<[Counter; ErrorEvent::LABELS.len()]>,
+    events: Family<Labels<3>, Counter>,
+    usage_tokens: ByClass<[Counter; 3]>,
 }
 
 impl Metrics {
-    /// The metrics of a gateway without an admission policy.
-    pub fn new() -> Self {
-        Self::build(None, None)
-    }
-
-    /// The metrics of a gateway with an admission point, whose series `harness` holds.
-    pub fn with_harness(harness: &harness::Metrics) -> Self {
-        Self::build(Some(harness), None)
-    }
-
-    /// The metrics of a gateway with `[[nodes]]`, whose engines' series `nodes` holds in place of the one engine's.
-    pub fn with_nodes(nodes: &crate::nodes::metrics::Metrics) -> Self {
-        Self::build(None, Some(nodes))
-    }
-
-    fn build(
-        harness: Option<&harness::Metrics>,
-        nodes: Option<&crate::nodes::metrics::Metrics>,
-    ) -> Self {
-        let outcomes: Family<OutcomeLabels, Counter> = Family::default();
-        let overhead: Histograms<RouteLabels> =
-            Family::new_with_constructor(|| Histogram::new(OVERHEAD_BUCKETS));
-        let request_body: Histograms<RouteLabels> =
-            Family::new_with_constructor(|| Histogram::new(OVERHEAD_BUCKETS));
-        let first_byte: Histograms<ClassLabels> =
-            Family::new_with_constructor(|| Histogram::new(LATENCY_BUCKETS));
-        let duration: Histograms<ClassLabels> =
-            Family::new_with_constructor(|| Histogram::new(LATENCY_BUCKETS));
-        let streams_active: Family<ClassLabels, Gauge> = Family::default();
-        let in_flight: Family<ClassLabels, Gauge> = Family::default();
-        let sli_valid: Family<ClassLabels, Counter> = Family::default();
-        let sli_good: Family<ClassLabels, Counter> = Family::default();
-        let engine_state: Family<StateLabels, Gauge> = Family::default();
-        let canary: Family<ResultLabels, Counter> = Family::default();
-        let usage_tokens: Family<UsageLabels, Counter> = Family::default();
-        let by_class = SloClass::ALL.map(SloClass::as_str);
-        let by_route = Route::INFERENCE.map(Route::as_str);
-        // Each handle creates its series, at zero.
-        let resolved = Resolved {
-            outcomes: by_class.map(|class| {
-                Outcome::ALL.map(|outcome| {
-                    let outcome = outcome.as_str();
-                    outcomes.get_or_create_owned(&OutcomeLabels { class, outcome })
-                })
-            }),
-            first_byte: by_class
-                .map(|class| first_byte.get_or_create_owned(&ClassLabels { class })),
-            duration: by_class.map(|class| duration.get_or_create_owned(&ClassLabels { class })),
-            streams_active: by_class
-                .map(|class| streams_active.get_or_create_owned(&ClassLabels { class })),
-            in_flight: by_class.map(|class| in_flight.get_or_create_owned(&ClassLabels { class })),
-            sli_valid: by_class.map(|class| sli_valid.get_or_create_owned(&ClassLabels { class })),
-            sli_good: by_class.map(|class| sli_good.get_or_create_owned(&ClassLabels { class })),
-            engine_state: EngineState::ALL.map(|state| {
-                engine_state.get_or_create_owned(&StateLabels {
-                    state: state.as_str(),
-                })
-            }),
-            canary: ["success", "failure"]
-                .map(|result| canary.get_or_create_owned(&ResultLabels { result })),
-            usage_tokens: by_class.map(|class| {
-                USAGE_KINDS
-                    .map(|kind| usage_tokens.get_or_create_owned(&UsageLabels { class, kind }))
-            }),
-            overhead: by_route.map(|route| overhead.get_or_create_owned(&RouteLabels { route })),
-            request_body: by_route
-                .map(|route| request_body.get_or_create_owned(&RouteLabels { route })),
+    /// Registers the gateway's families in `r`, in the order of the exposition.
+    pub fn new(r: &mut Registry) -> Self {
+        let by_route = |family: Family<Labels<1>, Histogram>| {
+            std::array::from_fn(|route| {
+                family.get_or_create_owned(&[("route", Route::LABELS[route])])
+            })
         };
         let metrics = Self {
-            registry: Arc::new(Registry::default()),
-            requests: Family::default(),
-            outcomes,
-            offered: Family::default(),
-            admitted: Family::default(),
-            terminal: Family::default(),
-            sli_valid,
-            sli_good,
-            engine_state,
-            canary,
-            canary_seconds: Histogram::new(LATENCY_BUCKETS),
-            overhead,
-            request_body,
-            first_byte,
-            duration,
-            streams_active,
-            in_flight,
-            buffered_body_bytes: Gauge::default(),
-            predecessor_in_flight: Gauge::default(),
-            sanitized: Family::default(),
-            class_clamped: Counter::default(),
-            upstream_errors: Family::default(),
-            error_events: Family::default(),
-            events: Family::default(),
-            usage_tokens,
-            node_ready: Gauge::default(),
-            nodes: nodes.cloned(),
-            resolved,
+            requests: register(
+                r,
+                "requests",
+                "API requests by tenant, route, class and response status (499: the client left before the response)",
+            ),
+            outcomes: by_class_and(
+                &register(
+                    r,
+                    "request_outcomes",
+                    "Inference requests with a class, by class and how they ended: one terminal event a request",
+                ),
+                "outcome",
+                Outcome::LABELS,
+            ),
+            offered: register(
+                r,
+                "requests_offered",
+                "Inference requests received, by tenant, route and class, counted as their class is known",
+            ),
+            admitted: register(
+                r,
+                "requests_admitted",
+                "Inference requests sent upstream, past the intake, the admission point and the readiness check, by \
+                 tenant, route, class and whether an admission policy decided when (policy) or none did (none)",
+            ),
+            terminal: register(
+                r,
+                "requests_terminal",
+                "Inference requests ended, by tenant, route, class and outcome: one terminal event a request, offered \
+                 minus terminal being those in flight",
+            ),
+            overhead: by_route(register_seconds(
+                r,
+                "overhead",
+                "Time from the end of a request's body to writing the request to the upstream: parse, sanitize, \
+                 resolve, connection checkout",
+                Family::new_with_constructor(overhead),
+            )),
+            request_body: by_route(register_seconds(
+                r,
+                "request_body",
+                "Time from receiving a request's headers to the end of its body: the client's upload, which a \
+                 direct call to the engine waits for too",
+                Family::new_with_constructor(overhead),
+            )),
+            first_byte: by_class(&register_seconds(
+                r,
+                "first_byte",
+                "Time from receiving a request to the first response body byte from the upstream",
+                Family::new_with_constructor(latency),
+            )),
+            duration: by_class(&register_seconds(
+                r,
+                "duration",
+                "Time from receiving a request to the end of the upstream response",
+                Family::new_with_constructor(latency),
+            )),
+            sli_valid: by_class(&register(
+                r,
+                "sli_valid",
+                "Inference requests the service level counts, by class: every one that ended, but for the client's \
+                 faults and its cancellations before the class's first-content objective passed",
+            )),
+            sli_good: by_class(&register(
+                r,
+                "sli_good",
+                "Valid inference requests that met their class's objective, by class: a 2xx response relayed to its \
+                 end (or cancelled by its client after its first content), its first content within the objective",
+            )),
+            streams_active: by_class(&register(
+                r,
+                "streams_active",
+                "Responses being relayed from the upstream",
+            )),
+            intake: intake::Gauges {
+                in_flight: by_class(&register(
+                    r,
+                    "in_flight",
+                    "Inference requests past the intake, by class: from their headers to their end, reading their \
+                     body, waiting at the admission point or relayed",
+                )),
+                body_bytes: register(
+                    r,
+                    "buffered_body_bytes",
+                    "Bytes of request bodies the gateway holds, which max_buffered_body_bytes bounds",
+                ),
+                predecessor_in_flight: register(
+                    r,
+                    "predecessor_in_flight",
+                    "A reload's predecessor's requests in flight, which the gateway counts with its own until the \
+                     predecessor exits",
+                ),
+            },
+            sanitized: register(
+                r,
+                "sanitized",
+                "Request headers and body fields removed because clients may not set them",
+            ),
+            class_clamped: register(
+                r,
+                "class_clamped",
+                "Requests whose class was stricter than their tenant's max_class",
+            ),
+            upstream_errors: series(
+                &register(r, "upstream_errors", "Upstream failures by kind"),
+                "kind",
+                UpstreamError::LABELS,
+            ),
+            error_events: by_class_and(
+                &register(
+                    r,
+                    "error_events",
+                    "Error events sent on event streams before the gateway aborted them, by type: \
+                     upstream_unavailable when the upstream broke the stream off, draining when a draining gateway \
+                     cut a background stream, upstream_timeout when a deadline passed while the upstream streamed",
+                ),
+                "type",
+                ErrorEvent::LABELS,
+            ),
+            events: register(
+                r,
+                "events",
+                "Lifecycle events by type, source and whether they repeated an earlier event",
+            ),
+            usage_tokens: by_class_and(
+                &register(
+                    r,
+                    "usage_tokens",
+                    "Tokens reported in response usage, by class and kind",
+                ),
+                "kind",
+                ["prompt", "completion", "cached"],
+            ),
         };
-        for class in by_class {
-            for r#type in ErrorEvent::ALL.map(ErrorEvent::as_str) {
-                create(&metrics.error_events, ErrorEventLabels { class, r#type });
-            }
+        for field in sanitized_fields() {
+            drop(metrics.sanitized.get_or_create(&[("field", field)]));
         }
-        for kind in UpstreamError::ALL.map(UpstreamError::as_str) {
-            create(&metrics.upstream_errors, KindLabels { kind });
-        }
-        for field in crate::sanitize::sanitized_fields() {
-            create(&metrics.sanitized, FieldLabels { field });
-        }
-        metrics.register(harness)
+        metrics
     }
 
-    /// Registers every series, in the order of the exposition: the harness's after the usage tokens.
-    fn register(mut self, harness: Option<&harness::Metrics>) -> Self {
-        let mut registry = Registry::with_prefix("flatshare_gateway");
-        let r = &mut registry;
-        r.register(
-            "requests",
-            "API requests by tenant, route, class and response status (499: the client left before the response)",
-            self.requests.clone(),
-        );
-        r.register(
-            "request_outcomes",
-            "Inference requests with a class, by class and how they ended: one terminal event a request",
-            self.outcomes.clone(),
-        );
-        r.register(
-            "requests_offered",
-            "Inference requests received, by tenant, route and class, counted as their class is known",
-            self.offered.clone(),
-        );
-        r.register(
-            "requests_admitted",
-            "Inference requests sent upstream, past the intake, the admission point and the readiness check, by \
-             tenant, route, class and whether an admission policy decided when (policy) or none did (none)",
-            self.admitted.clone(),
-        );
-        r.register(
-            "requests_terminal",
-            "Inference requests ended, by tenant, route, class and outcome: one terminal event a request, offered \
-             minus terminal being those in flight",
-            self.terminal.clone(),
-        );
-        r.register_with_unit(
-            "overhead",
-            "Time from the end of a request's body to writing the request to the upstream: parse, sanitize, \
-             resolve, connection checkout",
-            Unit::Seconds,
-            self.overhead.clone(),
-        );
-        r.register_with_unit(
-            "request_body",
-            "Time from receiving a request's headers to the end of its body: the client's upload, which a \
-             direct call to the engine waits for too",
-            Unit::Seconds,
-            self.request_body.clone(),
-        );
-        r.register_with_unit(
-            "first_byte",
-            "Time from receiving a request to the first response body byte from the upstream",
-            Unit::Seconds,
-            self.first_byte.clone(),
-        );
-        r.register_with_unit(
-            "duration",
-            "Time from receiving a request to the end of the upstream response",
-            Unit::Seconds,
-            self.duration.clone(),
-        );
-        r.register(
-            "sli_valid",
-            "Inference requests the service level counts, by class: every one that ended, but for the client's faults \
-             and its cancellations before the class's first-content objective passed",
-            self.sli_valid.clone(),
-        );
-        r.register(
-            "sli_good",
-            "Valid inference requests that met their class's objective, by class: a 2xx response relayed to its end \
-             (or cancelled by its client after its first content), its first content within the objective",
-            self.sli_good.clone(),
-        );
-        r.register(
-            "streams_active",
-            "Responses being relayed from the upstream",
-            self.streams_active.clone(),
-        );
-        r.register(
-            "in_flight",
-            "Inference requests past the intake, by class: from their headers to their end, reading their body, \
-             waiting at the admission point or relayed",
-            self.in_flight.clone(),
-        );
-        r.register(
-            "buffered_body_bytes",
-            "Bytes of request bodies the gateway holds, which max_buffered_body_bytes bounds",
-            self.buffered_body_bytes.clone(),
-        );
-        r.register(
-            "predecessor_in_flight",
-            "A reload's predecessor's requests in flight, which the gateway counts with its own until the \
-             predecessor exits",
-            self.predecessor_in_flight.clone(),
-        );
-        r.register(
-            "sanitized",
-            "Request headers and body fields removed because clients may not set them",
-            self.sanitized.clone(),
-        );
-        r.register(
-            "class_clamped",
-            "Requests whose class was stricter than their tenant's max_class",
-            self.class_clamped.clone(),
-        );
-        r.register(
-            "upstream_errors",
-            "Upstream failures by kind",
-            self.upstream_errors.clone(),
-        );
-        r.register(
-            "error_events",
-            "Error events sent on event streams before the gateway aborted them, by type: upstream_unavailable when \
-             the upstream broke the stream off, draining when a draining gateway cut a background stream, \
-             upstream_timeout when a deadline passed while the upstream streamed",
-            self.error_events.clone(),
-        );
-        r.register(
-            "events",
-            "Lifecycle events by type, source and whether they repeated an earlier event",
-            self.events.clone(),
-        );
-        r.register(
-            "usage_tokens",
-            "Tokens reported in response usage, by class and kind",
-            self.usage_tokens.clone(),
-        );
-        if let Some(harness) = harness {
-            harness.register(r);
-        }
-        if let Some(nodes) = &self.nodes {
-            nodes.register(r);
-            self.registry = Arc::new(registry);
-            return self;
-        }
-        r.register(
-            "node_ready",
-            "Whether the engine is ready (1), or a request found it broken and its /health has not answered since \
-             (0), while its requests are answered 503",
-            self.node_ready.clone(),
-        );
-        r.register(
-            "engine_state",
-            "The engine's state as inference finds it, 1 for the current one: warming until an inference succeeds, \
-             serving, degraded after the canary failed degraded_after times in a row, drained once the gateway \
-             drains",
-            self.engine_state.clone(),
-        );
-        r.register(
-            "canary_probes",
-            "Inference canaries by result: a one-token generation the gateway sends when nothing succeeded within its \
-             interval",
-            self.canary.clone(),
-        );
-        r.register_with_unit(
-            "canary",
-            "Time an inference canary took, to its answer's end or its failure",
-            Unit::Seconds,
-            self.canary_seconds.clone(),
-        );
-        self.registry = Arc::new(registry);
-        self
+    /// The gateway's series, in no registry.
+    #[cfg(test)]
+    pub fn unregistered() -> Self {
+        Self::new(&mut Registry::default())
     }
 
-    /// The OpenMetrics text exposition.
-    pub fn encode(&self) -> String {
-        let mut text = String::with_capacity(16 << 10);
-        encode(&mut text, &self.registry).expect("writing to a String cannot fail");
-        text
+    /// An API request was answered with `status`.
+    pub fn request(&self, whose: Whose, status: u16) {
+        self.requests
+            .get_or_create(&(whose, [("status", status)]))
+            .inc();
     }
 
-    pub fn request(
-        &self,
-        tenant: Option<&Arc<str>>,
-        route: Route,
-        class: Option<SloClass>,
-        status: u16,
-    ) {
-        let labels = RequestLabels {
-            tenant: tenant.cloned(),
-            route: route.as_str(),
-            class: class.map(SloClass::as_str),
-            status,
-        };
-        self.requests.get_or_create(&labels).inc();
+    /// An inference request arrived, counted once its class is known or it ended before that.
+    pub fn offered(&self, whose: &Whose) {
+        self.offered.get_or_create(whose).inc();
     }
 
+    /// An inference request went upstream; `policy` when an admission policy decided when.
+    pub fn admitted(&self, whose: Whose, policy: bool) {
+        let admission = if policy { "policy" } else { "none" };
+        self.admitted
+            .get_or_create(&(whose, [("admission", admission)]))
+            .inc();
+    }
+
+    /// An inference request ended.
+    pub fn terminal(&self, whose: Whose, outcome: Outcome) {
+        self.terminal
+            .get_or_create(&(whose, [("outcome", outcome.as_str())]))
+            .inc();
+    }
+
+    /// An inference request with a class ended.
     pub fn outcome(&self, class: SloClass, outcome: Outcome) {
-        self.resolved.outcomes[class_index(class)][outcome as usize].inc();
-    }
-
-    /// An inference request whose class is known (or that ended before it was).
-    pub fn offered(&self, tenant: Option<&Arc<str>>, route: Route, class: Option<SloClass>) {
-        let labels = OfferedLabels {
-            tenant: tenant.cloned(),
-            route: route.as_str(),
-            class: class.map(SloClass::as_str),
-        };
-        self.offered.get_or_create(&labels).inc();
-    }
-
-    /// An inference request sent upstream; `policy` when an admission policy decided when.
-    pub fn admitted(
-        &self,
-        tenant: Option<&Arc<str>>,
-        route: Route,
-        class: Option<SloClass>,
-        policy: bool,
-    ) {
-        let labels = AdmittedLabels {
-            tenant: tenant.cloned(),
-            route: route.as_str(),
-            class: class.map(SloClass::as_str),
-            admission: if policy { "policy" } else { "none" },
-        };
-        self.admitted.get_or_create(&labels).inc();
-    }
-
-    /// An inference request's terminal event.
-    pub fn terminal(
-        &self,
-        tenant: Option<&Arc<str>>,
-        route: Route,
-        class: Option<SloClass>,
-        outcome: Outcome,
-    ) {
-        let labels = TerminalLabels {
-            tenant: tenant.cloned(),
-            route: route.as_str(),
-            class: class.map(SloClass::as_str),
-            outcome: outcome.as_str(),
-        };
-        self.terminal.get_or_create(&labels).inc();
+        self.outcomes[class as usize][outcome as usize].inc();
     }
 
     /// A valid request of `class` for the service level, which met its objective or not.
     pub fn sli(&self, class: SloClass, good: bool) {
-        self.resolved.sli_valid[class_index(class)].inc();
+        self.sli_valid[class as usize].inc();
         if good {
-            self.resolved.sli_good[class_index(class)].inc();
-        }
-    }
-
-    /// The gauges of the engine's states, in [`EngineState::ALL`] order.
-    pub fn engine_state(&self) -> [Gauge; EngineState::ALL.len()] {
-        self.resolved.engine_state.clone()
-    }
-
-    /// The series the one engine's canaries count in.
-    pub fn probes(&self) -> crate::canary::Probes {
-        let [success, failure] = self.resolved.canary.clone();
-        crate::canary::Probes {
-            success,
-            failure,
-            seconds: self.canary_seconds.clone(),
+            self.sli_good[class as usize].inc();
         }
     }
 
     /// How long the body of a request of `route`, an inference route, took to arrive after its headers.
     pub fn request_body(&self, route: Route, elapsed: Duration) {
-        self.resolved.request_body[inference_index(route)].observe(elapsed.as_secs_f64());
+        self.request_body[route as usize].observe(elapsed.as_secs_f64());
     }
 
     /// The overhead histogram of `route`, an inference route, observed when the upstream request is written.
     pub fn overhead(&self, route: Route) -> Histogram {
-        self.resolved.overhead[inference_index(route)].clone()
+        self.overhead[route as usize].clone()
     }
 
     pub fn first_byte(&self, class: SloClass, elapsed: Duration) {
-        self.resolved.first_byte[class_index(class)].observe(elapsed.as_secs_f64());
+        self.first_byte[class as usize].observe(elapsed.as_secs_f64());
     }
 
     pub fn duration(&self, class: SloClass, elapsed: Duration) {
-        self.resolved.duration[class_index(class)].observe(elapsed.as_secs_f64());
+        self.duration[class as usize].observe(elapsed.as_secs_f64());
     }
 
     /// Counts a stream as active until the returned guard drops.
     pub fn stream_started(&self, class: SloClass) -> GaugeGuard {
-        GaugeGuard::new(self.resolved.streams_active[class_index(class)].clone())
+        GaugeGuard::new(&self.streams_active[class as usize])
     }
 
-    /// The gauge of whether the engine is ready.
-    pub fn node_ready(&self) -> Gauge {
-        self.node_ready.clone()
-    }
-
-    /// The intake's gauges.
-    pub fn intake_gauges(&self) -> crate::intake::Gauges {
-        crate::intake::Gauges {
-            in_flight: self.resolved.in_flight.clone(),
-            body_bytes: self.buffered_body_bytes.clone(),
-            predecessor_in_flight: self.predecessor_in_flight.clone(),
-        }
-    }
-
+    /// A header or a body field was removed: one of [`sanitized_fields`].
     pub fn sanitized(&self, field: &'static str) {
-        self.sanitized.get_or_create(&FieldLabels { field }).inc();
+        self.sanitized.get_or_create(&[("field", field)]).inc();
     }
 
     pub fn class_clamped(&self) {
@@ -613,55 +365,93 @@ impl Metrics {
     }
 
     pub fn upstream_error(&self, kind: UpstreamError) {
-        let labels = KindLabels {
-            kind: kind.as_str(),
-        };
-        self.upstream_errors.get_or_create(&labels).inc();
+        self.upstream_errors[kind as usize].inc();
     }
 
     /// An event stream got an error event before its abort.
     pub fn error_event(&self, class: SloClass, event: ErrorEvent) {
-        let labels = ErrorEventLabels {
-            class: class.as_str(),
-            r#type: event.as_str(),
-        };
-        self.error_events.get_or_create(&labels).inc();
+        self.error_events[class as usize][event as usize].inc();
     }
 
+    /// A lifecycle event arrived.
     pub fn event(&self, r#type: &'static str, source: &'static str, duplicate: bool) {
-        let labels = EventLabels {
-            r#type,
-            source,
-            duplicate,
-        };
+        let duplicate = if duplicate { "true" } else { "false" };
+        let labels = [
+            ("type", r#type),
+            ("source", source),
+            ("duplicate", duplicate),
+        ];
         self.events.get_or_create(&labels).inc();
     }
 
     pub fn usage(&self, class: SloClass, usage: &Usage) {
-        let counters = &self.resolved.usage_tokens[class_index(class)];
-        for (counter, tokens) in counters
-            .iter()
-            .zip([usage.prompt, usage.completion, usage.cached])
-        {
-            counter.inc_by(tokens);
-        }
+        let [prompt, completion, cached] = &self.usage_tokens[class as usize];
+        prompt.inc_by(usage.prompt);
+        completion.inc_by(usage.completion);
+        cached.inc_by(usage.cached);
     }
 
     #[cfg(test)]
     pub fn sanitized_count(&self, field: &'static str) -> u64 {
         self.sanitized
-            .get(&FieldLabels { field })
+            .get(&[("field", field)])
             .map_or(0, |counter| counter.get())
     }
 }
 
-/// Creates a series at zero, so it is exported before its first event.
-pub(crate) fn create<S, M, C>(family: &Family<S, M, C>, labels: S)
-where
-    S: Clone + Hash + Eq,
-    C: MetricConstructor<M>,
-{
-    drop(family.get_or_create(&labels));
+/// One engine's series: the gateway's one upstream's, or a node's.
+#[derive(Clone, Debug)]
+pub(crate) struct EngineSeries {
+    /// 1 while the engine is ready.
+    pub ready: Gauge,
+    /// 1 for its current state.
+    pub state: [Gauge; EngineState::LABELS.len()],
+    /// Its canaries by result, in the order of [`CANARY_RESULTS`], and the time they took.
+    pub canary: [Counter; 2],
+    pub canary_seconds: Histogram,
+}
+
+pub(crate) const CANARY_RESULTS: [&str; 2] = ["success", "failure"];
+
+impl EngineSeries {
+    /// Registers the families of the gateway's one upstream in `r`, after the others.
+    pub fn new(r: &mut Registry) -> Self {
+        Self {
+            ready: register(
+                r,
+                "node_ready",
+                "Whether the engine is ready (1), or a request found it broken and its /health has not answered since \
+                 (0), while its requests are answered 503",
+            ),
+            state: series(
+                &register(
+                    r,
+                    "engine_state",
+                    "The engine's state as inference finds it, 1 for the current one: warming until an inference \
+                     succeeds, serving, degraded after the canary failed degraded_after times in a row, drained once \
+                     the gateway drains",
+                ),
+                "state",
+                EngineState::LABELS,
+            ),
+            canary: series(
+                &register(
+                    r,
+                    "canary_probes",
+                    "Inference canaries by result: a one-token generation the gateway sends when nothing succeeded \
+                     within its interval",
+                ),
+                "result",
+                CANARY_RESULTS,
+            ),
+            canary_seconds: register_seconds(
+                r,
+                "canary",
+                "Time an inference canary took, to its answer's end or its failure",
+                latency(),
+            ),
+        }
+    }
 }
 
 /// Counts one in a gauge while it lives: an active stream, or a waiting request.
@@ -669,9 +459,9 @@ where
 pub(crate) struct GaugeGuard(Gauge);
 
 impl GaugeGuard {
-    pub(crate) fn new(gauge: Gauge) -> Self {
+    pub fn new(gauge: &Gauge) -> Self {
         gauge.inc();
-        Self(gauge)
+        Self(gauge.clone())
     }
 }
 
@@ -683,157 +473,87 @@ impl Drop for GaugeGuard {
 
 #[cfg(test)]
 mod tests {
-    use std::path::Path;
-
     use super::*;
+    use crate::util::assert_checked_in;
+    use crate::{harness, nodes};
 
-    /// An exposition with each family's series in the order of their labels, so that it reads the same in every
-    /// process: a family keeps its series in a hash map. A series' own lines, such as a histogram's sum, count and
-    /// buckets, keep their order.
-    fn by_labels(exposition: &str) -> String {
-        fn flush(out: &mut String, series: &mut Vec<(String, Vec<&str>)>) {
-            series.sort_by(|a, b| a.0.cmp(&b.0));
-            for (_, lines) in series.drain(..) {
-                for line in lines {
-                    out.push_str(line);
-                    out.push('\n');
-                }
-            }
+    /// An exposition with each family's series in the order of their labels, as a family keeps them in a hash map. The
+    /// lines of one series, such as a histogram's sum, count and buckets, keep their order.
+    fn sorted(exposition: &str) -> String {
+        // A sample's labels, without its bucket's `le`.
+        let labels = |sample: &&str| {
+            let set = sample.split_once('{').map_or("", |(_, rest)| rest);
+            let set = set.split_once('}').map_or(set, |(set, _)| set);
+            let kept: Vec<&str> = set.split(',').filter(|l| !l.starts_with("le=")).collect();
+            kept.join(",")
+        };
+        let mut lines: Vec<&str> = exposition.lines().collect();
+        for family in lines.split_mut(|line| line.starts_with('#')) {
+            family.sort_by_cached_key(labels);
         }
-        // A sample's labels without its bucket's `le`: the same for every line of one series.
-        fn labels(sample: &str) -> String {
-            let Some((_, rest)) = sample.split_once('{') else {
-                return String::new();
-            };
-            let set = rest.split_once('}').map_or(rest, |(set, _)| set);
-            set.split(',')
-                .filter(|label| !label.starts_with("le="))
-                .collect::<Vec<_>>()
-                .join(",")
-        }
-        let mut out = String::new();
-        let mut series: Vec<(String, Vec<&str>)> = Vec::new();
-        for line in exposition.lines() {
-            if line.starts_with('#') {
-                flush(&mut out, &mut series);
-                out.push_str(line);
-                out.push('\n');
-                continue;
-            }
-            let key = labels(line);
-            match series.last_mut() {
-                Some((last, lines)) if *last == key => lines.push(line),
-                _ => series.push((key, vec![line])),
-            }
-        }
-        flush(&mut out, &mut series);
-        out
+        lines.join("\n") + "\n"
     }
 
-    /// `metrics.txt` is the exposition of a gateway under the lifecycle policy before any traffic, every family the
-    /// gateway exports, its series in the order of their labels: every metric's name, type, help and labels, which
-    /// the dashboards' and alerts' checks (`ops/`) read. The families whose series are made by traffic (requests by
-    /// status, lifecycle events, and requests offered, admitted and ended by tenant) get one each, at zero.
-    /// `FLATSHARE_GATEWAY_WRITE_METRICS=1` writes it anew (`make metrics`).
+    fn assert_current(file: &str, registry: &Registry) {
+        let exposition = sorted(&render(registry));
+        assert_checked_in(
+            file,
+            &exposition,
+            "FLATSHARE_GATEWAY_WRITE_METRICS",
+            "metrics",
+        );
+    }
+
+    /// `metrics.txt`: a gateway under the lifecycle policy before any traffic, with every family it can export. The
+    /// families whose series traffic makes get one each, at zero, so that the file names them and their labels.
     #[test]
     fn the_checked_in_exposition_is_current() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("metrics.txt");
-        let metrics = Metrics::with_harness(&harness::Metrics::every());
-        // Requests by status and lifecycle events by type have no series before traffic, and a family without
-        // one is left out of the exposition: one of each at zero, so that the file names them and their labels.
-        create(
-            &metrics.requests,
-            RequestLabels {
-                tenant: None,
-                route: Route::Other.as_str(),
-                class: None,
-                status: 404,
-            },
+        let mut registry = registry();
+        let metrics = Metrics::new(&mut registry);
+        harness::register_every_family(&mut registry);
+        EngineSeries::new(&mut registry);
+        let agents = Whose {
+            tenant: Some("agents".into()),
+            route: Route::ChatCompletions.as_str(),
+            class: Some("background"),
+        };
+        let unknown = Whose {
+            tenant: None,
+            route: Route::Other.as_str(),
+            class: None,
+        };
+        let event = [
+            ("type", "turn_started"),
+            ("source", "client"),
+            ("duplicate", "false"),
+        ];
+        drop(
+            metrics
+                .requests
+                .get_or_create(&(unknown, [("status", 404)])),
         );
-        create(
-            &metrics.events,
-            EventLabels {
-                r#type: "turn_started",
-                source: "client",
-                duplicate: false,
-            },
-        );
-        let tenant = Some(Arc::from("agents"));
-        let (route, class) = (Route::ChatCompletions.as_str(), Some("background"));
-        create(
-            &metrics.offered,
-            OfferedLabels {
-                tenant: tenant.clone(),
-                route,
-                class,
-            },
-        );
-        create(
-            &metrics.admitted,
-            AdmittedLabels {
-                tenant: tenant.clone(),
-                route,
-                class,
-                admission: "policy",
-            },
-        );
-        create(
-            &metrics.terminal,
-            TerminalLabels {
-                tenant,
-                route,
-                class,
-                outcome: Outcome::Completed.as_str(),
-            },
-        );
-        let exposition = by_labels(&metrics.encode());
-        if std::env::var_os("FLATSHARE_GATEWAY_WRITE_METRICS").is_some() {
-            std::fs::write(&path, &exposition).unwrap();
-        }
-        let on_disk = std::fs::read_to_string(&path).unwrap_or_default();
-        assert!(
-            on_disk == exposition,
-            "{} is stale; write it anew with `make metrics`",
-            path.display()
-        );
+        drop(metrics.events.get_or_create(&event));
+        drop(metrics.offered.get_or_create(&agents));
+        let admission = [("admission", "policy")];
+        drop(metrics.admitted.get_or_create(&(agents.clone(), admission)));
+        let outcome = [("outcome", "completed")];
+        drop(metrics.terminal.get_or_create(&(agents, outcome)));
+        assert_current("metrics.txt", &registry);
     }
 
-    /// `metrics-nodes.txt` is what a gateway with `[[nodes]]` exports in place of the one engine's families, for two
-    /// nodes, before any traffic, its series in the order of their labels: the engine's readiness, state and canaries
-    /// by node under the same names, and the nodes' own families, which `ops/`'s checks read with `metrics.txt`.
-    /// `FLATSHARE_GATEWAY_WRITE_METRICS=1` writes it anew (`make metrics`).
+    /// `metrics-nodes.txt`: what a gateway with two `[[nodes]]` exports in place of the one engine's families, before
+    /// any traffic.
     #[test]
     fn the_checked_in_node_exposition_is_current() {
-        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("metrics-nodes.txt");
-        let nodes = crate::nodes::metrics::Metrics::new(&["phastform".into(), "gray".into()]);
-        let mut registry = Registry::with_prefix("flatshare_gateway");
-        nodes.register(&mut registry);
-        let mut text = String::new();
-        encode(&mut text, &registry).unwrap();
-        let exposition = by_labels(&text);
-        if std::env::var_os("FLATSHARE_GATEWAY_WRITE_METRICS").is_some() {
-            std::fs::write(&path, &exposition).unwrap();
-        }
-        let on_disk = std::fs::read_to_string(&path).unwrap_or_default();
-        assert!(
-            on_disk == exposition,
-            "{} is stale; write it anew with `make metrics`",
-            path.display()
-        );
-        // A gateway with nodes exports the nodes' families and not the one engine's unlabeled ones.
-        let gateway = Metrics::with_nodes(&nodes).encode();
-        assert!(gateway.contains("flatshare_gateway_node_ready{node=\"gray\"} 0"));
-        assert!(!gateway.contains("\nflatshare_gateway_node_ready 0"));
-        assert!(gateway.contains(
-            "flatshare_gateway_request_outcomes_total{class=\"realtime\",outcome=\"completed\"} 0"
-        ));
+        let mut registry = registry();
+        nodes::metrics::Metrics::new(&mut registry, &["phastform".into(), "gray".into()]);
+        assert_current("metrics-nodes.txt", &registry);
     }
 
     #[test]
-    fn each_resolved_series_is_its_familys_series_of_its_labels() {
-        // An update through a resolved handle shows under its labels, and only there: the indices follow the
-        // label sets' orders.
-        let metrics = Metrics::new();
+    fn an_update_shows_under_its_labels_and_only_there() {
+        let mut registry = registry();
+        let metrics = Metrics::new(&mut registry);
         metrics.outcome(SloClass::Background, Outcome::Shed);
         let usage = Usage {
             prompt: 3,
@@ -846,133 +566,31 @@ mod tests {
         let _active = metrics.stream_started(SloClass::Realtime);
         metrics.overhead(Route::Responses).observe(1e-4);
         metrics.request_body(Route::Completions, Duration::from_micros(10));
-        let text = metrics.encode();
-        let value = |series: &str| -> f64 {
-            text.lines()
-                .find_map(|line| line.strip_prefix(series)?.strip_prefix(' ')?.parse().ok())
-                .unwrap_or_else(|| panic!("no {series}"))
-        };
-        let changed = [
-            (
-                "flatshare_gateway_request_outcomes_total{class=\"background\",outcome=\"shed\"}",
-                1.0,
-            ),
-            (
-                "flatshare_gateway_usage_tokens_total{class=\"realtime\",kind=\"prompt\"}",
-                3.0,
-            ),
-            (
-                "flatshare_gateway_usage_tokens_total{class=\"realtime\",kind=\"completion\"}",
-                2.0,
-            ),
-            (
-                "flatshare_gateway_usage_tokens_total{class=\"realtime\",kind=\"cached\"}",
-                1.0,
-            ),
-            (
-                "flatshare_gateway_first_byte_seconds_count{class=\"interactive\"}",
-                1.0,
-            ),
-            (
-                "flatshare_gateway_duration_seconds_count{class=\"background\"}",
-                1.0,
-            ),
-            ("flatshare_gateway_streams_active{class=\"realtime\"}", 1.0),
-            (
-                "flatshare_gateway_overhead_seconds_count{route=\"/v1/responses\"}",
-                1.0,
-            ),
-            (
-                "flatshare_gateway_request_body_seconds_count{route=\"/v1/completions\"}",
-                1.0,
-            ),
-        ];
-        for (series, expected) in changed {
-            assert_eq!(value(series), expected, "{series}");
-        }
-        // Nothing else changed: the nine series above, and the sums of the four histograms among them.
-        let nonzero = text
+        metrics.upstream_error(UpstreamError::Body);
+        metrics.error_event(SloClass::Interactive, ErrorEvent::Draining);
+        let text = render(&registry);
+        let mut changed: Vec<&str> = text
             .lines()
             .filter(|line| !line.starts_with('#') && !line.contains("_bucket{"))
-            .filter(|line| {
-                line.rsplit(' ')
-                    .next()
-                    .is_some_and(|v| v != "0" && v != "0.0")
-            })
-            .filter(|line| !line.starts_with("flatshare_gateway_node_ready"))
-            .count();
-        assert_eq!(nonzero, changed.len() + 4, "{text}");
-    }
-
-    /// What a proxied request's metric bookkeeping costs (its upload, overhead, stream, offered, admitted, request,
-    /// terminal, outcome, service level, duration, first byte and usage), with one thread at it and with four at once.
-    /// `cargo test --release -p flatshare-gateway --lib metrics -- --ignored --nocapture` prints it.
-    #[test]
-    #[ignore = "a benchmark, for --release"]
-    fn what_a_requests_bookkeeping_costs() {
-        const N: u32 = 200_000;
-        let metrics = Metrics::new();
-        let tenant: Arc<str> = "agents".into();
-        let usage = Usage {
-            prompt: 512,
-            completion: 21,
-            cached: 448,
-        };
-        let class = SloClass::Interactive;
-        let route = Route::ChatCompletions;
-        let request = || {
-            metrics.offered(Some(&tenant), route, Some(class));
-            metrics.request_body(route, Duration::from_micros(3));
-            metrics.admitted(Some(&tenant), route, Some(class), false);
-            metrics.overhead(route).observe(30e-6);
-            drop(metrics.stream_started(class));
-            metrics.request(Some(&tenant), route, Some(class), 200);
-            metrics.terminal(Some(&tenant), route, Some(class), Outcome::Completed);
-            metrics.outcome(class, Outcome::Completed);
-            metrics.sli(class, true);
-            metrics.duration(class, Duration::from_micros(80));
-            metrics.first_byte(class, Duration::from_micros(70));
-            metrics.usage(class, &usage);
-        };
-        for threads in [1, 4] {
-            let start = std::time::Instant::now();
-            std::thread::scope(|scope| {
-                for _ in 0..threads {
-                    scope.spawn(|| (0..N).for_each(|_| request()));
-                }
-            });
-            let ns = start.elapsed().as_nanos() as f64 / f64::from(N);
-            println!(
-                "a request's metric bookkeeping, {threads} thread(s) at once: {ns:.0} ns each"
-            );
-        }
-    }
-
-    #[test]
-    fn series_sort_by_their_labels_and_keep_their_own_lines_in_order() {
-        let exposition = "# HELP h A histogram.\n# TYPE h histogram\n\
-            h_sum{class=\"b\"} 0\nh_count{class=\"b\"} 0\nh_bucket{le=\"1.0\",class=\"b\"} 0\n\
-            h_bucket{le=\"+Inf\",class=\"b\"} 0\n\
-            h_sum{class=\"a\"} 0\nh_count{class=\"a\"} 0\nh_bucket{le=\"1.0\",class=\"a\"} 0\n\
-            h_bucket{le=\"+Inf\",class=\"a\"} 0\n\
-            # HELP c A counter.\n# TYPE c counter\nc_total 0\n# EOF\n";
-        let sorted = by_labels(exposition);
-        let lines: Vec<&str> = sorted.lines().collect();
+            .filter(|line| !line.contains("_sum{") && !line.ends_with(" 0"))
+            .map(|line| line.trim_start_matches("flatshare_gateway_"))
+            .collect();
+        changed.sort_unstable();
         assert_eq!(
-            lines[2..6].iter().map(|l| &l[..5]).collect::<Vec<_>>(),
-            ["h_sum", "h_cou", "h_buc", "h_buc"]
-        );
-        assert!(lines[2].ends_with("{class=\"a\"} 0") && lines[6].ends_with("{class=\"b\"} 0"));
-        assert_eq!(lines[4], "h_bucket{le=\"1.0\",class=\"a\"} 0");
-        assert_eq!(
-            &lines[10..],
+            changed,
             [
-                "# HELP c A counter.",
-                "# TYPE c counter",
-                "c_total 0",
-                "# EOF"
+                "duration_seconds_count{class=\"background\"} 1",
+                "error_events_total{class=\"interactive\",type=\"draining\"} 1",
+                "first_byte_seconds_count{class=\"interactive\"} 1",
+                "overhead_seconds_count{route=\"/v1/responses\"} 1",
+                "request_body_seconds_count{route=\"/v1/completions\"} 1",
+                "request_outcomes_total{class=\"background\",outcome=\"shed\"} 1",
+                "streams_active{class=\"realtime\"} 1",
+                "upstream_errors_total{kind=\"body\"} 1",
+                "usage_tokens_total{class=\"realtime\",kind=\"cached\"} 1",
+                "usage_tokens_total{class=\"realtime\",kind=\"completion\"} 2",
+                "usage_tokens_total{class=\"realtime\",kind=\"prompt\"} 3",
             ]
         );
-        assert_eq!(by_labels(&sorted), sorted);
     }
 }

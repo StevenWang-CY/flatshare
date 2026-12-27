@@ -1,8 +1,8 @@
 //! Lifecycle events: what tells the control plane when a session will next need its KV.
 //!
-//! One schema serves every workload (ADR-0002). The gateway's lifecycle policy follows the voice sessions' turns by
-//! their events, which time its KV headroom and its critical window; the agents' events are recorded, and nothing
-//! acts on them. Trusted clients post them to `POST /v1/events`, idempotent by `(tenant, source, event_id)`; the
+//! One schema serves every workload. The gateway's lifecycle policy follows the voice sessions' turns by their
+//! events, which time its KV headroom and its critical window; the agents' events are recorded, and nothing acts on
+//! them. Trusted clients post them to `POST /v1/events`, idempotent by `(tenant, source, event_id)`; the
 //! control plane infers none from the traffic it proxies.
 //!
 //! On the wire an event is one flat JSON object; `type` selects the variant and its fields:

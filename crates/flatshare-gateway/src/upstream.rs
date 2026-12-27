@@ -1,10 +1,8 @@
-//! The engine, as the gateway reaches it: one pooled HTTP/1.1 client over TCP or the engine's Unix socket, and
-//! whether its requests go to it.
+//! The gateway's side of an engine, or of a node's speech server: one pooled HTTP/1.1 client over TCP or a Unix socket,
+//! and whether requests go to it.
 //!
-//! The engine starts ready. A request that finds it broken starts a probe of its `/health` ([`recover`]): at once,
-//! then every [`RECOVERY_PROBE`] until it answers. While the probe fails the engine is not ready, and its requests
-//! are answered 503 without going upstream; the probe that answers makes it ready again. `GET /ready` asks the same
-//! `/health`, sharing concurrent probes ([`Upstream::answers`]).
+//! An engine starts ready. A request that finds it broken starts a probe of its `/health` ([`recover`]), and while that
+//! fails, the engine is not ready: its requests get 503 at once, or go to another node.
 
 use std::convert::Infallible;
 use std::future::Future;
@@ -35,27 +33,23 @@ use tokio::time::MissedTickBehavior;
 use crate::config::UpstreamAddr;
 use crate::engine::Engine;
 
-/// How often the engine is probed while a request has found it broken, and the `Retry-After` of the requests
-/// answered meanwhile.
-pub(crate) const RECOVERY_PROBE: Duration = Duration::from_secs(1);
+/// How often a broken engine is probed.
+const RECOVERY_PROBE: Duration = Duration::from_secs(1);
 
-/// The engine: its pooled HTTP/1.1 client, over TCP or its Unix socket, and whether its requests go to it.
 #[derive(Debug)]
 pub(crate) struct Upstream {
     pool: Pool,
     addr: UpstreamAddr,
     /// The authority of the requests' URIs: the engine's `host:port`, or `localhost` on a socket.
     authority: Authority,
-    /// Whether its requests go to it. It starts ready; a request that finds it broken starts its probe
-    /// ([`recover`]), and until its `/health` answers, its requests are answered 503 without going upstream.
     ready: AtomicBool,
     /// Whether [`recover`] runs.
     recovering: AtomicBool,
-    /// `flatshare_gateway_node_ready`: 1 while it is ready.
+    /// 1 while it is ready.
     ready_gauge: Gauge,
     /// Completion time and result of the last readiness check.
     readiness: Mutex<Option<(Instant, bool)>>,
-    /// Its node's name, for the log lines of its readiness; `None` for a gateway's one upstream.
+    /// Its node's name, for its log lines.
     node: Option<Arc<str>>,
 }
 
@@ -75,7 +69,7 @@ impl Pool {
     }
 }
 
-/// Connects to one Unix socket whatever the URI: the engine's, or a tunnel's on this host.
+/// Connects to one Unix socket whatever the URI.
 #[derive(Clone, Debug)]
 struct UnixConnector(Arc<Path>);
 
@@ -95,10 +89,13 @@ impl tower_service::Service<Uri> for UnixConnector {
 }
 
 impl Upstream {
-    /// A client that keeps idle connections for `idle_timeout`. The engine closes idle connections after its
-    /// keep-alive, and a request sent on a connection it is closing fails, so the gateway must let go first.
-    /// `ready_gauge` says whether its requests go to it.
-    pub fn new(addr: UpstreamAddr, idle_timeout: Duration, ready_gauge: Gauge) -> Self {
+    /// A client that keeps idle connections for `idle_timeout`.
+    pub fn new(
+        addr: UpstreamAddr,
+        idle_timeout: Duration,
+        ready_gauge: Gauge,
+        node: Option<Arc<str>>,
+    ) -> Self {
         let builder = || {
             let mut builder = Client::builder(TokioExecutor::new());
             builder
@@ -127,26 +124,20 @@ impl Upstream {
             recovering: AtomicBool::new(false),
             ready_gauge,
             readiness: Mutex::new(None),
-            node: None,
+            node,
         }
-    }
-
-    /// The same, for the engine or a speech server of the node `node`, which its log lines name.
-    pub fn of_node(mut self, node: Arc<str>) -> Self {
-        self.node = Some(node);
-        self
     }
 
     pub fn addr(&self) -> &UpstreamAddr {
         &self.addr
     }
 
-    /// Whether its requests go to it.
+    /// Whether requests go to it.
     pub fn ready(&self) -> bool {
         self.ready.load(Ordering::Relaxed)
     }
 
-    /// Records whether its `/health` answers, logging a change; returns whether it changed.
+    /// Records whether its `/health` answers, and returns whether that changed.
     fn set_ready(&self, ready: bool) -> bool {
         self.ready_gauge.set(i64::from(ready));
         if self.ready.swap(ready, Ordering::Relaxed) == ready {
@@ -190,17 +181,20 @@ impl Upstream {
         self.pool.request(request)
     }
 
+    fn get(&self, path: &'static str) -> ResponseFuture {
+        let request = http::Request::get(self.uri(PathAndQuery::from_static(path)))
+            .body(UpstreamBody::empty())
+            .expect("a GET with a valid URI is a valid request");
+        self.request(request)
+    }
+
     /// The engine's own `GET /metrics`, read in full within `timeout`, with its status and content type.
     pub async fn metrics(&self, timeout: Duration) -> Result<Response, String> {
         // vLLM's exposition with its KV cache histograms is a few hundred kilobytes.
         const LIMIT: usize = 16 << 20;
-        let uri = self.uri(PathAndQuery::from_static("/metrics"));
-        let request = http::Request::get(uri)
-            .body(UpstreamBody::empty())
-            .expect("a GET with a valid URI is a valid request");
         let read = async {
             let response = self
-                .request(request)
+                .get("/metrics")
                 .await
                 .map_err(|err| format!("the engine's /metrics failed: {}", causes(&err)))?;
             let (parts, body) = response.into_parts();
@@ -225,19 +219,14 @@ impl Upstream {
 
     /// Whether the engine's `/health` answers with success within `timeout`.
     pub async fn healthy(&self, timeout: Duration) -> bool {
-        let uri = self.uri(PathAndQuery::from_static("/health"));
-        let request = http::Request::get(uri)
-            .body(UpstreamBody::empty())
-            .expect("a GET with a valid URI is a valid request");
         matches!(
-            tokio::time::timeout(timeout, self.request(request)).await,
+            tokio::time::timeout(timeout, self.get("/health")).await,
             Ok(Ok(response)) if response.status().is_success()
         )
     }
 
-    /// Concurrent readiness requests share one probe and its result. A new
-    /// request after a failure retries immediately. Waiting for another probe
-    /// counts against the same deadline as contacting the engine.
+    /// Whether its `/health` has answered within `window`, or does now, within as long. Concurrent calls share one
+    /// probe and its result, and a call after a failure asks again at once.
     pub async fn answers(&self, window: Duration) -> bool {
         let asked = Instant::now();
         let Ok(mut last) = tokio::time::timeout(window, self.readiness.lock()).await else {
@@ -254,10 +243,9 @@ impl Upstream {
     }
 }
 
-/// Probes the engine's `/health` after a request found it broken: at once, and every [`RECOVERY_PROBE`] until it
-/// answers. A failed probe makes it not ready, so that its requests are answered 503 without going upstream (a node's
-/// are placed on another node), and the probe that answers makes it ready again and ends the task. One request that
-/// fails on an engine that serves (a connection that broke) makes no request wait: the first probe answers.
+/// Probes an engine's `/health` after a request found it broken: at once, and every [`RECOVERY_PROBE`] until it
+/// answers. Only a failed probe makes the engine not ready, so a connection that broke on an engine that serves turns
+/// no request away.
 pub(crate) async fn recover(engine: Weak<Engine>) {
     let mut ticks = tokio::time::interval(RECOVERY_PROBE);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Delay);
@@ -291,9 +279,8 @@ pub(crate) fn causes(err: &(dyn std::error::Error + 'static)) -> String {
     message
 }
 
-/// The body of an upstream request. Its first poll happens when hyper writes the request to a pooled
-/// connection, which is where the gateway's overhead for the request ends; it started when the client's body
-/// was complete.
+/// The body of an upstream request. hyper first polls it as it writes the request to a pooled connection, which is
+/// where the gateway's overhead for the request ends.
 #[derive(Debug)]
 pub(crate) struct UpstreamBody {
     data: Option<Bytes>,
@@ -316,7 +303,7 @@ impl UpstreamBody {
         }
     }
 
-    /// The body `data`, which times nothing: the gateway's own requests', the canary's.
+    /// The body of a request of the gateway's own, which times nothing.
     pub fn plain(data: Bytes) -> Self {
         Self {
             data: Some(data),
@@ -324,8 +311,7 @@ impl UpstreamBody {
         }
     }
 
-    /// The same bytes, to send again after a preemption dropped the attempt: the first attempt observed the
-    /// overhead.
+    /// The same bytes, for a second attempt: the first one observed the overhead.
     pub fn again(&self) -> Self {
         Self {
             data: self.data.clone(),

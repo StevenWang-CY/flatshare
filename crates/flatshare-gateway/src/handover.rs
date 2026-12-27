@@ -1,52 +1,45 @@
-//! A reload without a gap: on SIGHUP the gateway starts its successor, from the binary at its own path and with
-//! its own arguments (so from the build and the configuration on disk now), with its listening sockets from fd 3
-//! on (`LISTEN_FDS`, as systemd passes them) and `FLATSHARE_GATEWAY_PREDECESSOR` naming it. The successor takes the
-//! sockets instead of binding, tells systemd that it is the unit's main process and ready (`MAINPID=`, `READY=1`;
-//! the unit's `NotifyAccess=all` lets a process other than the main one say so), and sends SIGTERM to its
-//! predecessor, which stops accepting and drains as for a stop. Both accept on the same sockets until then, so no
-//! connection is refused or waits. A successor that exits, or is not ready within [`TIMEOUT`], changes nothing:
-//! the predecessor serves on.
+//! A reload without a gap. On SIGHUP the gateway starts its successor, from the binary at its own path and with its own
+//! arguments, so from the build and the configuration on disk now, and hands it copies of the listening sockets as
+//! systemd passes them (`LISTEN_FDS`). The successor takes the sockets instead of binding, tells systemd that it is the
+//! unit's main process and ready, and sends SIGTERM to its predecessor, which drains as for a stop. Both accept on the
+//! same sockets until then, so no connection is refused. A successor that exits, or is not ready within [`TIMEOUT`],
+//! changes nothing: the predecessor serves on.
 //!
-//! The successor also finds the path of its predecessor's ledger in its environment (`FLATSHARE_GATEWAY_LEDGER`): what
-//! the predecessor holds on the engine, which the successor counts with its own until the predecessor exits
-//! ([`crate::ledger`]). As the predecessor drains it admits nothing more, and the successor waits for it to say so,
-//! [`CLOSE_WAIT`] at most, before it serves.
+//! The successor counts what its predecessor still holds on the engine ([`crate::ledger`]), and waits, for
+//! [`CLOSE_WAIT`] at most, for the predecessor to admit nothing more before it serves.
 //!
-//! The predecessor watches its successor only until it takes over, and never reaps it after that: once the
-//! predecessor exits, the service manager, a subreaper, adopts the successor and reaps it when it exits. That does
-//! not make systemd count it as a main process it can watch: the successor was not its child when it said
-//! `MAINPID=`, and systemd 249 keeps that against it, so a stop would send it SIGKILL at once instead of waiting
-//! for its drain. The unit's `ExecStop` waits instead (`deploy/bin/flatshare-gateway-stop`).
+//! systemd does not watch a main process that was never its child: a stop would send the successor SIGKILL at once. The
+//! unit's `ExecStop` waits for the drain instead (`deploy/bin/flatshare-gateway-stop`).
 
 use std::io;
 use std::os::fd::{OwnedFd, RawFd};
-use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus};
+use std::path::Path;
+use std::process::{Child, Command};
 use std::time::Duration;
 
 use command_fds::{CommandFdExt, FdMapping};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use tokio::signal::unix::{SignalKind, signal};
+use tokio::time::Instant;
 
 use crate::ledger::Ledger;
+use crate::server::Server;
 use crate::systemd;
 
 /// How long a successor has to take over.
-pub const TIMEOUT: Duration = Duration::from_secs(10);
-
-/// The environment variable that tells a successor which process started it.
-const PREDECESSOR: &str = "FLATSHARE_GATEWAY_PREDECESSOR";
-
-/// The environment variable that tells a successor where its predecessor's ledger is.
-const LEDGER: &str = "FLATSHARE_GATEWAY_LEDGER";
+const TIMEOUT: Duration = Duration::from_secs(10);
 
 /// How long a successor waits, before it serves, for its predecessor to say that it admits nothing more: it does so as
 /// soon as it reads the successor's SIGTERM.
-pub const CLOSE_WAIT: Duration = Duration::from_secs(2);
+const CLOSE_WAIT: Duration = Duration::from_secs(2);
 
 /// How often the predecessor looks whether its successor exited before taking over.
 const POLL: Duration = Duration::from_millis(50);
+
+/// The environment variables that tell a successor which process started it, and where that one's ledger is.
+const PREDECESSOR: &str = "FLATSHARE_GATEWAY_PREDECESSOR";
+const LEDGER: &str = "FLATSHARE_GATEWAY_LEDGER";
 
 /// The signals that end a gateway or reload it, installed before anything binds so that an early one still counts.
 #[derive(Debug)]
@@ -78,78 +71,74 @@ pub enum Stopped {
 }
 
 /// The process that started this one by a reload, while it is still this process's parent.
-pub fn predecessor() -> Option<u32> {
+fn predecessor() -> Option<i32> {
     let pid: u32 = std::env::var(PREDECESSOR).ok()?.parse().ok()?;
-    (std::os::unix::process::parent_id() == pid).then_some(pid)
+    let parent = std::os::unix::process::parent_id();
+    i32::try_from(pid).ok().filter(|_| parent == pid)
 }
 
-/// The path of the predecessor's ledger, for a successor that [`predecessor`] names.
-pub fn ledger() -> Option<PathBuf> {
-    std::env::var_os(LEDGER).map(PathBuf::from)
+/// Says that `server`, whose listeners queue connections from now on, is ready to serve: to systemd, and in a reload to
+/// the predecessor, which then drains. Returns once a predecessor admits nothing more.
+pub async fn ready(server: &Server) {
+    let Some(predecessor) = predecessor() else {
+        if let Err(err) = systemd::notify("READY=1") {
+            tracing::warn!(error = %err, "cannot say that the gateway is ready");
+        }
+        return;
+    };
+    // Followed before the predecessor is relieved, so that what it holds counts from the first request on.
+    let mut followed = None;
+    if let Some(path) = std::env::var_os(LEDGER) {
+        let path = Path::new(&path);
+        match server.follow(path).await {
+            Ok(ledger) => followed = Some(ledger),
+            Err(err) => tracing::warn!(
+                path = %path.display(),
+                error = %err,
+                "cannot read the predecessor's ledger; its requests will not count"
+            ),
+        }
+    }
+    let relieved = systemd::notify(&format!("MAINPID={}\nREADY=1", std::process::id()))
+        .and_then(|()| Ok(kill(Pid::from_raw(predecessor), Signal::SIGTERM)?));
+    match relieved {
+        Ok(()) => tracing::info!(predecessor, "took over the listening sockets"),
+        Err(err) => tracing::warn!(error = %err, "cannot say that the gateway is ready"),
+    }
+    if let Some(mut followed) = followed
+        && tokio::time::timeout(CLOSE_WAIT, followed.closed())
+            .await
+            .is_err()
+    {
+        tracing::warn!(
+            wait_s = CLOSE_WAIT.as_secs_f64(),
+            "the predecessor did not say in time that it admits nothing more; serving anyway"
+        );
+    }
 }
 
-/// Takes over from `predecessor`: tells systemd that this process is the unit's main one and ready, and then
-/// relieves the predecessor (SIGTERM), which drains.
-pub fn take_over(predecessor: u32) -> io::Result<()> {
-    systemd::notify(&format!("MAINPID={}\nREADY=1", std::process::id()))?;
-    let pid = i32::try_from(predecessor).map_err(io::Error::other)?;
-    kill(Pid::from_raw(pid), Signal::SIGTERM)?;
-    Ok(())
-}
-
-/// Serves the signals until the gateway is to drain: SIGTERM or SIGINT. Each SIGHUP starts a successor on
-/// `listeners` (the gateway's listening sockets, in configuration order), with a channel to the gateway's `ledger`,
-/// unless one is starting already.
+/// Serves the signals until the gateway is to drain: SIGTERM or SIGINT. Each SIGHUP starts a successor on `listeners`,
+/// with a channel to the gateway's `ledger`, unless one is starting already.
 pub async fn until_stopped(
     mut signals: Signals,
     listeners: Vec<OwnedFd>,
     ledger: Ledger,
 ) -> Stopped {
-    let mut successor: Option<(Child, tokio::time::Instant)> = None;
+    let mut successor: Option<(Child, Instant)> = None;
     let mut poll = tokio::time::interval(POLL);
     loop {
         tokio::select! {
             biased;
             _ = signals.terminate.recv() => break,
             _ = signals.interrupt.recv() => break,
-            _ = signals.hangup.recv() => {
-                if let Some((child, _)) = &successor {
+            _ = signals.hangup.recv() => match &successor {
+                Some((child, _)) => {
                     tracing::warn!(successor = child.id(), "reload: a successor is starting already");
-                    continue;
                 }
-                // With no ledger the reload goes on, but the successor's bounds and policy count only its own requests.
-                let path = ledger
-                    .open(TIMEOUT)
-                    .inspect_err(|err| tracing::warn!(error = %err, "reload: cannot open the ledger for the successor"))
-                    .ok();
-                match spawn(&listeners, path.as_deref()) {
-                    Ok(child) => {
-                        tracing::info!(successor = child.id(), "reload: started a successor on the listening sockets");
-                        successor = Some((child, tokio::time::Instant::now() + TIMEOUT));
-                    }
-                    Err(err) => tracing::error!(error = %err, "reload failed: cannot start a successor; serving on"),
-                }
-            }
+                None => successor = start(&listeners, &ledger),
+            },
             _ = poll.tick(), if successor.is_some() => {
-                if let Some((child, deadline)) = &mut successor {
-                    if let Some(status) = exited(child) {
-                        tracing::error!(
-                            successor = child.id(),
-                            status = %status,
-                            "reload failed: the successor exited before it took over; serving on"
-                        );
-                        successor = None;
-                    } else if tokio::time::Instant::now() >= *deadline {
-                        tracing::error!(
-                            successor = child.id(),
-                            timeout_s = TIMEOUT.as_secs_f64(),
-                            "reload failed: the successor did not take over in time; stopped it; serving on"
-                        );
-                        let _ = child.kill();
-                        let _ = child.wait();
-                        successor = None;
-                    }
-                }
+                successor = successor.and_then(|(child, deadline)| still_starting(child, deadline));
             }
         }
     }
@@ -166,13 +155,54 @@ pub async fn until_stopped(
     }
 }
 
-/// The successor's exit status, if it has exited: it is reaped, as a process that never took over may be.
-fn exited(child: &mut Child) -> Option<ExitStatus> {
-    child.try_wait().ok().flatten()
+/// Starts a successor, and says until when it may take over.
+fn start(listeners: &[OwnedFd], ledger: &Ledger) -> Option<(Child, Instant)> {
+    // With no ledger the reload goes on, but the successor's bounds and policy count only its own requests.
+    let ledger = ledger
+        .open(TIMEOUT)
+        .inspect_err(
+            |err| tracing::warn!(error = %err, "reload: cannot open the ledger for the successor"),
+        )
+        .ok();
+    match spawn(listeners, ledger.as_deref()) {
+        Ok(child) => {
+            tracing::info!(
+                successor = child.id(),
+                "reload: started a successor on the listening sockets"
+            );
+            Some((child, Instant::now() + TIMEOUT))
+        }
+        Err(err) => {
+            tracing::error!(error = %err, "reload failed: cannot start a successor; serving on");
+            None
+        }
+    }
 }
 
-/// Starts a successor from this process's binary path and arguments, with `listeners` from fd 3 on and the path of
-/// the gateway's ledger.
+/// The successor, unless it exited or its `deadline` to take over passed: then it is reaped, and the gateway serves on.
+fn still_starting(mut child: Child, deadline: Instant) -> Option<(Child, Instant)> {
+    if let Ok(Some(status)) = child.try_wait() {
+        tracing::error!(
+            successor = child.id(),
+            status = %status,
+            "reload failed: the successor exited before it took over; serving on"
+        );
+        return None;
+    }
+    if Instant::now() < deadline {
+        return Some((child, deadline));
+    }
+    tracing::error!(
+        successor = child.id(),
+        timeout_s = TIMEOUT.as_secs_f64(),
+        "reload failed: the successor did not take over in time; stopped it; serving on"
+    );
+    let _ = child.kill();
+    let _ = child.wait();
+    None
+}
+
+/// Starts a process from this one's binary path and arguments, with `listeners` from fd 3 on.
 fn spawn(listeners: &[OwnedFd], ledger: Option<&Path>) -> io::Result<Child> {
     let mut args = std::env::args_os();
     let program = args

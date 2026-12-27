@@ -1,16 +1,13 @@
-//! The relay of a response: a pump task reads the upstream body into a bounded channel, and the client's response
-//! body reads the channel.
+//! The relay of a response: a pump task reads the upstream body into a bounded channel, and the client's response body
+//! reads the channel.
 //!
-//! The channel is the backpressure: when it is full, the pump stops reading the upstream, and if it stays full for
-//! the stall timeout the pump aborts both sides. When the client goes away, its body (the receiver) is dropped, the
-//! pump sees the channel close at once and drops the upstream body, which closes the upstream connection; vLLM
-//! aborts a request whose client disconnects. The pump also ends the response when the admission policy sheds the
-//! request, at a drain's cut for a background one, and when one of the request's deadlines passes: its first content
-//! by its first-content deadline, each later frame within the idle timeout of the pump's turning back to the upstream,
-//! and the whole response by its total ([`crate::deadline`]). A response cut short never ends cleanly: the client's
-//! body ends with an error, after the error event of vLLM's own streams on an event stream. At a passed deadline, and
-//! when the upstream breaks, the pump lets the upstream go before that event waits, up to the stall timeout, for room
-//! in a slow client's channel, so that the engine's request ends with the deadline and not a stall timeout later.
+//! The channel is the backpressure: while it is full the pump does not read the upstream, and if it stays full for the
+//! stall timeout the pump ends both sides. A client that goes away drops its body, the pump sees the channel close and
+//! drops the upstream body, and vLLM aborts a request whose connection closes. The pump also ends the response at the
+//! request's deadlines, at a drain's cut, and when the admission policy sheds the request.
+//!
+//! A response cut short never ends cleanly: the client's body ends with an error, on an event stream after an error
+//! event. The upstream is let go before that event waits for room in a slow client's channel.
 
 use std::pin::Pin;
 use std::sync::Arc;
@@ -20,236 +17,222 @@ use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use bytes::Bytes;
-use http::HeaderMap;
-use http::header::CONTENT_TYPE;
 use http_body::Frame;
 use http_body_util::BodyExt;
 use hyper::body::Incoming;
+use tokio::sync::mpsc;
 use tokio::sync::mpsc::error::TrySendError;
-use tokio::sync::{mpsc, watch};
 
-use crate::deadline::{Deadlines, Timeout};
-use crate::drain::{self, drain_message};
+use crate::deadline::Deadlines;
+use crate::drain::Cut;
 use crate::exchange::Exchange;
 use crate::harness::Ticket;
-use crate::state::Shared;
 use crate::types::{ErrorEvent, Outcome, UpstreamError};
 use crate::upstream::causes;
 use crate::usage::Scanner;
 
-/// Starts relaying the upstream body of a response with `headers` to the client, and returns the client's body.
-/// `first` is the response's first frame when it was read before the client was answered (preempt-resubmit). An
-/// admitted request's `ticket` goes with the relay and is given back when it ends; `cut` is what a request of a
-/// class that a drain cuts waits on.
-pub(crate) fn start(
-    shared: &Shared,
-    headers: &HeaderMap,
-    upstream: Incoming,
-    first: Option<Bytes>,
-    ex: Exchange,
-    ticket: Option<Ticket>,
-    cut: Option<watch::Receiver<bool>>,
-) -> Body {
-    let mut scanner = Scanner::for_content_type(headers.get(CONTENT_TYPE));
-    let (frames, receiver) = mpsc::channel(shared.stream_buffer_frames);
-    if let Some(first) = first {
-        scanner.feed(&first);
-        frames
-            .try_send(first)
-            .expect("a new channel has room for a frame");
+/// The relay of one request's response.
+pub(crate) struct Relay<B = Incoming> {
+    /// The response's body.
+    pub upstream: B,
+    pub scanner: Scanner,
+    pub ex: Exchange,
+    pub deadlines: Deadlines,
+    pub cut: Cut,
+    /// The request's place at the admission point, given back when the response ends.
+    pub ticket: Option<Ticket>,
+    /// How long the client's channel may stay full.
+    pub stall_timeout: Duration,
+}
+
+impl Relay {
+    /// Starts the relay, and returns the client's body: a channel of `frames`. `first` is the response's first frame if
+    /// it was read before the client was answered.
+    pub fn start(mut self, first: Option<Bytes>, frames: usize) -> Body {
+        let (sender, receiver) = mpsc::channel(frames);
+        if let Some(first) = first {
+            self.scanner.feed(&first);
+            sender
+                .try_send(first)
+                .expect("a new channel has room for a frame");
+        }
+        let aborted = Arc::new(AtomicBool::new(false));
+        tokio::spawn(self.run(sender, Arc::clone(&aborted)));
+        Body::new(ClientBody {
+            frames: receiver,
+            aborted,
+            unflushed: false,
+        })
     }
-    let aborted = Arc::new(AtomicBool::new(false));
-    let pump = Pump {
-        upstream: Some(upstream),
-        frames,
-        aborted: Arc::clone(&aborted),
-        ex,
-        scanner,
-        stall_timeout: shared.stall_timeout,
-        sheddable: ticket.as_ref().is_some_and(Ticket::sheddable),
-        ticket,
-        cut,
-        grace: shared.drain.grace,
-    };
-    tokio::spawn(pump.run());
-    Body::new(ClientBody {
-        frames: receiver,
-        aborted,
-        unflushed: false,
-    })
 }
 
-/// The task that reads one upstream body into the client's channel: hyper's [`Incoming`] when serving, a body of the
-/// tests' own in the unit tests below.
-struct Pump<B = Incoming> {
-    /// The upstream body, held while the response lasts; let go before the error event waits for the client when a
-    /// deadline passes or the upstream breaks.
-    upstream: Option<B>,
-    frames: mpsc::Sender<Bytes>,
-    /// Set before the pump stops on a stall, a passed deadline, an upstream error, a shed or a drain's cut.
-    aborted: Arc<AtomicBool>,
-    ex: Exchange,
-    scanner: Scanner,
-    stall_timeout: Duration,
-    ticket: Option<Ticket>,
-    /// Whether the admission policy may shed the request.
-    sheddable: bool,
-    /// What the request waits on for a drain's cut, and the grace it had.
-    cut: Option<watch::Receiver<bool>>,
-    grace: Duration,
-}
-
-impl<B> Pump<B>
+impl<B> Relay<B>
 where
     B: http_body::Body<Data = Bytes> + Unpin,
     B::Error: std::error::Error + 'static,
 {
-    /// Relays until either side ends, until the admission policy sheds the request, or until a drain's cut ends a
-    /// background one.
-    async fn run(mut self) {
-        let _active = self
-            .ex
-            .resolved
-            .class
-            .map(|class| self.ex.metrics().stream_started(class));
-        let deadlines = self.ex.resolved.deadlines;
-        let outcome = loop {
-            // The first content by the request's deadline for it, every frame after within the idle timeout.
-            let (deadline, timeout) =
-                next_deadline(deadlines.as_ref(), self.ex.first_byte.is_some());
+    /// Relays the response into the `client`'s channel and ends both sides. `aborted` is set before the channel closes
+    /// on a response cut short.
+    async fn run(mut self, client: mpsc::Sender<Bytes>, aborted: Arc<AtomicBool>) {
+        let _active = self.ex.class.map(|c| self.ex.metrics.stream_started(c));
+        let end = self.pump(&client).await;
+        let Self {
+            upstream,
+            scanner,
+            mut ex,
+            ticket,
+            stall_timeout,
+            ..
+        } = self;
+        // An unfinished body closes its connection when dropped, which aborts the engine's request: before the event
+        // waits for the client.
+        drop(upstream);
+        if let (Some(event), Some(error), true) = (end.event, &end.error, scanner.is_events()) {
+            let frame = error_event(event, error, scanner.at_event_boundary());
+            let sent = match event {
+                // A drain does not wait for a client that stopped reading.
+                ErrorEvent::Draining => client.try_send(frame).is_ok(),
+                ErrorEvent::Upstream | ErrorEvent::Timeout => {
+                    let sent = tokio::time::timeout(stall_timeout, client.send(frame)).await;
+                    matches!(sent, Ok(Ok(())))
+                }
+            };
+            if let (true, Some(class)) = (sent, ex.class) {
+                ex.metrics.error_event(class, event);
+            }
+        }
+        if !matches!(end.outcome, Outcome::Completed | Outcome::Cancelled) {
+            aborted.store(true, Ordering::Release);
+        }
+        drop(client);
+        ex.summary = scanner.finish();
+        ex.error = end.error;
+        // The request leaves the admission point once its upstream connection is gone.
+        if let Some(mut ticket) = ticket {
+            ticket.prompt_tokens = ex.summary.usage.map(|usage| usage.prompt);
+        }
+        ex.finish(end.outcome);
+    }
+
+    /// Relays frame by frame until something ends the response.
+    async fn pump(&mut self, client: &mpsc::Sender<Bytes>) -> End {
+        loop {
+            let (deadline, timeout) = if self.ex.first_byte.is_none() {
+                self.deadlines.first_frame()
+            } else {
+                self.deadlines.next_frame(Instant::now())
+            };
             let frame = tokio::select! {
                 biased;
-                () = self.frames.closed() => break Outcome::Cancelled,
-                () = shed(&mut self.ticket), if self.sheddable => break Outcome::Shed,
-                () = drain::cut(&mut self.cut) => {
-                    self.end_with(ErrorEvent::Draining, drain_message(self.grace)).await;
-                    break Outcome::Drained;
+                () = client.closed() => return End::of(Outcome::Cancelled),
+                () = shed(&mut self.ticket) => return End::of(Outcome::Shed),
+                () = self.cut.passed() => {
+                    return End::with(ErrorEvent::Draining, Outcome::Drained, self.cut.message());
                 }
-                () = sleep_until(deadline) => {
-                    self.ex.metrics().upstream_error(UpstreamError::Timeout);
-                    // The engine's request ends with its deadline, not after the error event's wait for the client.
-                    drop(self.upstream.take());
-                    let message = deadlines.map(|d| d.message(timeout)).unwrap_or_default();
-                    self.end_with(ErrorEvent::Timeout, message).await;
-                    break Outcome::timeout(timeout);
+                () = tokio::time::sleep_until(deadline.into()) => {
+                    self.ex.metrics.upstream_error(UpstreamError::Timeout);
+                    let message = self.deadlines.message(timeout);
+                    return End::with(ErrorEvent::Timeout, Outcome::timeout(timeout), message);
                 }
-                frame = self.upstream.as_mut().expect("held until the response ends").frame() => frame,
+                frame = self.upstream.frame() => frame,
             };
             let data = match frame {
-                None => break Outcome::Completed,
-                Some(Err(err)) => {
-                    self.ex.metrics().upstream_error(UpstreamError::Body);
-                    // With [[nodes]], a node whose stream broke off is probed at once: its engine may be gone.
-                    self.ex.broke();
-                    let message = format!("the upstream stream broke off: {}", causes(&err));
-                    drop(self.upstream.take());
-                    self.end_with(ErrorEvent::Upstream, message).await;
-                    break Outcome::TransportError;
-                }
-                // Trailers are not relayed; vLLM sends none.
+                None => return End::of(Outcome::Completed),
                 Some(Ok(frame)) => match frame.into_data() {
                     Ok(data) => data,
+                    // Trailers are not relayed; vLLM sends none.
                     Err(_) => continue,
                 },
+                Some(Err(err)) => {
+                    self.ex.metrics.upstream_error(UpstreamError::Body);
+                    // A node whose stream broke off is probed at once: its engine may be gone.
+                    if let Some(placed) = &self.ex.placed {
+                        placed.node.engine.found_broken();
+                    }
+                    let message = format!("the upstream stream broke off: {}", causes(&err));
+                    return End::with(ErrorEvent::Upstream, Outcome::TransportError, message);
+                }
             };
             if self.ex.first_byte.is_none() {
-                self.ex.first_byte = Some(self.ex.received.elapsed());
-                // A 2xx response's first content: the engine generates.
-                if self.ex.status.is_some_and(|status| status.is_success()) {
-                    self.ex.succeeded();
-                }
-                // A realtime request's first byte frees the background work preempt-resubmit holds back for it.
+                self.ex.began();
+                // A realtime request's first byte frees the background work that preempt-resubmit holds back for it.
                 if let Some(ticket) = &mut self.ticket {
                     ticket.first_byte();
                 }
             }
             let scanned = data.clone();
-            match self.frames.try_send(data) {
+            match client.try_send(data) {
                 Ok(()) => {}
-                Err(TrySendError::Closed(_)) => break Outcome::Cancelled,
+                Err(TrySendError::Closed(_)) => return End::of(Outcome::Cancelled),
                 Err(TrySendError::Full(data)) => {
-                    if let Err(outcome) = self.send_full(data).await {
-                        break outcome;
+                    if let Err(end) = self.send_when_read(client, data).await {
+                        return end;
                     }
                 }
             }
             self.scanner.feed(&scanned);
-        };
-        let Self {
-            upstream,
-            frames,
-            aborted,
-            mut ex,
-            scanner,
-            ticket,
-            ..
-        } = self;
-        if outcome != Outcome::Completed && outcome != Outcome::Cancelled {
-            aborted.store(true, Ordering::Release);
         }
-        // An unfinished upstream body closes its connection when dropped, which aborts the engine request.
-        drop(upstream);
-        drop(frames);
-        ex.summary = scanner.finish();
-        // The request leaves the admission point once its upstream connection is gone.
-        if let Some(mut ticket) = ticket {
-            ticket.prompt_tokens = ex.summary.usage.map(|usage| usage.prompt);
-            drop(ticket);
-        }
-        ex.finish(outcome);
     }
 
-    /// Ends an event stream with the error event of `kind`, sent and counted only if the client takes it: a drain's
-    /// at once or not at all (a drain does not wait for a client that stops reading), the others within the stall
-    /// timeout. `message` goes to the request's log line whatever the response.
-    async fn end_with(&mut self, kind: ErrorEvent, message: String) {
-        if self.scanner.is_events() {
-            let event = error_event(kind, &message, self.scanner.at_event_boundary());
-            let sent = match kind {
-                ErrorEvent::Draining => self.frames.try_send(event).is_ok(),
-                ErrorEvent::Upstream | ErrorEvent::Timeout => {
-                    let sent =
-                        tokio::time::timeout(self.stall_timeout, self.frames.send(event)).await;
-                    matches!(sent, Ok(Ok(())))
-                }
-            };
-            if let (true, Some(class)) = (sent, self.ex.resolved.class) {
-                self.ex.metrics().error_event(class, kind);
-            }
-        }
-        self.ex.note_error(message);
-    }
-
-    /// Waits for room in the client's full channel to send `data`, for at most the stall timeout. `Err` is how the
-    /// response ends instead: a shed, a drain's cut, the request's total, a client that left or one too slow.
-    async fn send_full(&mut self, data: Bytes) -> Result<(), Outcome> {
-        let deadlines = self.ex.resolved.deadlines;
-        let total = deadlines.map(|d| d.total().0);
+    /// Waits for room in the client's full channel to send `data`, or for what ends the response instead. No event
+    /// could reach such a client.
+    async fn send_when_read(
+        &mut self,
+        client: &mpsc::Sender<Bytes>,
+        data: Bytes,
+    ) -> Result<(), End> {
+        let (total, timeout) = self.deadlines.total();
         let sent = tokio::select! {
             biased;
-            () = shed(&mut self.ticket), if self.sheddable => return Err(Outcome::Shed),
-            () = drain::cut(&mut self.cut) => {
-                self.ex.note_error(drain_message(self.grace));
-                return Err(Outcome::Drained);
+            () = shed(&mut self.ticket) => return Err(End::of(Outcome::Shed)),
+            () = self.cut.passed() => {
+                let error = Some(self.cut.message());
+                return Err(End { error, ..End::of(Outcome::Drained) });
             }
-            // A client too slow for the request's total: the client's channel is full, so no event.
-            () = sleep_until(total) => {
-                self.ex.note_error(deadlines.map(|d| d.message(Timeout::Total)).unwrap_or_default());
-                return Err(Outcome::TimeoutTotal);
+            () = tokio::time::sleep_until(total.into()) => {
+                let error = Some(self.deadlines.message(timeout));
+                return Err(End { error, ..End::of(Outcome::TimeoutTotal) });
             }
-            sent = tokio::time::timeout(self.stall_timeout, self.frames.send(data)) => sent,
+            sent = tokio::time::timeout(self.stall_timeout, client.send(data)) => sent,
         };
         match sent {
             Ok(Ok(())) => Ok(()),
-            Ok(Err(_)) => Err(Outcome::Cancelled),
-            Err(_) => Err(Outcome::Stalled),
+            Ok(Err(_)) => Err(End::of(Outcome::Cancelled)),
+            Err(_) => Err(End::of(Outcome::Stalled)),
         }
     }
 }
 
-/// The error event of vLLM's own streams (`data: {"error": {...}}`), which the gateway sends before it aborts an
-/// event stream, so that a client learns why: the upstream broke it off, or a draining gateway cut it. A client
-/// that ignores it still sees the broken stream. After a partial event, a blank line ends that event first.
+/// How a response ended.
+struct End {
+    outcome: Outcome,
+    /// Why, for its log line and its error event.
+    error: Option<String>,
+    /// The error event that an event stream ends with.
+    event: Option<ErrorEvent>,
+}
+
+impl End {
+    fn of(outcome: Outcome) -> Self {
+        Self {
+            outcome,
+            error: None,
+            event: None,
+        }
+    }
+
+    /// Cut short, which the client learns from an `event` with the reason.
+    fn with(event: ErrorEvent, outcome: Outcome, message: String) -> Self {
+        Self {
+            outcome,
+            error: Some(message),
+            event: Some(event),
+        }
+    }
+}
+
+/// The error event of vLLM's own streams, which tells a client why its stream is cut short. After a partial event, a
+/// blank line ends that event first.
 pub(crate) fn error_event(kind: ErrorEvent, message: &str, at_boundary: bool) -> Bytes {
     let error = serde_json::json!({
         "error": {"message": message, "type": kind.as_str(), "param": null, "code": kind.code()},
@@ -258,35 +241,11 @@ pub(crate) fn error_event(kind: ErrorEvent, message: &str, at_boundary: bool) ->
     Bytes::from(format!("{start}data: {error}\n\n"))
 }
 
-/// The deadline of the next upstream frame, from now, and which it is: the request's first-content or total deadline
-/// for its first frame, the idle timeout or the total for the others; none for a request without deadlines.
-fn next_deadline(deadlines: Option<&Deadlines>, begun: bool) -> (Option<Instant>, Timeout) {
-    match deadlines {
-        Some(deadlines) if begun => {
-            let (at, timeout) = deadlines.next_frame(Instant::now());
-            (Some(at), timeout)
-        }
-        Some(deadlines) => {
-            let (at, timeout) = deadlines.first_frame();
-            (Some(at), timeout)
-        }
-        None => (None, Timeout::Total),
-    }
-}
-
-/// Completes at `deadline`; never without one.
-async fn sleep_until(deadline: Option<Instant>) {
-    match deadline {
-        Some(deadline) => tokio::time::sleep_until(deadline.into()).await,
-        None => std::future::pending().await,
-    }
-}
-
 /// Completes when the admission policy sheds the request.
 async fn shed(ticket: &mut Option<Ticket>) {
     match ticket {
-        Some(ticket) => ticket.shed().await,
-        None => std::future::pending().await,
+        Some(ticket) if ticket.sheddable() => ticket.shed().await,
+        _ => std::future::pending().await,
     }
 }
 
@@ -344,10 +303,6 @@ impl http_body::Body for ClientBody {
     }
 }
 
-/// The tests: a passed deadline and a broken upstream each let the upstream go before the error event waits for a
-/// client whose channel is full, so that the engine's request ends then, and a client that catches up within the
-/// stall timeout still gets what was buffered and then the event. A body the test feeds stands in for hyper's and
-/// says when the pump drops it; the client's channel holds one frame, so the first fills it.
 #[cfg(test)]
 mod tests {
     use std::io;
@@ -358,6 +313,7 @@ mod tests {
 
     use super::*;
     use crate::config::ClassConfig;
+    use crate::drain::Drain;
     use crate::metrics::Metrics;
     use crate::types::Route;
 
@@ -396,40 +352,31 @@ mod tests {
 
     type Feed = mpsc::UnboundedSender<Result<Bytes, io::Error>>;
 
-    /// A background event stream's pump with `config`'s deadlines, the feed of its upstream, the instant its upstream
-    /// is dropped, and the client's end of a one-frame channel.
-    fn pump(
-        config: &ClassConfig,
-    ) -> (
-        Pump<Upstream>,
-        Feed,
-        oneshot::Receiver<Instant>,
-        mpsc::Receiver<Bytes>,
-    ) {
+    /// Relays a background event stream with `config`'s deadlines to a client whose channel holds one frame: the feed
+    /// of its upstream, the instant its upstream is dropped, and the client's end.
+    fn relay(config: &ClassConfig) -> (Feed, oneshot::Receiver<Instant>, mpsc::Receiver<Bytes>) {
         let (feed, frames) = mpsc::unbounded_channel();
         let (dropped, when) = oneshot::channel();
-        let mut ex = Exchange::new(&Arc::new(Metrics::new()), Route::ChatCompletions);
-        ex.resolved.class = Some(SloClass::Background);
-        ex.resolved.deadlines = Some(Deadlines::new(SloClass::Background, config, ex.received));
-        let (sender, client) = mpsc::channel(1);
-        let pump = Pump {
-            upstream: Some(Upstream {
+        let metrics = Arc::new(Metrics::unregistered());
+        let mut ex = Exchange::new(&metrics, Route::ChatCompletions);
+        ex.class = Some(SloClass::Background);
+        let relay = Relay {
+            upstream: Upstream {
                 frames,
                 dropped: Some(dropped),
-            }),
-            frames: sender,
-            aborted: Arc::new(AtomicBool::new(false)),
-            ex,
+            },
             scanner: Scanner::for_content_type(Some(&HeaderValue::from_static(
                 "text/event-stream",
             ))),
-            stall_timeout: STALL,
+            deadlines: Deadlines::new(SloClass::Background, config, ex.received),
+            ex,
+            cut: Drain::new(Duration::ZERO).cut_for(None),
             ticket: None,
-            sheddable: false,
-            cut: None,
-            grace: Duration::ZERO,
+            stall_timeout: STALL,
         };
-        (pump, feed, when, client)
+        let (sender, client) = mpsc::channel(1);
+        tokio::spawn(relay.run(sender, Arc::default()));
+        (feed, when, client)
     }
 
     /// How long after `since` the upstream was dropped; fails when it is still held 2 s on, long before `STALL`.
@@ -454,12 +401,11 @@ mod tests {
     async fn a_passed_deadline_lets_the_upstream_go_before_the_error_event_waits() {
         let mut config = ClassConfig::defaults(SloClass::Background);
         config.idle_timeout = Duration::from_millis(100);
-        let (pump, feed, when, mut client) = pump(&config);
+        let (feed, when, mut client) = relay(&config);
         // The first frame fills the client's channel, and then the engine goes quiet: the idle deadline passes with
         // no room for the error event.
         feed.send(Ok(Bytes::from_static(FRAME))).unwrap();
         let started = Instant::now();
-        let task = tokio::spawn(pump.run());
         let after = dropped_after(when, started).await;
         assert!(
             after >= Duration::from_millis(100) && after < Duration::from_secs(1),
@@ -474,18 +420,16 @@ mod tests {
             "{}",
             frames[1]
         );
-        task.await.unwrap();
         drop(feed);
     }
 
     #[tokio::test]
     async fn a_broken_upstream_is_let_go_before_the_error_event_waits() {
-        let (pump, feed, when, mut client) = pump(&ClassConfig::defaults(SloClass::Background));
+        let (feed, when, mut client) = relay(&ClassConfig::defaults(SloClass::Background));
         feed.send(Ok(Bytes::from_static(FRAME))).unwrap();
         feed.send(Err(io::Error::other("connection reset")))
             .unwrap();
         let started = Instant::now();
-        let task = tokio::spawn(pump.run());
         let after = dropped_after(when, started).await;
         assert!(
             after < Duration::from_secs(1),
@@ -499,6 +443,5 @@ mod tests {
             frames[1]
         );
         assert!(frames[1].contains("connection reset"), "{}", frames[1]);
-        task.await.unwrap();
     }
 }

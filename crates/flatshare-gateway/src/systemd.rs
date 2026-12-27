@@ -1,6 +1,5 @@
-//! What the gateway shares with systemd: the listening sockets of socket activation (`LISTEN_FDS`), which outlive
-//! any one gateway process, and the readiness protocol (`NOTIFY_SOCKET`). On cyan, `flatshare-gateway.socket` holds the
-//! sockets and `flatshare-gateway.service` is `Type=notify` (`deploy/cyan/systemd`).
+//! What the gateway shares with systemd: the listening sockets of socket activation (`LISTEN_FDS`), which outlive any
+//! one gateway process, and the readiness protocol (`NOTIFY_SOCKET`).
 
 use std::ffi::OsStr;
 use std::io;
@@ -9,9 +8,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::{UnixDatagram, UnixListener};
 use std::path::Path;
 
-/// Listening sockets the gateway takes instead of binding its own: systemd's, from socket activation.
-/// [`Server::bind_with`](crate::Server::bind_with) matches each to the `[[listen]]` entry of its address, and refuses
-/// one that no entry names.
+/// Listening sockets that the gateway takes instead of binding its own, each for the `[[listen]]` entry of its address.
 #[derive(Debug, Default)]
 pub struct Inherited {
     tcp: Vec<TcpListener>,
@@ -19,9 +16,8 @@ pub struct Inherited {
 }
 
 impl Inherited {
-    /// The sockets passed from fd 3 on, as systemd passes them: `LISTEN_FDS` of them, if `LISTEN_PID` is this
-    /// process or unset (listenfd's reading of the protocol). None without `LISTEN_FDS`. It removes both variables
-    /// from the environment, so it must run before any other thread starts.
+    /// The sockets passed from fd 3 on, `LISTEN_FDS` of them, if `LISTEN_PID` is this process or unset. It removes both
+    /// variables from the environment, so it must run before any other thread starts.
     pub fn from_env() -> io::Result<Self> {
         let mut fds = listenfd::ListenFd::from_env();
         let mut inherited = Self::default();
@@ -89,8 +85,8 @@ impl Inherited {
         Some(self.unix.swap_remove(found))
     }
 
-    /// An error naming the sockets that no listener took: systemd would hold them with nobody accepting on them,
-    /// so their clients would wait for ever.
+    /// An error that names the sockets no listener took: nobody would accept on them, so their clients would wait for
+    /// ever.
     pub(crate) fn none_left(self) -> io::Result<()> {
         let mut left: Vec<String> = self
             .tcp
@@ -124,9 +120,8 @@ impl Inherited {
     }
 }
 
-/// Tells the service manager `state`, by sd_notify's protocol (one datagram to `$NOTIFY_SOCKET`, a path or, with a
-/// leading `@`, an abstract name): `READY=1` once the gateway is about to serve. Without `NOTIFY_SOCKET`, as when no
-/// `Type=notify` unit started it, it does nothing.
+/// Tells the service manager `state`, as sd_notify does: one datagram to `$NOTIFY_SOCKET`, a path or, with a leading
+/// `@`, an abstract name. Without `NOTIFY_SOCKET` it does nothing.
 pub fn notify(state: &str) -> io::Result<()> {
     let Some(target) = std::env::var_os("NOTIFY_SOCKET") else {
         return Ok(());

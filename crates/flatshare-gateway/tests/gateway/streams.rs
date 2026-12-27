@@ -1,455 +1,287 @@
-//! Relaying: cancellation, backpressure, upstream failures, shutdown, and the Unix socket listener.
-//!
-//! Its tests: byte-exact SSE relay with usage; a client leaving mid-stream (the engine's body is dropped though the
-//! engine sends nothing more) and before the headers; a stalled reader, aborted after the stall timeout and ending in
-//! an error; an event stream the upstream breaks off (its bytes, then the error event, then an abort; a break inside an
-//! event ends that event first; a JSON body gets no event); 502 and 504.
-//!
-//! The Unix socket: stale file, mode, live-socket refusal, a directory others can enter refused, cleanup.
+//! The relay: a stream passed on byte for byte, a client that leaves or stops reading, and an upstream that breaks off,
+//! cannot be reached or restarts, over TCP and over a Unix socket.
 
-use std::io;
-use std::os::unix::fs::PermissionsExt;
-use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bytes::Bytes;
-use flatshare_gateway::{Config, LogSink, Server};
-use http_body_util::BodyExt;
-use tokio::net::{TcpListener, TcpStream};
 
 use crate::common::*;
 
-const OUTCOME: &str = "flatshare_gateway_request_outcomes_total{class=\"background\",outcome=";
+#[tokio::test]
+async fn event_streams_pass_through_byte_for_byte() {
+    // A comment, CRLF line ends, a UTF-8 character split across chunks, and two events in one chunk.
+    let chat_chunks = [
+        &b": keep-alive\r\n\r\n"[..],
+        b"data: {\"choices\":[{\"delta\":{\"content\":\"h\xc3",
+        b"\xa9llo\"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
+        b"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":3,\
+          \"prompt_tokens_details\":{\"cached_tokens\":8}}}\n\n",
+        b"data: [DONE]\n\n",
+    ];
+    let message_chunks = [
+        &b"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":{\"input_tokens\":5}}}\n\n"[..],
+        b"event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"delta\":{\"text\":\"hi\"}}\n\n",
+        b"event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+    ];
+    let script = |chunks: &[&'static [u8]]| {
+        Script::sse(
+            chunks
+                .iter()
+                .map(|chunk| Bytes::from_static(chunk))
+                .collect(),
+            5,
+        )
+    };
+    let body = r#"{"model":"qwen","stream":true,"messages":[{"role":"user","content":"hi"}]}"#;
+    let headers = [AGENTS_AUTH, INTERACTIVE];
+    for (mock, path, expected) in [
+        (
+            Mock::start(script(&message_chunks)).await,
+            "/v1/messages",
+            message_chunks.concat(),
+        ),
+        (
+            Mock::start(script(&chat_chunks)).await,
+            COMPLETIONS,
+            chat_chunks.concat(),
+        ),
+        (
+            Mock::start_unix(script(&chat_chunks)).await,
+            COMPLETIONS,
+            chat_chunks.concat(),
+        ),
+    ] {
+        let gw = Gateway::start(&mock, "").await;
+        assert_eq!(get(&gw.tcp, "/ready", &[]).await.status, 200);
+        let reply = post(&gw.tcp, path, &headers, body).await;
+        assert_eq!(reply.status, 200);
+        assert_eq!(reply.header("content-type"), Some("text/event-stream"));
+        assert_eq!(&reply.body[..], &expected[..]);
+        assert_eq!(mock.last().path, path);
+        assert_eq!(mock.last().json()["stream"], true);
+        gw.await_metric(&outcome("interactive", "completed"), 1.0)
+            .await;
+        gw.assert_metrics(&[(
+            "flatshare_gateway_first_byte_seconds_count{class=\"interactive\"}",
+            1.0,
+        )])
+        .await;
+        if path == COMPLETIONS {
+            for (kind, tokens) in [("prompt", 12.0), ("completion", 3.0), ("cached", 8.0)] {
+                let series = format!(
+                    "flatshare_gateway_usage_tokens_total{{class=\"interactive\",kind=\"{kind}\"}}"
+                );
+                gw.assert_metrics(&[(&series, tokens)]).await;
+            }
+        }
+        assert_eq!(get(&gw.tcp, "/v1/models", &[BENCH_AUTH]).await.status, 200);
+    }
+}
 
 #[tokio::test]
 async fn a_client_that_leaves_mid_stream_closes_the_upstream_before_its_next_chunk() {
     // The engine sends three chunks, then nothing: only the client's leaving can end the stream.
-    let chunk = Bytes::from_static(b"data: {\"choices\":[{\"delta\":{\"content\":\"x\"}}]}\n\n");
-    let mut mock = Mock::start(Script::Quiet {
-        chunks: vec![chunk; 3],
-    })
-    .await;
-    let gw = Gateway::start(mock.addr, "").await;
-    let (response, connection) = open(
-        &gw.tcp,
-        "POST",
-        "/v1/chat/completions",
-        &[AGENTS_AUTH],
-        CHAT,
-    )
-    .await;
-    let mut body = response.into_body();
-    for _ in 0..3 {
-        body.frame().await.unwrap().unwrap();
+    let script = Script::quiet(events(3));
+    for mut mock in [
+        Mock::start(script.clone()).await,
+        Mock::start_unix(script).await,
+    ] {
+        let gw = Gateway::start(&mock, "").await;
+        let mut stream = Stream::begin(&gw.tcp, &[AGENTS_AUTH]).await;
+        while stream.bytes.len() < events(3).concat().len() {
+            assert!(stream.next().await);
+        }
+        let active = "flatshare_gateway_streams_active{class=\"background\"}";
+        gw.await_metric(active, 1.0).await;
+        drop(stream);
+        soon(mock.next_drop()).await;
+        gw.await_metric(&outcome("background", "cancelled"), 1.0)
+            .await;
+        gw.await_metric(active, 0.0).await;
     }
-    gw.await_metric(
-        "flatshare_gateway_streams_active{class=\"background\"}",
-        1.0,
-    )
-    .await;
-
-    connection.abort();
-    drop(body);
-    mock.next_drop(Duration::from_secs(2)).await;
-    gw.await_metric(&format!("{OUTCOME}\"cancelled\"}}"), 1.0)
-        .await;
-    gw.await_metric(
-        "flatshare_gateway_streams_active{class=\"background\"}",
-        0.0,
-    )
-    .await;
 }
 
 #[tokio::test]
-async fn a_client_that_leaves_before_the_response_cancels_the_upstream_request() {
-    // The engine answers after 10 s: a drop before then is the gateway's cancel.
-    let mut mock = Mock::start(Script::Slow(Duration::from_secs(10))).await;
-    let gw = Gateway::start(mock.addr, "").await;
-    let (mut sender, connection) = connect(&gw.tcp).await;
-    let pending = tokio::spawn(sender.send_request(request(
-        "POST",
-        "/v1/chat/completions",
-        &[AGENTS_AUTH],
-        CHAT,
-    )));
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while mock.requests().is_empty() {
-        assert!(
-            Instant::now() < deadline,
-            "the request never reached the mock engine"
+async fn a_client_that_leaves_before_its_first_token_cancels_the_upstream_request() {
+    // The engine holds its response's headers, or sends them and holds its first chunk.
+    for (script, answered) in [
+        (Script::Slow(Duration::from_secs(10)), false),
+        (Script::sse(events(3), 5), true),
+    ] {
+        let mut mock = Mock::start(script).await;
+        let gw = Gateway::start(&mock, "").await;
+        let headers = [AGENTS_AUTH, (GATE, "1")];
+        if answered {
+            drop(Stream::open(&gw.tcp, &headers).await);
+        } else {
+            let pending = spawn_chat(&gw.tcp, &headers);
+            mock.await_requests(1).await;
+            pending.abort();
+        }
+        soon(mock.next_drop()).await;
+        gw.await_metric(&outcome("background", "cancelled"), 1.0)
+            .await;
+        gw.await_metric(&in_flight("background"), 0.0).await;
+        let status = if answered { 200 } else { 499 };
+        let series = format!(
+            "flatshare_gateway_requests_total{{tenant=\"agents\",route=\"{COMPLETIONS}\",class=\"background\",\
+             status=\"{status}\"}}"
         );
-        tokio::time::sleep(Duration::from_millis(5)).await;
+        gw.await_metric(&series, 1.0).await;
     }
-
-    connection.abort();
-    pending.abort();
-    mock.next_drop(Duration::from_secs(2)).await;
-    gw.await_metric(&format!("{OUTCOME}\"cancelled\"}}"), 1.0)
-        .await;
-    gw.await_metric(
-        "flatshare_gateway_requests_total{tenant=\"agents\",route=\"/v1/chat/completions\",class=\"background\",status=\"499\"}",
-        1.0,
-    )
-    .await;
 }
 
 #[tokio::test]
 async fn a_stalled_reader_is_cut_off_after_the_stall_timeout() {
-    let mut mock = Mock::start(Script::Endless {
-        chunk: Bytes::from(vec![b'x'; 64 << 10]),
-        gap: Duration::ZERO,
-    })
+    let mut mock = Mock::start(Script::sse(
+        vec![Bytes::from(vec![b'x'; 64 << 10]); 4096],
+        0,
+    ))
     .await;
-    let top = "stall_timeout_s = 0.3\nstream_buffer_frames = 4";
-    let gw = Gateway::start(mock.addr, top).await;
+    let gw = Gateway::start(&mock, "stall_timeout_s = 0.3\nstream_buffer_frames = 4").await;
     let started = Instant::now();
-    // The client never reads: its socket fills, then the gateway's buffer, and the stream stalls.
-    let (response, _connection) = open(
-        &gw.tcp,
-        "POST",
-        "/v1/chat/completions",
-        &[AGENTS_AUTH],
-        CHAT,
-    )
-    .await;
-    let dropped = mock.next_drop(Duration::from_secs(10)).await;
-    let after = dropped.saturating_duration_since(started);
+    // The client does not read: its socket fills, then the gateway's buffer, and the stream stalls.
+    let stream = Stream::open(&gw.tcp, &[AGENTS_AUTH]).await;
+    let after = mock.next_drop().await - started;
     assert!(
-        after >= Duration::from_millis(300) && after < Duration::from_secs(5),
-        "the upstream was aborted {after:?} after the request"
+        after >= Duration::from_millis(300),
+        "aborted {after:?} after the request"
     );
-    gw.await_metric(&format!("{OUTCOME}\"stalled\"}}"), 1.0)
+    gw.await_metric(&outcome("background", "stalled"), 1.0)
         .await;
-
     // What was buffered still arrives, and then an error: a cut-off stream must not look complete.
-    let mut body = response.into_body();
-    let end = loop {
-        match body.frame().await {
-            Some(Ok(_)) => continue,
-            Some(Err(_)) => break "error",
-            None => break "clean end",
-        }
-    };
-    assert_eq!(end, "error");
-}
-
-#[tokio::test]
-async fn an_unreachable_upstream_is_502() {
-    let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let addr = closed.local_addr().unwrap();
-    drop(closed);
-    let gw = Gateway::start(addr, "").await;
-    let reply = call(
-        &gw.tcp,
-        "POST",
-        "/v1/chat/completions",
-        &[AGENTS_AUTH],
-        CHAT,
-    )
-    .await;
-    assert_eq!(reply.status, 502);
-    let error = &reply.json()["error"];
-    assert_eq!(error["type"], "server_error");
-    assert_eq!(error["code"], "upstream_unavailable");
-    assert!(reply.header("x-flatshare-session-id").is_some());
-    gw.await_metric(
-        "flatshare_gateway_upstream_errors_total{kind=\"connect\"}",
-        1.0,
-    )
-    .await;
-    gw.await_metric(&format!("{OUTCOME}\"transport_error\"}}"), 1.0)
-        .await;
-    assert_eq!(call(&gw.tcp, "GET", "/ready", &[], "").await.status, 503);
-}
-
-#[tokio::test]
-async fn no_response_headers_within_the_headers_timeout_is_504() {
-    let mut mock = Mock::start(Script::Slow(Duration::from_secs(10))).await;
-    let gw = Gateway::start(mock.addr, "headers_timeout_s = 0.2").await;
-    let started = Instant::now();
-    let reply = call(
-        &gw.tcp,
-        "POST",
-        "/v1/chat/completions",
-        &[AGENTS_AUTH],
-        CHAT,
-    )
-    .await;
-    assert_eq!(reply.status, 504);
-    assert_eq!(reply.json()["error"]["code"], "upstream_timeout");
-    assert!(started.elapsed() >= Duration::from_millis(200));
-    // The engine's request was abandoned too: the gateway closed the connection, which dropped the handler.
-    let dropped = mock.next_drop(Duration::from_secs(2)).await;
-    assert!(dropped.saturating_duration_since(started) < Duration::from_secs(2));
-    gw.await_metric(
-        "flatshare_gateway_upstream_errors_total{kind=\"timeout\"}",
-        1.0,
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn shutdown_stops_accepting_and_drains_in_flight_streams() {
-    let chunks: Vec<Bytes> = (0..5)
-        .map(|i| Bytes::from(format!("data: {i}\n\n")))
-        .collect();
-    let expected: Vec<u8> = chunks.concat();
-    let mock = Mock::start(Script::Sse {
-        chunks,
-        gap: Duration::from_millis(100),
-    })
-    .await;
-    let mut gw = Gateway::start(mock.addr, "drain_timeout_s = 5").await;
-    let (response, _connection) = open(
-        &gw.tcp,
-        "POST",
-        "/v1/chat/completions",
-        &[AGENTS_AUTH],
-        CHAT,
-    )
-    .await;
-    let mut body = response.into_body();
-    let mut received = body
-        .frame()
-        .await
-        .unwrap()
-        .unwrap()
-        .into_data()
-        .unwrap()
-        .to_vec();
-
-    gw.shut_down();
-    let Target::Tcp(addr) = gw.tcp.clone() else {
-        unreachable!()
-    };
-    let deadline = Instant::now() + Duration::from_secs(2);
-    while TcpStream::connect(addr).await.is_ok() {
-        assert!(
-            Instant::now() < deadline,
-            "the gateway still accepts after shutdown"
-        );
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    // The stream that was in flight completes.
-    while let Some(frame) = body.frame().await {
-        received.extend_from_slice(&frame.unwrap().into_data().unwrap());
-    }
-    assert_eq!(received, expected);
-    tokio::time::timeout(Duration::from_secs(2), gw.stopped())
-        .await
-        .expect("the gateway exits once drained");
-}
-
-#[tokio::test]
-async fn the_unix_listener_replaces_a_stale_socket_is_private_and_cleans_up() {
-    let mock = Mock::start(Script::Json("{}")).await;
-    let path = socket_path();
-    // A socket file left behind by a process that died.
-    drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
-    assert!(path.exists());
-    let config = Config::from_toml(&gateway_toml(mock.addr, &path, "")).unwrap();
-    let mut gw = Gateway::from_config(config.clone(), Arc::new(LogSink)).await;
-    let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-    assert_eq!(mode, 0o600);
-
-    // A live socket is never taken over.
-    let err = Server::bind(config, Arc::new(LogSink)).await.unwrap_err();
-    assert_eq!(err.kind(), io::ErrorKind::AddrInUse);
-
-    let reply = call(&gw.unix, "POST", "/v1/chat/completions", &[], CHAT).await;
-    assert_eq!(reply.status, 200);
-    assert_eq!(mock.last().header("x-vllm-priority"), Some("0"));
-    gw.stopped().await;
-    assert!(!path.exists(), "the socket file is removed at exit");
-
-    // A path that holds something other than a socket is left alone.
-    std::fs::write(&path, "not a socket").unwrap();
-    let config = Config::from_toml(&gateway_toml(mock.addr, &path, "")).unwrap();
-    assert!(Server::bind(config, Arc::new(LogSink)).await.is_err());
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), "not a socket");
-    std::fs::remove_file(&path).unwrap();
-}
-
-#[tokio::test]
-async fn a_live_datagram_socket_keeps_its_address_when_the_gateway_cannot_bind() {
-    use std::os::unix::net::UnixDatagram;
-
-    let mock = Mock::start(Script::Json("{}")).await;
-    let path = socket_path();
-    let datagram = UnixDatagram::bind(&path).unwrap();
-    let config = Config::from_toml(&gateway_toml(mock.addr, &path, "")).unwrap();
-    assert!(Server::bind(config, Arc::new(LogSink)).await.is_err());
-    UnixDatagram::unbound()
-        .unwrap()
-        .send_to(b"x", &path)
-        .unwrap();
-    assert_eq!(datagram.recv(&mut [0; 1]).unwrap(), 1);
-    std::fs::remove_file(path).unwrap();
-}
-
-#[tokio::test]
-async fn two_starts_recover_one_stale_socket() {
-    let mock = Mock::start(Script::Json("{}")).await;
-    let path = socket_path();
-    drop(std::os::unix::net::UnixListener::bind(&path).unwrap());
-    let config = Config::from_toml(&gateway_toml(mock.addr, &path, "")).unwrap();
-    let (first, second) = tokio::join!(
-        Server::bind(config.clone(), Arc::new(LogSink)),
-        Server::bind(config, Arc::new(LogSink)),
-    );
-    let (server, error) = match (first, second) {
-        (Ok(server), Err(error)) | (Err(error), Ok(server)) => (server, error),
-        result => panic!("expected one owner: {result:?}"),
-    };
-    assert_eq!(error.kind(), io::ErrorKind::AddrInUse);
-    tokio::net::UnixStream::connect(&path).await.unwrap();
-    drop(server);
-    assert!(!path.exists());
-}
-
-#[tokio::test]
-async fn a_gateway_leaves_the_listener_that_replaced_its_own() {
-    let mock = Mock::start(Script::Json("{}")).await;
-    let path = socket_path();
-    let config = Config::from_toml(&gateway_toml(mock.addr, &path, "")).unwrap();
-    let old = Server::bind(config.clone(), Arc::new(LogSink))
-        .await
-        .unwrap();
-    std::fs::remove_file(&path).unwrap();
-    let mut next = Gateway::from_config(config, Arc::new(LogSink)).await;
-    drop(old);
-    assert!(
-        path.exists(),
-        "dropping the old server removed the new listener"
-    );
-    assert_eq!(
-        call(&next.unix, "POST", "/v1/chat/completions", &[], CHAT)
-            .await
-            .status,
-        200
-    );
-    next.stopped().await;
-    assert!(!path.exists());
-}
-
-/// A response body read to its end: the bytes, and whether it ended with an error rather than cleanly.
-async fn read_to_end(target: &Target, headers: &[(&str, &str)]) -> (Vec<u8>, bool) {
-    let (response, _connection) = open(target, "POST", "/v1/chat/completions", headers, CHAT).await;
-    assert_eq!(response.status(), 200);
-    let mut body = response.into_body();
-    let mut bytes = Vec::new();
-    loop {
-        match body.frame().await {
-            Some(Ok(frame)) => bytes.extend_from_slice(&frame.into_data().unwrap()),
-            Some(Err(_)) => return (bytes, true),
-            None => return (bytes, false),
-        }
-    }
-}
-
-/// The error event the gateway sends after `relayed` when the upstream breaks off an event stream.
-fn broken_off(relayed: &[u8], bytes: &[u8]) -> serde_json::Value {
-    let event = bytes
-        .strip_prefix(relayed)
-        .expect("the stream relays the upstream's bytes first");
-    let event = std::str::from_utf8(event).unwrap();
-    let data = event
-        .strip_prefix("data: ")
-        .and_then(|data| data.strip_suffix("\n\n"))
-        .unwrap_or_else(|| panic!("not one error event: {event:?}"));
-    serde_json::from_str(data).unwrap()
+    assert!(stream.finish().await.broken);
 }
 
 #[tokio::test]
 async fn an_event_stream_the_upstream_breaks_off_ends_with_a_typed_error_then_an_abort() {
-    let chunks: Vec<Bytes> = (0..2)
-        .map(|i| {
-            Bytes::from(format!(
-                "data: {{\"choices\":[{{\"delta\":{{\"content\":\"{i}\"}}}}]}}\n\n"
-            ))
-        })
-        .collect();
-    let relayed: Vec<u8> = chunks.concat();
-    let mock = Mock::start(Script::Broken {
-        content_type: "text/event-stream",
-        chunks,
-        gap: Duration::from_millis(10),
-    })
-    .await;
-    let gw = Gateway::start(mock.addr, "").await;
-    // A realtime stream on the voice plane's socket, as when the engine dies under a call.
-    let (bytes, aborted) = read_to_end(&gw.unix, &[]).await;
-    assert!(aborted, "a broken stream must not end cleanly");
-    let error = broken_off(&relayed, &bytes);
-    let message = error["error"]["message"].as_str().unwrap();
-    assert!(
-        message.starts_with("the upstream stream broke off: "),
-        "{message}"
-    );
-    assert_eq!(
-        error,
-        serde_json::json!({"error": {"message": message, "type": "upstream_unavailable", "param": null, "code": 502}})
-    );
-    gw.await_metric(
-        "flatshare_gateway_error_events_total{class=\"realtime\",type=\"upstream_unavailable\"}",
-        1.0,
-    )
-    .await;
-    gw.await_metric(
-        "flatshare_gateway_upstream_errors_total{kind=\"body\"}",
-        1.0,
-    )
-    .await;
-    gw.await_metric(
-        "flatshare_gateway_request_outcomes_total{class=\"realtime\",outcome=\"transport_error\"}",
-        1.0,
-    )
-    .await;
-}
-
-#[tokio::test]
-async fn a_break_inside_an_event_ends_that_event_before_the_error() {
     let partial = Bytes::from_static(b"data: {\"choices\":[{\"del");
-    let mock = Mock::start(Script::Broken {
-        content_type: "text/event-stream",
-        chunks: vec![partial.clone()],
-        gap: Duration::from_millis(10),
-    })
-    .await;
-    let gw = Gateway::start(mock.addr, "").await;
-    let (bytes, aborted) = read_to_end(&gw.tcp, &[AGENTS_AUTH]).await;
-    assert!(aborted);
     // The partial event ends at a blank line, so that the error is an event of its own.
-    let relayed = [&partial[..], b"\n\n"].concat();
-    let error = broken_off(&relayed, &bytes);
-    assert_eq!(error["error"]["type"], "upstream_unavailable");
-    gw.await_metric(
-        "flatshare_gateway_error_events_total{class=\"background\",type=\"upstream_unavailable\"}",
-        1.0,
-    )
-    .await;
+    let closed = [&partial[..], b"\n\n"].concat();
+    for (chunks, relayed) in [(events(2), events(2).concat()), (vec![partial], closed)] {
+        let mock = Mock::start(Script::broken(chunks)).await;
+        let gw = Gateway::start(&mock, "").await;
+        let ended = Stream::begin(&gw.unix, &[]).await.finish().await;
+        let message = ended.cut(&relayed, "upstream_unavailable", 502);
+        assert!(
+            message.starts_with("the upstream stream broke off: "),
+            "{message}"
+        );
+        gw.await_metric(&outcome("realtime", "transport_error"), 1.0)
+            .await;
+        gw.assert_metrics(&[
+            ("flatshare_gateway_error_events_total{class=\"realtime\",type=\"upstream_unavailable\"}", 1.0),
+            (&upstream_errors("body"), 1.0),
+        ])
+        .await;
+    }
 }
 
 #[tokio::test]
 async fn a_json_body_the_upstream_breaks_off_gets_no_event() {
-    let partial = Bytes::from_static(b"{\"id\":\"c-1\",");
-    let mock = Mock::start(Script::Broken {
-        content_type: "application/json",
-        chunks: vec![partial.clone()],
-        gap: Duration::from_millis(10),
-    })
-    .await;
-    let gw = Gateway::start(mock.addr, "").await;
-    let (bytes, aborted) = read_to_end(&gw.tcp, &[AGENTS_AUTH]).await;
-    assert!(aborted);
-    assert_eq!(bytes, &partial[..]);
-    gw.await_metric(
-        "flatshare_gateway_upstream_errors_total{kind=\"body\"}",
-        1.0,
-    )
-    .await;
-    let metrics = gw.metrics().await;
-    let series =
+    let partial = "{\"id\":\"c-1\",";
+    let mock = Mock::start(Script::broken_json(partial)).await;
+    let gw = Gateway::start(&mock, "").await;
+    let ended = Stream::begin(&gw.tcp, &[AGENTS_AUTH]).await.finish().await;
+    assert!(ended.broken);
+    assert_eq!(ended.bytes, partial.as_bytes());
+    gw.await_metric(&upstream_errors("body"), 1.0).await;
+    let events =
         "flatshare_gateway_error_events_total{class=\"background\",type=\"upstream_unavailable\"}";
-    assert_eq!(metric(&metrics, series), Some(0.0));
+    gw.assert_metrics(&[(events, 0.0)]).await;
+}
+
+#[tokio::test]
+async fn an_upstream_nobody_serves_is_502_and_not_ready() {
+    let closed = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let tcp = format!("http://{}", closed.local_addr().unwrap());
+    drop(closed);
+    // A socket file left by an engine that died, and a path with no file at all.
+    let stale = socket_path();
+    drop(std::os::unix::net::UnixListener::bind(&stale).unwrap());
+    for (upstream, cause) in [
+        (tcp, "Connection refused"),
+        (unix_upstream(&stale), "Connection refused"),
+        (unix_upstream(&socket_path()), "No such file or directory"),
+    ] {
+        let gw = Gateway::start_upstream(&upstream, "").await;
+        let reply = chat(&gw.tcp, &[AGENTS_AUTH]).await;
+        let message = reply.error(502, "upstream_unavailable");
+        assert!(message.contains(cause), "{message}");
+        assert_eq!(reply.json()["error"]["type"], "server_error");
+        assert!(reply.header("x-flatshare-session-id").is_some());
+        gw.await_metric(&outcome("background", "transport_error"), 1.0)
+            .await;
+        gw.assert_metrics(&[(&upstream_errors("connect"), 1.0)])
+            .await;
+        assert_eq!(get(&gw.tcp, "/ready", &[]).await.status, 503);
+    }
+}
+
+#[tokio::test]
+async fn while_the_engine_restarts_requests_are_503_with_retry_after_until_it_answers() {
+    // The engine's socket, which nobody serves until the engine is back.
+    let path = socket_path();
+    let gw = Gateway::start_upstream(&unix_upstream(&path), "").await;
+    // The first request finds the engine gone, and starts the probe of its /health.
+    let first = chat(&gw.tcp, &[AGENTS_AUTH]).await;
+    first.error(502, "upstream_unavailable");
+    gw.await_metric("flatshare_gateway_node_ready", 0.0).await;
+    // Until the probe answers, requests are answered at once without going upstream, and told when to come back.
+    let started = Instant::now();
+    let refused = chat(&gw.tcp, &[AGENTS_AUTH]).await;
+    assert!(started.elapsed() < Duration::from_millis(100));
+    refused.refusal(503, "upstream_not_ready");
+    assert_eq!(refused.json()["error"]["type"], "server_error");
+    let models = get(&gw.tcp, "/v1/models", &[AGENTS_AUTH]).await;
+    models.refusal(503, "upstream_not_ready");
+    assert_eq!(get(&gw.tcp, "/ready", &[]).await.status, 503);
+    gw.assert_metrics(&[(&upstream_errors("connect"), 1.0)])
+        .await;
+    // The engine is back on its socket: once the probe answers, requests go upstream again.
+    let engine = Mock::start_unix_at(&path, Script::Json("{}")).await;
+    gw.await_metric("flatshare_gateway_node_ready", 1.0).await;
+    assert_eq!(chat(&gw.tcp, &[AGENTS_AUTH]).await.status, 200);
+    assert_eq!(engine.requests().len(), 1);
+    assert_eq!(get(&gw.tcp, "/ready", &[]).await.status, 200);
+}
+
+#[tokio::test]
+async fn a_connection_that_breaks_on_a_serving_engine_makes_no_request_wait() {
+    let mock = Mock::start(Script::Json("{}")).await;
+    mock.close_connections(1);
+    let gw = Gateway::start(&mock, "").await;
+    assert_eq!(chat(&gw.tcp, &[AGENTS_AUTH]).await.status, 502);
+    // The probe that the failure started finds the engine serving: the next request goes upstream at once.
+    assert_eq!(chat(&gw.tcp, &[AGENTS_AUTH]).await.status, 200);
+    gw.assert_metrics(&[("flatshare_gateway_node_ready", 1.0)])
+        .await;
+}
+
+#[tokio::test]
+async fn simultaneous_readiness_checks_share_the_probe_and_retry_a_failure() {
+    let mock = Mock::start_unix(Script::Json("{}")).await;
+    let gw = Gateway::start(&mock, "").await;
+    mock.set_healthy(false);
+    assert_eq!(get(&gw.tcp, "/ready", &[]).await.status, 503);
+    mock.set_healthy(true);
+    let burst = (0..16).map(|_| get(&gw.tcp, "/ready", &[]));
+    for reply in futures_util::future::join_all(burst).await {
+        assert_eq!(reply.status, 200);
+    }
+    assert_eq!(mock.connections(), 1);
+}
+
+#[tokio::test]
+async fn connections_to_the_upstream_are_pooled_until_the_idle_timeout() {
+    let mock = Mock::start_unix(Script::Json("{}")).await;
+    let gw = Gateway::start(&mock, "upstream_idle_timeout_s = 0.3").await;
+    for _ in 0..3 {
+        assert_eq!(chat(&gw.tcp, &[AGENTS_AUTH]).await.status, 200);
+    }
+    assert_eq!(mock.connections(), 1);
+    // Idle past upstream_idle_timeout_s, the connection is let go and the next request opens another.
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    assert_eq!(chat(&gw.tcp, &[AGENTS_AUTH]).await.status, 200);
+    assert_eq!(mock.connections(), 2);
 }

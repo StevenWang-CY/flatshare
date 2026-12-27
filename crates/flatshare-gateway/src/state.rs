@@ -1,85 +1,85 @@
 //! The state every listener's routes share ([`Shared`]), and each listener's own ([`App`]).
 
 use std::sync::Arc;
-use std::time::Duration;
 
-use flatshare_proto::{LifecycleEvent, SloClass};
+use flatshare_proto::LifecycleEvent;
+use prometheus_client::registry::Registry;
 use tokio::sync::Notify;
 
 use crate::auth::{Tenant, Tenants};
-use crate::config::{ClassConfig, MetricsKey, PrioritySignals};
+use crate::config::{Config, Upstreams};
 use crate::drain::Drain;
 use crate::engine::Engine;
 use crate::events::Events;
 use crate::harness::Admission;
-use crate::intake::Intake;
+use crate::intake::{Intake, Limits};
 use crate::ledger::Load;
-use crate::metrics::Metrics;
+use crate::metrics::{self, EngineSeries, Metrics};
 use crate::nodes::{Closing, Nodes};
 
 /// What the gateway sends its requests to.
 #[derive(Debug)]
 pub(crate) enum Engines {
-    /// One `upstream`, served as it always was.
     One(Arc<Engine>),
-    /// `[[nodes]]`, each with its engine, and the sessions placed on them.
     Nodes(Arc<Nodes>),
 }
 
-/// State shared by every listener.
 #[derive(Debug)]
 pub(crate) struct Shared {
+    pub config: Config,
     pub tenants: Tenants,
-    /// The engine, or the nodes.
     pub engines: Engines,
-    /// The bounds on the requests in flight and their bodies, whatever the admission policy.
     pub intake: Arc<Intake>,
-    /// The admission point; `None` under policy "none", where requests go upstream at once.
+    /// The evaluation's admission point, with an `[admission]` policy.
     pub admission: Option<Arc<Admission>>,
     /// Told of every change to what the intake and the admission point hold, for a successor's ledger.
     pub changed: Arc<Notify>,
-    pub upstream_priority: PrioritySignals,
-    pub metrics: Arc<Metrics>,
     pub events: Events,
-    pub max_body_bytes: usize,
-    /// What each class's requests may ask for, by [`SloClass`].
-    pub classes: [ClassConfig; 3],
-    /// The choices a request may ask for at most.
-    pub max_choices: u32,
-    pub stream_buffer_frames: usize,
-    pub stall_timeout: Duration,
     pub drain: Drain,
-    /// What `GET /metrics` asks of a request on a TCP listener.
-    pub metrics_key: Option<MetricsKey>,
+    pub metrics: Arc<Metrics>,
+    pub registry: Arc<Registry>,
 }
 
 impl Shared {
-    /// What the gateway holds on its engine, with what it counts of a predecessor's: a successor's ledger line.
-    pub fn load(&self) -> Load {
-        let closed = self.intake.is_closed();
-        Load {
-            intake: self.intake.held(),
-            admission: self
-                .admission
-                .as_ref()
-                .map(|admission| admission.held().into()),
-            closed,
-            // The placements and the nodes' verdicts, once: they change no more once the gateway admits nothing.
-            nodes: self
-                .nodes()
-                .filter(|_| closed)
-                .map(|nodes| nodes.handover(&self.tenants)),
-        }
-    }
-
-    /// What a reload's predecessor holds now, from its ledger, counted with the gateway's own until it exits.
-    pub fn set_predecessor(&self, load: &Load) {
-        self.intake.set_predecessor(load.intake.clone());
-        if let Some(admission) = &self.admission {
-            admission.set_predecessor(load.elsewhere());
-        }
-        if let (Some(nodes), Some(handed)) = (self.nodes(), &load.nodes) {
-            nodes.restore(handed, &self.tenants);
+    /// Everything `config` describes but its listeners, with the tasks that watch its engines and sessions.
+    pub fn new(config: Config) -> Self {
+        // The metric families are registered in the order of the exposition.
+        let mut registry = metrics::registry();
+        let metrics = Arc::new(Metrics::new(&mut registry));
+        let changed = Arc::new(Notify::new());
+        let admission = config.admission.as_ref().map(|admission| {
+            let changed = Arc::clone(&changed);
+            Admission::new(admission, config.max_queued, changed, &mut registry)
+        });
+        let engines = match &config.upstreams {
+            Upstreams::One(addr) => {
+                let series = EngineSeries::new(&mut registry);
+                Engines::One(Engine::start(addr.clone(), config.engine, series, None))
+            }
+            Upstreams::Nodes(nodes, placement) => {
+                let nodes = Nodes::start(nodes, *placement, config.engine, &mut registry);
+                Engines::Nodes(nodes)
+            }
+        };
+        let tenants = Tenants::new(&config.tenants, &config.cache_salt_secret);
+        let limits = Limits {
+            in_flight: config.max_in_flight,
+            classes: config.classes.each_ref().map(|class| class.max_in_flight),
+            body_bytes: config.max_buffered_body_bytes,
+        };
+        let gauges = metrics.intake.clone();
+        let intake = Intake::new(limits, &tenants, Arc::clone(&changed), gauges);
+        Self {
+            tenants,
+            engines,
+            intake: Arc::new(intake),
+            admission,
+            changed,
+            events: Events::new(config.event_dedup_capacity, config.event_dedup_ttl),
+            drain: Drain::new(config.background_drain),
+            metrics,
+            registry: Arc::new(registry),
+            config,
         }
     }
 
@@ -91,8 +91,33 @@ impl Shared {
         }
     }
 
-    /// Admits nothing more: the gateway handed its sockets to a successor. Its waiting requests get 503, those a
-    /// covering node holds back among them, and the requests already admitted run on.
+    /// What the gateway holds on its engine, with what it counts of a predecessor's: a line of the ledger.
+    pub fn load(&self) -> Load {
+        let closed = self.intake.is_closed();
+        Load {
+            intake: self.intake.held(),
+            admission: self.admission.as_ref().map(|admission| admission.held()),
+            closed,
+            nodes: self
+                .nodes()
+                .filter(|_| closed)
+                .map(|nodes| nodes.hand_over(&self.tenants)),
+        }
+    }
+
+    /// What a reload's predecessor holds now, counted with the gateway's own until it exits.
+    pub fn set_predecessor(&self, load: &Load) {
+        self.intake.set_predecessor(load.intake.clone());
+        if let Some(admission) = &self.admission {
+            admission.set_predecessor(load.admitted());
+        }
+        if let (Some(nodes), Some(handed)) = (self.nodes(), &load.nodes) {
+            nodes.take_over(handed, &self.tenants);
+        }
+    }
+
+    /// Admits nothing more: a successor serves the sockets. The waiting requests get 503, and the requests already
+    /// admitted run on.
     pub fn close(&self) {
         self.intake.close();
         if let Some(admission) = &self.admission {
@@ -103,18 +128,11 @@ impl Shared {
         }
     }
 
-    /// The configuration of `class`'s requests.
-    pub fn class(&self, class: SloClass) -> &ClassConfig {
-        &self.classes[class as usize]
-    }
-
-    /// Accepted lifecycle events of `tenant`'s sessions, in the order they were received, to the admission point.
+    /// New lifecycle events of `tenant`'s sessions, in the order they were accepted.
     pub fn lifecycle(&self, tenant: &Tenant, events: &[LifecycleEvent]) {
         if let Some(admission) = &self.admission {
             admission.events(tenant, events);
         }
-        // A session_closed event ends its session's placement, and frees a call's slot, as DELETE /v1/sessions/{id}
-        // does.
         if let Some(nodes) = self.nodes() {
             nodes.closed(tenant, events);
         }

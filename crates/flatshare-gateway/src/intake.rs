@@ -1,36 +1,35 @@
-//! The gateway's bounds on the work it holds, whatever its admission policy: inference requests in flight, in all
-//! (`max_in_flight`), by class (`[classes.<class>] max_in_flight`) and by tenant (`[tenants.<name>] max_in_flight`),
-//! and the bytes of the request bodies it buffers (`max_buffered_body_bytes`).
+//! The bounds on the work the gateway holds: inference requests in flight, in all, by class and by tenant, and the
+//! bytes of the request bodies it buffers.
 //!
-//! A request takes its permit once its tenant and class are known and before a byte of its body is read, and a
-//! refused one is answered at once, so that a flood of requests costs the gateway neither memory nor a wait: 503 with
-//! `Retry-After` when the gateway or the class is full, 429 when the tenant is. A body's bytes are taken from the
-//! budget chunk by chunk as they arrive, its whole declared length first when it has one, and a body the budget cannot
-//! hold gets 503. A request holds its permit and its bytes until its end, whatever ends it: the permit is the request's
-//! [`crate::exchange::Exchange`]'s, dropped with its record.
+//! A request takes its [`Permit`] once its tenant and class are known and before its body is read, and holds it, with
+//! its body's bytes, to its end. One that finds a bound full is answered at once, so that a flood costs the gateway
+//! neither memory nor a wait.
 //!
-//! While a reload's predecessor drains, the successor counts the predecessor's requests and bytes with its own
-//! ([`crate::ledger`]), so that the bounds hold for the one engine both serve; and a gateway that has handed its
-//! sockets over admits nothing more.
+//! While a reload's predecessor drains, the successor counts what the predecessor holds with its own
+//! ([`crate::ledger`]), so that the bounds hold for the one engine both serve.
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use flatshare_proto::SloClass;
+use http::StatusCode;
 use prometheus_client::metrics::gauge::Gauge;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Notify;
 
+use crate::answer::Answer;
 use crate::auth::{Tenant, Tenants};
+use crate::metrics::ByClass;
+use crate::types::Outcome;
 
-/// What the requests past an intake hold: how many are in flight, in all, by class (strictest first) and by tenant,
-/// and the bytes of their bodies. A reload's successor counts its predecessor's with its own.
+/// What the requests past an intake hold, as the ledger spells it.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub(crate) struct Held {
     pub in_flight: usize,
-    pub classes: [usize; 3],
+    /// By class, strictest first.
+    pub classes: ByClass<usize>,
     pub tenants: BTreeMap<String, usize>,
     pub body_bytes: usize,
 }
@@ -38,32 +37,28 @@ pub(crate) struct Held {
 /// Why the intake refused a request.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Refused {
-    /// The gateway handed its sockets to a successor and admits nothing more (503): send the request again.
+    /// The gateway handed its sockets to a successor.
     Draining,
-    /// `max_in_flight` requests are in flight (503).
+    /// A `max_in_flight`: the gateway's, the class's or the tenant's.
     InFlight,
-    /// The class's `max_in_flight` requests are (503).
     Class,
-    /// The tenant's `max_in_flight` requests are (429).
     Tenant,
-    /// The bodies held would pass `max_buffered_body_bytes` (503).
+    /// `max_buffered_body_bytes`.
     BodyBytes,
 }
 
-/// The intake's bounds, from the configuration.
+/// The configured bounds.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Limits {
     pub in_flight: usize,
-    /// By class, strictest first.
-    pub classes: [usize; 3],
+    pub classes: ByClass<usize>,
     pub body_bytes: usize,
 }
 
-/// The intake's gauges: its own requests in flight by class and their bodies' bytes, and the predecessor's requests
-/// it counts during a reload.
-#[derive(Clone, Debug)]
+/// The gauges of what the intake holds itself, and of the predecessor's requests it counts during a reload.
+#[derive(Clone, Debug, Default)]
 pub(crate) struct Gauges {
-    pub in_flight: [Gauge; 3],
+    pub in_flight: ByClass<Gauge>,
     pub body_bytes: Gauge,
     pub predecessor_in_flight: Gauge,
 }
@@ -71,39 +66,37 @@ pub(crate) struct Gauges {
 #[derive(Debug)]
 pub(crate) struct Intake {
     limits: Limits,
-    /// Each tenant's name and bound, by its index.
-    tenants: Vec<(Arc<str>, usize)>,
+    /// The tenants' names, by their index.
+    tenants: Vec<Arc<str>>,
     state: Mutex<State>,
     /// Set when the gateway hands its sockets to a successor: it admits nothing more.
     closed: AtomicBool,
-    /// Told of every change to what it holds, for a successor that counts it ([`crate::ledger`]).
+    /// Told of every change, for a successor that counts what the intake holds.
     changed: Arc<Notify>,
     gauges: Gauges,
 }
 
-/// What the intake's own requests hold, and what it counts of a predecessor's.
-#[derive(Debug, Default)]
+/// What the intake's own requests hold, and what a predecessor's do.
+#[derive(Debug)]
 struct State {
     in_flight: usize,
-    classes: [usize; 3],
+    classes: ByClass<usize>,
     /// By tenant index.
     tenants: Vec<usize>,
     body_bytes: usize,
     predecessor: Held,
 }
 
-/// A request's place in the intake, from its headers to its end, with the bytes of its body it took.
+/// A request's place in the intake.
 #[derive(Debug)]
 pub(crate) struct Permit {
     intake: Arc<Intake>,
     tenant: usize,
     class: SloClass,
-    /// Its body's bytes.
     pub body: BodyBytes,
 }
 
-/// The bytes a body takes from the gateway's budget as it is read, given back when dropped: a request's, in its
-/// [`Permit`], or a batch of lifecycle events'.
+/// The bytes that a body takes from the gateway's budget as it is read, given back when dropped.
 #[derive(Debug)]
 pub(crate) struct BodyBytes {
     intake: Arc<Intake>,
@@ -112,19 +105,17 @@ pub(crate) struct BodyBytes {
 
 impl Intake {
     pub fn new(limits: Limits, tenants: &Tenants, changed: Arc<Notify>, gauges: Gauges) -> Self {
-        let tenants: Vec<_> = tenants
-            .all()
-            .iter()
-            .map(|tenant| (Arc::clone(&tenant.name), tenant.max_in_flight))
-            .collect();
-        let state = State {
-            tenants: vec![0; tenants.len()],
-            ..State::default()
-        };
+        let tenants: Vec<_> = tenants.all().iter().map(|t| Arc::clone(&t.name)).collect();
         Self {
             limits,
+            state: Mutex::new(State {
+                in_flight: 0,
+                classes: [0; 3],
+                tenants: vec![0; tenants.len()],
+                body_bytes: 0,
+                predecessor: Held::default(),
+            }),
             tenants,
-            state: Mutex::new(state),
             closed: AtomicBool::new(false),
             changed,
             gauges,
@@ -133,7 +124,7 @@ impl Intake {
 
     /// Takes a place for a request of `tenant` and `class`, or says which bound is full. It never waits.
     pub fn admit(self: &Arc<Self>, tenant: &Tenant, class: SloClass) -> Result<Permit, Refused> {
-        if self.closed.load(Ordering::Acquire) {
+        if self.is_closed() {
             return Err(Refused::Draining);
         }
         let c = class as usize;
@@ -165,7 +156,7 @@ impl Intake {
         })
     }
 
-    /// A reservation of body bytes that holds none yet.
+    /// A share of the bodies' budget that holds no bytes yet.
     pub fn body(self: &Arc<Self>) -> BodyBytes {
         BodyBytes {
             intake: Arc::clone(self),
@@ -173,7 +164,7 @@ impl Intake {
         }
     }
 
-    /// What the intake's requests hold, with what it counts of a predecessor's: what a successor is to count.
+    /// What the intake's requests hold, with what it counts of a predecessor's.
     pub fn held(&self) -> Held {
         let state = self.lock();
         let mut held = state.predecessor.clone();
@@ -182,7 +173,7 @@ impl Intake {
         for (counted, own) in held.classes.iter_mut().zip(state.classes) {
             *counted += own;
         }
-        for ((name, _), &own) in self.tenants.iter().zip(&state.tenants) {
+        for (name, &own) in self.tenants.iter().zip(&state.tenants) {
             if own > 0 {
                 *held.tenants.entry(name.to_string()).or_default() += own;
             }
@@ -192,14 +183,13 @@ impl Intake {
 
     /// What a predecessor holds now, counted with the intake's own until it exits.
     pub fn set_predecessor(&self, held: Held) {
-        self.gauges
-            .predecessor_in_flight
-            .set(i64::try_from(held.in_flight).unwrap_or(i64::MAX));
+        let gauge = &self.gauges.predecessor_in_flight;
+        gauge.set(gauged(held.in_flight));
         self.lock().predecessor = held;
         self.changed.notify_waiters();
     }
 
-    /// Admits nothing more: the gateway handed its sockets to a successor, which admits every request from now on.
+    /// Admits nothing more: a successor admits every request from now on.
     pub fn close(&self) {
         self.closed.store(true, Ordering::Release);
         self.changed.notify_waiters();
@@ -209,31 +199,55 @@ impl Intake {
         self.closed.load(Ordering::Acquire)
     }
 
-    /// Why a request was refused, for its client.
-    pub fn message(&self, refused: Refused, tenant: &Tenant, class: SloClass) -> String {
+    /// The answer to a request of `tenant` and `class` that was refused.
+    pub fn answer(&self, refused: Refused, tenant: &Tenant, class: SloClass) -> Answer {
         let limits = &self.limits;
-        match refused {
-            Refused::Draining => {
+        let (code, outcome, message) = match refused {
+            Refused::Draining => (
+                "draining",
+                Outcome::Drained,
                 "the gateway handed its sockets to a successor and admits nothing more; send the request again"
-                    .into()
-            }
-            Refused::InFlight => format!(
-                "the gateway has {} requests in flight (max_in_flight); send the request again",
-                limits.in_flight
+                    .into(),
             ),
-            Refused::Class => format!(
-                "the gateway has {} {class} requests in flight (classes.{class}.max_in_flight); send the request again",
-                limits.classes[class as usize]
+            Refused::InFlight => (
+                "in_flight_limit",
+                Outcome::RefusedInFlight,
+                format!(
+                    "the gateway has {} requests in flight (max_in_flight); send the request again",
+                    limits.in_flight
+                ),
             ),
-            Refused::Tenant => format!(
-                "tenant {} has {} requests in flight (tenants.{}.max_in_flight)",
-                tenant.name, tenant.max_in_flight, tenant.name
+            Refused::Class => (
+                "class_in_flight_limit",
+                Outcome::RefusedClass,
+                format!(
+                    "the gateway has {} {class} requests in flight (classes.{class}.max_in_flight); send the request \
+                     again",
+                    limits.classes[class as usize]
+                ),
             ),
-            Refused::BodyBytes => format!(
-                "the gateway holds {} bytes of request bodies (max_buffered_body_bytes); send the request again",
-                limits.body_bytes
+            Refused::Tenant => (
+                "tenant_in_flight_limit",
+                Outcome::RefusedTenant,
+                format!(
+                    "tenant {} has {} requests in flight (tenants.{}.max_in_flight)",
+                    tenant.name, tenant.max_in_flight, tenant.name
+                ),
             ),
+            Refused::BodyBytes => (
+                "body_budget_exhausted",
+                Outcome::RefusedBodyBytes,
+                format!(
+                    "the gateway holds {} bytes of request bodies (max_buffered_body_bytes); send the request again",
+                    limits.body_bytes
+                ),
+            ),
+        };
+        let mut answer = Answer::unavailable(code, outcome, message);
+        if refused == Refused::Tenant {
+            answer.status = StatusCode::TOO_MANY_REQUESTS;
         }
+        answer
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -241,9 +255,13 @@ impl Intake {
     }
 }
 
+/// A count as a gauge takes it.
+fn gauged(count: usize) -> i64 {
+    i64::try_from(count).unwrap_or(i64::MAX)
+}
+
 impl BodyBytes {
-    /// Takes `bytes` more of the budget, or refuses them when the bodies held, a predecessor's counted, would pass
-    /// it.
+    /// Takes `bytes` more, unless the bodies held would then pass the budget.
     pub fn take(&mut self, bytes: usize) -> Result<(), Refused> {
         if bytes == 0 {
             return Ok(());
@@ -257,10 +275,7 @@ impl BodyBytes {
         state.body_bytes += bytes;
         drop(state);
         self.taken += bytes;
-        intake
-            .gauges
-            .body_bytes
-            .inc_by(i64::try_from(bytes).unwrap_or(i64::MAX));
+        intake.gauges.body_bytes.inc_by(gauged(bytes));
         intake.changed.notify_waiters();
         Ok(())
     }
@@ -273,16 +288,12 @@ impl BodyBytes {
 
 impl Drop for BodyBytes {
     fn drop(&mut self) {
-        if self.taken == 0 {
-            return;
+        if self.taken > 0 {
+            let intake = &self.intake;
+            intake.lock().body_bytes -= self.taken;
+            intake.gauges.body_bytes.dec_by(gauged(self.taken));
+            intake.changed.notify_waiters();
         }
-        let intake = &self.intake;
-        intake.lock().body_bytes -= self.taken;
-        intake
-            .gauges
-            .body_bytes
-            .dec_by(i64::try_from(self.taken).unwrap_or(i64::MAX));
-        intake.changed.notify_waiters();
     }
 }
 
@@ -300,8 +311,6 @@ impl Drop for Permit {
     }
 }
 
-/// The tests: each bound refusing at once and a permit freeing its place; one budget for every body, events' among
-/// them; a predecessor's requests counted, by tenant too, until it is gone; a closed intake admitting nothing.
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -321,12 +330,7 @@ mod tests {
             })
             .collect();
         let tenants = Tenants::new(&tenants, &CacheSaltSecret([0; 32]));
-        let gauges = Gauges {
-            in_flight: std::array::from_fn(|_| Gauge::default()),
-            body_bytes: Gauge::default(),
-            predecessor_in_flight: Gauge::default(),
-        };
-        let intake = Intake::new(limits, &tenants, Arc::new(Notify::new()), gauges);
+        let intake = Intake::new(limits, &tenants, Arc::default(), Gauges::default());
         (Arc::new(intake), tenants)
     }
 

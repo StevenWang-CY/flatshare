@@ -1,6 +1,5 @@
 //! Lifecycle events: `POST /v1/events` from trusted tenants, deduplicated by `(tenant, source, event_id)` within a
-//! bounded window, then handed to the admission point, where the lifecycle policy follows the realtime sessions'
-//! turns by them, and to an [`EventSink`], which records them ([`LogSink`]).
+//! bounded window, logged, and handed on to what follows the sessions.
 
 use std::collections::{HashSet, VecDeque};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -11,55 +10,15 @@ use serde_json::value::RawValue;
 
 use crate::metrics::Metrics;
 
-/// An event the gateway accepted: not a repeat of one seen within the deduplication window.
-#[derive(Clone, Debug)]
-pub struct AcceptedEvent {
-    /// The tenant that posted it.
-    pub tenant: Arc<str>,
-    /// The gateway's receipt time, which orders events (emitters' clocks differ).
-    pub received: Instant,
-    pub event: LifecycleEvent,
-}
-
-/// Where accepted events go.
-pub trait EventSink: Send + Sync + std::fmt::Debug + 'static {
-    /// Called once per accepted event, in receipt order within a request. It runs on the request path, so it
-    /// must not block: a consumer that does real work should queue the event.
-    fn accept(&self, event: AcceptedEvent);
-}
-
-/// The gateway's sink: one structured log line per event (target `flatshare_gateway::events`).
-#[derive(Clone, Copy, Debug, Default)]
-pub struct LogSink;
-
-impl EventSink for LogSink {
-    fn accept(&self, accepted: AcceptedEvent) {
-        let event = &accepted.event;
-        tracing::info!(
-            target: "flatshare_gateway::events",
-            tenant = &*accepted.tenant,
-            event_id = event.event_id.as_str(),
-            session_id = event.session_id.as_str(),
-            source = event.source.as_str(),
-            event_type = event.kind.label(),
-            at_ms = event.at_ms,
-            kind = ?event.kind,
-            "lifecycle event"
-        );
-    }
-}
-
-/// Deduplication and dispatch of incoming events.
+/// The window that finds the events seen before.
 #[derive(Debug)]
 pub(crate) struct Events {
     seen: Mutex<Seen>,
     capacity: usize,
     ttl: Duration,
-    sink: Arc<dyn EventSink>,
 }
 
-/// Keys seen within the window, in arrival order. Every key has the same lifetime, so arrival order is also
-/// expiry order and the oldest key is always at the front.
+/// The keys seen within the window, in arrival order, which is also the order they expire in.
 #[derive(Debug, Default)]
 struct Seen {
     keys: HashSet<Arc<str>>,
@@ -67,56 +26,55 @@ struct Seen {
 }
 
 impl Events {
-    pub fn new(capacity: usize, ttl: Duration, sink: Arc<dyn EventSink>) -> Self {
+    pub fn new(capacity: usize, ttl: Duration) -> Self {
         Self {
             seen: Mutex::default(),
             capacity,
             ttl,
-            sink,
         }
     }
 
-    /// Records a batch, returning how many events were new and how many were repeats. The new ones go to `admit`
-    /// (the admission point) in the order they were accepted, and then to the sink.
+    /// Takes a batch of `tenant`'s events and hands the new ones to `admit`, in the order they were accepted. Returns
+    /// how many were new and how many were repeats.
     pub fn ingest(
         &self,
-        tenant: &Arc<str>,
+        tenant: &str,
         events: Vec<LifecycleEvent>,
         metrics: &Metrics,
         admit: impl FnOnce(&[LifecycleEvent]),
     ) -> (usize, usize) {
         let total = events.len();
-        let (received, fresh) = {
-            let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
-            // Taken under the lock, so that the receipt times of two batches are in the order they were accepted.
-            let received = Instant::now();
-            seen.expire(received, self.ttl);
-            let fresh: Vec<LifecycleEvent> = events
-                .into_iter()
-                .filter(|event| {
-                    // Per tenant: any trusted tenant may name any source, and must not make another's events
-                    // repeats by posting their ids first. Tenant names hold no NUL.
-                    let key = format!("{tenant}\0{}\0{}", event.source.as_str(), event.event_id);
-                    let fresh = seen.insert(key.into(), received, self.capacity);
-                    metrics.event(event.kind.label(), event.source.as_str(), !fresh);
-                    fresh
-                })
-                .collect();
-            // Still under the lock, so that a batch accepted after this one reaches the admission point after it.
-            // `admit` is synchronous, and the only lock it takes is the admission point's, under which nothing takes
-            // this one.
-            admit(&fresh);
-            (received, fresh)
-        };
-        let accepted = fresh.len();
-        for event in fresh {
-            self.sink.accept(AcceptedEvent {
-                tenant: Arc::clone(tenant),
-                received,
-                event,
-            });
+        let mut seen = self.seen.lock().unwrap_or_else(PoisonError::into_inner);
+        let received = Instant::now();
+        seen.expire(received, self.ttl);
+        let fresh: Vec<LifecycleEvent> = events
+            .into_iter()
+            .filter(|event| {
+                // Per tenant: any trusted tenant may name any source, and must not make another's events repeats by
+                // posting their ids first. Tenant names hold no NUL.
+                let key = format!("{tenant}\0{}\0{}", event.source.as_str(), event.event_id);
+                let fresh = seen.insert(key.into(), received, self.capacity);
+                metrics.event(event.kind.label(), event.source.as_str(), !fresh);
+                fresh
+            })
+            .collect();
+        // Under the lock, so that a batch accepted after this one is handed on after it.
+        admit(&fresh);
+        drop(seen);
+        for event in &fresh {
+            tracing::info!(
+                target: "flatshare_gateway::events",
+                tenant,
+                event_id = event.event_id.as_str(),
+                session_id = event.session_id.as_str(),
+                source = event.source.as_str(),
+                event_type = event.kind.label(),
+                at_ms = event.at_ms,
+                kind = ?event.kind,
+                "lifecycle event"
+            );
         }
-        (accepted, total - accepted)
+        (fresh.len(), total - fresh.len())
     }
 }
 
@@ -213,9 +171,8 @@ mod tests {
     /// to the admission point, which must get them first all the same.
     #[test]
     fn a_sessions_events_reach_the_admission_point_in_the_order_they_were_accepted() {
-        let events = Events::new(16, Duration::from_secs(60), Arc::new(LogSink));
-        let metrics = Metrics::new();
-        let tenant: Arc<str> = "voice".into();
+        let events = Events::new(16, Duration::from_secs(60));
+        let metrics = Metrics::unregistered();
         let reached = Mutex::new(Vec::new());
         let record = |fresh: &[LifecycleEvent]| {
             let ids = fresh.iter().map(|e| e.event_id.clone());
@@ -224,9 +181,9 @@ mod tests {
         let (first_accepted, accepted) = std::sync::mpsc::channel();
         let (second_done, done) = std::sync::mpsc::channel();
         std::thread::scope(|s| {
-            let (events, tenant, metrics, record) = (&events, &tenant, &metrics, &record);
+            let (events, metrics, record) = (&events, &metrics, &record);
             s.spawn(move || {
-                events.ingest(tenant, batch("first"), metrics, |fresh| {
+                events.ingest("voice", batch("first"), metrics, |fresh| {
                     first_accepted.send(()).unwrap();
                     // Room for the second post to overtake, which it must not.
                     let _ = done.recv_timeout(Duration::from_millis(200));
@@ -235,7 +192,7 @@ mod tests {
             });
             accepted.recv().unwrap();
             s.spawn(move || {
-                events.ingest(tenant, batch("second"), metrics, record);
+                events.ingest("voice", batch("second"), metrics, record);
                 // The first post may have stopped waiting.
                 let _ = second_done.send(());
             });

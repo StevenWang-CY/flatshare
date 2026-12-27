@@ -7,61 +7,36 @@ use std::io;
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
 use axum::Router;
 use axum::serve::ListenerExt;
+use prometheus_client::registry::Registry;
 use tokio::net::{TcpListener, UnixListener};
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 use tokio::task::JoinSet;
 
 mod unix;
 
 use self::unix::{SocketFile, bind_unix};
-use crate::auth::Tenants;
-use crate::canary::{self, Health, Watched};
-use crate::config::{Config, Listen, ListenAddr};
-use crate::drain::Drain;
-use crate::engine::Engine;
-use crate::events::{EventSink, Events};
-use crate::harness::Admission;
-use crate::intake::{self, Intake};
+use crate::config::{Config, ListenAddr};
+use crate::handover::Stopped;
 use crate::ledger::{self, Followed, Ledger};
-use crate::metrics::Metrics;
-use crate::nodes::{self, Closing, Nodes};
+use crate::metrics;
+use crate::nodes::Closing;
 use crate::routes;
 use crate::state::{App, Engines, Shared};
 use crate::systemd::Inherited;
-use crate::upstream::Upstream;
 
 /// A gateway with every listener bound.
 #[derive(Debug)]
 pub struct Server {
     shared: Arc<Shared>,
+    /// Each listener, and the tenant it names.
     listeners: Vec<(Listener, Option<usize>)>,
     /// How many of them it inherited.
     inherited: usize,
-    /// The socket files it bound itself, removed when the server stops unless it handed them over; an inherited
-    /// socket's stays.
+    /// The socket files it bound itself, removed when it stops unless a successor serves them.
     sockets: Vec<SocketFile>,
-    handover: HandOver,
-    drain_timeout: Duration,
-}
-
-/// Set once a successor serves the gateway's sockets ([`crate::handover`]), before the drain starts: the socket
-/// files the gateway bound itself then stay when it stops.
-#[derive(Clone, Debug, Default)]
-pub struct HandOver(Arc<AtomicBool>);
-
-impl HandOver {
-    pub fn done(&self) {
-        self.0.store(true, Ordering::Release);
-    }
-
-    fn is_done(&self) -> bool {
-        self.0.load(Ordering::Acquire)
-    }
 }
 
 #[derive(Debug)]
@@ -71,48 +46,23 @@ enum Listener {
 }
 
 impl Server {
-    /// Binds every configured listener; nothing is served until [`Server::run`]. Accepted lifecycle events go
-    /// to `sink`.
-    pub async fn bind(config: Config, sink: Arc<dyn EventSink>) -> io::Result<Self> {
-        Self::bind_with(config, sink, Inherited::default()).await
-    }
-
-    /// Takes each configured listener from `inherited`, the socket of the same address, and binds the others. A
-    /// socket that no listener names is an error: nothing would accept on it. So is an admission configuration that
-    /// the core refuses, which only a configuration built in code can hold.
-    pub async fn bind_with(
-        config: Config,
-        sink: Arc<dyn EventSink>,
-        inherited: Inherited,
-    ) -> io::Result<Self> {
-        let tenants = Tenants::new(&config.tenants, &config.cache_salt_secret);
-        let changed = Arc::new(Notify::new());
-        // The harness, and its metric families, only with an admission policy; made before anything is bound, so
-        // that a configuration it refuses changes nothing.
-        let admission = config
-            .admission
-            .as_ref()
-            .map(|admission| Admission::new(admission, config.max_queued, Arc::clone(&changed)))
-            .transpose()
-            .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
+    /// Takes each configured listener from `inherited`, the socket of the same address, and binds the others. Nothing
+    /// is served until [`Server::run`]. An inherited socket that no listener names is an error: nothing would accept on
+    /// it.
+    pub async fn bind(config: Config, inherited: Inherited) -> io::Result<Self> {
         let given = inherited.len();
-        let (listeners, sockets) = bind_listeners(&config.listeners, &tenants, inherited).await?;
-        let drain_timeout = config.drain_timeout;
-        let shared = shared(config, tenants, admission, changed, sink);
+        let (listeners, sockets) = bind_listeners(&config, inherited).await?;
         Ok(Self {
-            shared: Arc::new(shared),
+            shared: Arc::new(Shared::new(config)),
             listeners,
             inherited: given,
             sockets,
-            handover: HandOver::default(),
-            drain_timeout,
         })
     }
 
-    /// The gateway's metrics, readable in process at any time, before it serves and after it stops: what
-    /// `GET /metrics` answers.
+    /// The gateway's metrics, readable in process before it serves and after it stops.
     pub fn metrics(&self) -> MetricsReader {
-        MetricsReader(Arc::clone(&self.shared.metrics))
+        MetricsReader(Arc::clone(&self.shared.registry))
     }
 
     /// Copies of the listening sockets, in configuration order, for a successor to take over.
@@ -126,19 +76,12 @@ impl Server {
             .collect()
     }
 
-    /// What tells [`Server::run`] that a successor serves the sockets.
-    pub fn handover(&self) -> HandOver {
-        self.handover.clone()
-    }
-
-    /// The gateway's ledger: what it holds on its engine, for a reload's successor to count ([`crate::ledger`]).
+    /// What the gateway holds on its engine, for a reload's successor to count.
     pub fn ledger(&self) -> Ledger {
         Ledger(Arc::downgrade(&self.shared))
     }
 
-    /// Counts what the predecessor whose ledger is at `path` holds with this gateway's own, until it exits. The
-    /// returned [`Followed`] completes once the predecessor admits nothing more, which a successor waits for before
-    /// it serves.
+    /// Counts what the predecessor whose ledger is at `path` holds with this gateway's own, until it exits.
     pub async fn follow(&self, path: &Path) -> io::Result<Followed> {
         ledger::follow(path, Arc::downgrade(&self.shared)).await
     }
@@ -154,40 +97,17 @@ impl Server {
             .collect()
     }
 
-    /// Serves until `shutdown` completes, then stops accepting and lets in-flight requests finish for up to the
-    /// drain timeout, except background ones, which are cut `background_drain_s` into the drain. The socket files
-    /// it bound itself are removed before it returns, unless a successor serves them ([`Server::handover`]).
-    pub async fn run(self, shutdown: impl Future<Output = ()>) {
+    /// Serves until `shutdown` says how the gateway stopped, then accepts nothing more and lets the requests in flight
+    /// end, for up to the drain timeout; the background ones are cut `background_drain_s` into it.
+    pub async fn run(self, shutdown: impl Future<Output = Stopped>) {
+        self.log_start();
         let shared = &self.shared;
-        let admission = shared
-            .admission
-            .as_ref()
-            .map(|admission| admission.policy());
-        let listeners = self.local_addrs().unwrap_or_default();
-        match &shared.engines {
-            Engines::One(engine) => tracing::info!(
-                upstream = %engine.upstream.addr(),
-                listeners = ?listeners,
-                inherited = self.inherited,
-                admission = ?admission,
-                "flatshare-gateway serving"
-            ),
-            Engines::Nodes(nodes) => {
-                let names: Vec<&str> = nodes.list.iter().map(|node| &*node.name).collect();
-                tracing::info!(
-                    nodes = ?names,
-                    listeners = ?listeners,
-                    inherited = self.inherited,
-                    "flatshare-gateway serving"
-                );
-            }
-        }
         // Dropping `stop` tells every listener to shut down.
         let (stop, stopped) = watch::channel(());
         let mut serving = JoinSet::new();
         for (listener, listener_tenant) in self.listeners {
             let router = routes::router(App {
-                shared: Arc::clone(&self.shared),
+                shared: Arc::clone(shared),
                 listener_tenant,
                 private: matches!(listener, Listener::Unix(..)),
             });
@@ -209,68 +129,87 @@ impl Server {
                 }
             }
         }
-        shutdown.await;
+        let how = shutdown.await;
         match &shared.engines {
             Engines::One(engine) => engine.health.drain(),
             Engines::Nodes(nodes) => nodes.drain(),
         }
-        let grace = shared.drain.grace;
+        let timeout = shared.config.drain_timeout;
+        let grace = shared.config.background_drain;
         tracing::info!(
-            drain_timeout_s = self.drain_timeout.as_secs_f64(),
+            drain_timeout_s = timeout.as_secs_f64(),
             background_drain_s = grace.as_secs_f64(),
             "shutting down: no new connections; draining in-flight requests"
         );
         drop(stop);
-        // One admission point owns the admissions: from here on the successor's, which counts what this one holds and
-        // serves once this one says that it admits nothing more.
-        if self.handover.is_done() {
-            shared.close();
-            tracing::info!(
-                "handed over: admitting nothing more; the successor counts this gateway's requests until it exits"
-            );
-        } else if let Some(nodes) = shared.nodes() {
-            // A stop: no gateway serves after this one, so a request a covering node holds back is answered now, to
-            // be sent again, rather than left waiting until the drain's timeout ends the process under it.
-            nodes.close(Closing::Stopping);
+        match how {
+            Stopped::HandedOver => {
+                shared.close();
+                tracing::info!(
+                    "handed over: admitting nothing more; the successor counts this gateway's requests until it exits"
+                );
+            }
+            // No gateway serves after this one, so a request that a covering node holds back is answered now, to be
+            // sent again, rather than left waiting for the drain's timeout.
+            Stopped::Stop => {
+                if let Some(nodes) = shared.nodes() {
+                    nodes.close(Closing::Stopping);
+                }
+            }
         }
-        let drained = async { while serving.join_next().await.is_some() {} };
-        let cut = async {
-            tokio::time::sleep(grace).await;
-            tracing::info!(
-                "background_drain_s reached: cutting the background requests still in flight"
-            );
-            shared.drain.cut();
-            std::future::pending::<()>().await;
-        };
         let drain = async {
-            tokio::select! {
-                () = drained => {}
-                () = cut => {}
+            let drained = async { while serving.join_next().await.is_some() {} };
+            tokio::pin!(drained);
+            if tokio::time::timeout(grace, &mut drained).await.is_err() {
+                tracing::info!(
+                    "background_drain_s reached: cutting the background requests still in flight"
+                );
+                shared.drain.cut();
+                drained.await;
             }
         };
-        if tokio::time::timeout(self.drain_timeout, drain)
-            .await
-            .is_err()
-        {
+        if tokio::time::timeout(timeout, drain).await.is_err() {
             tracing::warn!("drain timeout reached; stopping with requests in flight");
         }
-        if self.handover.is_done() {
+        if how == Stopped::HandedOver {
             self.sockets.into_iter().for_each(SocketFile::keep);
+        }
+    }
+
+    fn log_start(&self) {
+        let shared = &self.shared;
+        let listeners = self.local_addrs().unwrap_or_default();
+        match &shared.engines {
+            Engines::One(engine) => tracing::info!(
+                upstream = %engine.upstream.addr(),
+                listeners = ?listeners,
+                inherited = self.inherited,
+                admission = ?shared.admission.as_ref().map(|admission| admission.policy()),
+                "flatshare-gateway serving"
+            ),
+            Engines::Nodes(nodes) => {
+                let names: Vec<&str> = nodes.list.iter().map(|node| &*node.name).collect();
+                tracing::info!(
+                    nodes = ?names,
+                    listeners = ?listeners,
+                    inherited = self.inherited,
+                    "flatshare-gateway serving"
+                );
+            }
         }
     }
 }
 
-/// Every configured listener, in configuration order, with the tenant it names, and the socket files the gateway
-/// bound itself: each listener taken from `inherited`, the socket of the same address, or else bound. Every inherited
-/// socket is matched before anything is bound, so that a start that fails changes nothing.
+/// Every configured listener, in configuration order, with the tenant it names, and the socket files bound here. Every
+/// inherited socket is matched before anything is bound, so that a start that fails changes nothing.
 async fn bind_listeners(
-    configured: &[Listen],
-    tenants: &Tenants,
+    config: &Config,
     mut inherited: Inherited,
 ) -> io::Result<(Vec<(Listener, Option<usize>)>, Vec<SocketFile>)> {
-    let mut listeners = Vec::with_capacity(configured.len());
+    let mut listeners = Vec::with_capacity(config.listeners.len());
     let mut sockets = Vec::new();
-    let taken: Vec<_> = configured
+    let taken: Vec<_> = config
+        .listeners
         .iter()
         .map(|listen| match &listen.addr {
             ListenAddr::Tcp(addr) => (inherited.take_tcp(*addr), None),
@@ -278,21 +217,16 @@ async fn bind_listeners(
         })
         .collect();
     inherited.none_left()?;
-    for (listen, taken) in configured.iter().zip(taken) {
-        let tenant = listen
-            .tenant
-            .as_deref()
-            .and_then(|name| tenants.index(name));
+    for (listen, taken) in config.listeners.iter().zip(taken) {
         let listener = match (&listen.addr, taken) {
             (ListenAddr::Tcp(_), (Some(listener), _)) => {
                 listener.set_nonblocking(true)?;
                 Listener::Tcp(TcpListener::from_std(listener)?)
             }
-            (ListenAddr::Tcp(addr), _) => Listener::Tcp(
-                TcpListener::bind(addr)
-                    .await
-                    .map_err(|e| context(e, addr))?,
-            ),
+            (ListenAddr::Tcp(addr), _) => {
+                let bound = TcpListener::bind(addr).await;
+                Listener::Tcp(bound.map_err(|err| context(err, addr))?)
+            }
             (ListenAddr::Unix(path), (_, Some(listener))) => {
                 listener.set_nonblocking(true)?;
                 Listener::Unix(UnixListener::from_std(listener)?, path.clone())
@@ -303,104 +237,13 @@ async fn bind_listeners(
                 Listener::Unix(listener, path.clone())
             }
         };
+        let tenant = listen
+            .tenant
+            .as_ref()
+            .and_then(|name| config.tenants.iter().position(|t| t.name == *name));
         listeners.push((listener, tenant));
     }
     Ok((listeners, sockets))
-}
-
-/// The gateway's metrics, with the harness's families under an admission policy and the nodes' with `[[nodes]]`, and
-/// what it sends its requests to: the nodes, each with its engine, or the one upstream's engine and its canary.
-fn engines(config: &Config, admission: Option<&Arc<Admission>>) -> (Arc<Metrics>, Engines) {
-    let names: Vec<Arc<str>> = config
-        .nodes
-        .iter()
-        .map(|n| n.name.as_str().into())
-        .collect();
-    let node_metrics = (!names.is_empty()).then(|| nodes::metrics::Metrics::new(&names));
-    let metrics = Arc::new(match (admission, &node_metrics) {
-        (Some(admission), _) => Metrics::with_harness(admission.metrics()),
-        (None, Some(nodes)) => Metrics::with_nodes(nodes),
-        (None, None) => Metrics::new(),
-    });
-    let engines = match &node_metrics {
-        Some(node_metrics) => Engines::Nodes(Nodes::start(
-            &config.nodes,
-            config.placement,
-            config.canary,
-            config.upstream_priority,
-            config.upstream_idle_timeout,
-            node_metrics,
-        )),
-        None => {
-            let health = Health::new(
-                config.canary,
-                Watched {
-                    gauges: metrics.engine_state(),
-                    probes: metrics.probes(),
-                    changed: None,
-                    node: None,
-                },
-            );
-            let engine = Arc::new(Engine {
-                upstream: Upstream::new(
-                    config
-                        .upstream
-                        .clone()
-                        .expect("a configuration without [[nodes]] has its upstream"),
-                    config.upstream_idle_timeout,
-                    metrics.node_ready(),
-                ),
-                health: Arc::new(health),
-                signals: config.upstream_priority,
-                changed: Arc::new(Notify::new()),
-            });
-            if config.canary.is_some() {
-                tokio::spawn(canary::run(Arc::downgrade(&engine)));
-            }
-            Engines::One(engine)
-        }
-    };
-    (metrics, engines)
-}
-
-/// The state every listener shares: the tenants, the engines and their metrics, the intake's bounds, the admission
-/// point under an admission policy, the lifecycle events' window and `sink`, and the configuration's limits.
-fn shared(
-    config: Config,
-    tenants: Tenants,
-    admission: Option<Arc<Admission>>,
-    changed: Arc<Notify>,
-    sink: Arc<dyn EventSink>,
-) -> Shared {
-    let (metrics, engines) = engines(&config, admission.as_ref());
-    let limits = intake::Limits {
-        in_flight: config.max_in_flight,
-        classes: config.classes.each_ref().map(|class| class.max_in_flight),
-        body_bytes: config.max_buffered_body_bytes,
-    };
-    let intake = Intake::new(
-        limits,
-        &tenants,
-        Arc::clone(&changed),
-        metrics.intake_gauges(),
-    );
-    Shared {
-        tenants,
-        engines,
-        intake: Arc::new(intake),
-        admission,
-        changed,
-        upstream_priority: config.upstream_priority,
-        metrics,
-        events: Events::new(config.event_dedup_capacity, config.event_dedup_ttl, sink),
-        max_body_bytes: config.max_body_bytes,
-        classes: config.classes,
-        max_choices: config.max_choices,
-        stream_buffer_frames: config.stream_buffer_frames,
-        stall_timeout: config.stall_timeout,
-        drain: Drain::new(config.background_drain),
-        metrics_key: config.metrics_key,
-    }
 }
 
 fn serve<L>(
@@ -419,12 +262,12 @@ where
 
 /// A gateway's metrics, read in process ([`Server::metrics`]).
 #[derive(Clone, Debug)]
-pub struct MetricsReader(Arc<Metrics>);
+pub struct MetricsReader(Arc<Registry>);
 
 impl MetricsReader {
-    /// The OpenMetrics exposition of `GET /metrics`.
+    /// What `GET /metrics` answers.
     pub fn encode(&self) -> String {
-        self.0.encode()
+        metrics::render(&self.0)
     }
 }
 

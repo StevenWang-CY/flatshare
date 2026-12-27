@@ -1,57 +1,40 @@
 //! A request's deadlines, from its class's `[classes.<class>]` table: one for each phase it waits through, and two
-//! logical ones, its first content and its total, counted from its receipt, which hold across the attempts of a
-//! request that preempt-resubmit sends again, so that a retry never buys a request more time. Every wait of a request
-//! is bounded by the earliest deadline that applies to it, and the one that passes first is the request's outcome.
-//!
-//! What a client gets depends on the phase it was in: 408 for an upload that did not finish, 503 with `Retry-After`
-//! for a wait at the admission point (the engine never saw the request), 504 for an upstream that did not answer, and,
-//! once a response has begun, the error event of vLLM's streams and an abort.
+//! counted from its receipt, its first content's and its total's, which a second attempt does not move. Every wait is
+//! bounded by the earliest deadline that applies to it, and the one that passes first is the request's outcome.
 
 use std::time::{Duration, Instant};
 
 use flatshare_proto::SloClass;
+use http::StatusCode;
 
+use crate::answer::Answer;
 use crate::config::ClassConfig;
+use crate::types::{Outcome, labels};
 
-/// Which deadline passed: the outcome's kind, and the configuration key that set it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Timeout {
-    /// The body, from the headers' receipt (`upload_timeout_s`).
-    Upload,
-    /// A wait at the admission point (`queue_timeout_s`).
-    Queue,
-    /// An attempt's wait for the response headers (`headers_timeout_s`).
-    Headers,
-    /// The first body frame, from the receipt (`first_content_timeout_s`).
-    FirstContent,
-    /// The wait between two body frames (`idle_timeout_s`).
-    Idle,
-    /// The whole request, from its receipt to its response's end (`total_timeout_s`).
-    Total,
-}
-
-impl Timeout {
-    /// The configuration key of the deadline.
-    pub const fn key(self) -> &'static str {
-        match self {
-            Self::Upload => "upload_timeout_s",
-            Self::Queue => "queue_timeout_s",
-            Self::Headers => "headers_timeout_s",
-            Self::FirstContent => "first_content_timeout_s",
-            Self::Idle => "idle_timeout_s",
-            Self::Total => "total_timeout_s",
-        }
+labels! {
+    /// Which deadline passed, by the configuration key that sets it.
+    pub(crate) enum Timeout {
+        /// The body, from the receipt of the headers.
+        Upload = "upload_timeout_s",
+        /// A wait at the admission point, or for a covering node.
+        Queue = "queue_timeout_s",
+        /// An attempt's wait for the response headers.
+        Headers = "headers_timeout_s",
+        /// The first body frame, from the receipt.
+        FirstContent = "first_content_timeout_s",
+        /// The wait between two body frames.
+        Idle = "idle_timeout_s",
+        /// The whole request, from its receipt to its response's end.
+        Total = "total_timeout_s",
     }
 }
 
-/// The phase a request was in when a deadline passed, which decides its answer when no response has begun.
+/// What a request without a response waited for when a deadline passed, which decides its answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Phase {
-    /// Reading its body: 408.
     Upload,
-    /// Waiting at the admission point, before any attempt or between two: 503 with `Retry-After`.
+    /// To be admitted: the engine never saw the request, or only an attempt that was dropped.
     Queue,
-    /// Waiting for the upstream's response: 504.
     Upstream,
 }
 
@@ -60,12 +43,8 @@ pub(crate) enum Phase {
 pub(crate) struct Deadlines {
     class: SloClass,
     received: Instant,
-    upload: Duration,
-    queue: Duration,
-    headers: Duration,
-    first_content: Duration,
-    idle: Duration,
-    total: Duration,
+    /// By [`Timeout`].
+    limits: [Duration; Timeout::LABELS.len()],
 }
 
 impl Deadlines {
@@ -74,88 +53,100 @@ impl Deadlines {
         Self {
             class,
             received,
-            upload: config.upload_timeout,
-            queue: config.queue_timeout,
-            headers: config.headers_timeout,
-            first_content: config.first_content_timeout,
-            idle: config.idle_timeout,
-            total: config.total_timeout,
+            limits: [
+                config.upload_timeout,
+                config.queue_timeout,
+                config.headers_timeout,
+                config.first_content_timeout,
+                config.idle_timeout,
+                config.total_timeout,
+            ],
         }
     }
 
     /// The deadline of the body's last byte.
     pub fn upload(&self) -> (Instant, Timeout) {
-        earliest([(self.received + self.upload, Timeout::Upload), self.total()])
+        self.earliest([self.after_receipt(Timeout::Upload)])
     }
 
-    /// The deadline of a wait at the admission point that begins `now`.
+    /// The deadline of a wait to be admitted that begins `now`.
     pub fn queue(&self, now: Instant) -> (Instant, Timeout) {
-        earliest([
-            (now + self.queue, Timeout::Queue),
-            self.first_content(),
-            self.total(),
+        self.earliest([
+            self.after(now, Timeout::Queue),
+            self.after_receipt(Timeout::FirstContent),
         ])
     }
 
-    /// The deadline of an attempt's response headers, for an attempt sent `now`.
+    /// The deadline of the response headers of an attempt sent `now`.
     pub fn headers(&self, now: Instant) -> (Instant, Timeout) {
-        earliest([
-            (now + self.headers, Timeout::Headers),
-            self.first_content(),
-            self.total(),
+        self.earliest([
+            self.after(now, Timeout::Headers),
+            self.after_receipt(Timeout::FirstContent),
         ])
     }
 
     /// The deadline of the first body frame, whatever the attempt.
     pub fn first_frame(&self) -> (Instant, Timeout) {
-        earliest([self.first_content(), self.total()])
+        self.earliest([self.after_receipt(Timeout::FirstContent)])
     }
 
     /// The deadline of the body frame after one that arrived at `last`.
     pub fn next_frame(&self, last: Instant) -> (Instant, Timeout) {
-        earliest([(last + self.idle, Timeout::Idle), self.total()])
+        self.earliest([self.after(last, Timeout::Idle)])
     }
 
     /// The deadline of the whole request.
     pub fn total(&self) -> (Instant, Timeout) {
-        (self.received + self.total, Timeout::Total)
+        self.after_receipt(Timeout::Total)
     }
 
-    fn first_content(&self) -> (Instant, Timeout) {
-        (self.received + self.first_content, Timeout::FirstContent)
+    fn after_receipt(&self, timeout: Timeout) -> (Instant, Timeout) {
+        self.after(self.received, timeout)
     }
 
-    /// Why `timeout` ended a request, for its client and its log line.
+    fn after(&self, start: Instant, timeout: Timeout) -> (Instant, Timeout) {
+        (start + self.limits[timeout as usize], timeout)
+    }
+
+    /// The earliest of `deadlines` and the total, the first of equal ones.
+    fn earliest<const N: usize>(&self, deadlines: [(Instant, Timeout); N]) -> (Instant, Timeout) {
+        deadlines
+            .into_iter()
+            .rev()
+            .fold(self.total(), |a, b| if b.0 <= a.0 { b } else { a })
+    }
+
+    /// Why `timeout` ended the request.
     pub fn message(&self, timeout: Timeout) -> String {
-        let class = self.class;
-        let (what, limit) = match timeout {
-            Timeout::Upload => ("the request body did not arrive", self.upload),
-            Timeout::Queue => ("the request was not admitted", self.queue),
-            Timeout::Headers => ("the upstream sent no response headers", self.headers),
-            Timeout::FirstContent => ("the upstream sent no first content", self.first_content),
-            Timeout::Idle => ("the upstream sent nothing more", self.idle),
-            Timeout::Total => ("the request did not end", self.total),
+        let what = match timeout {
+            Timeout::Upload => "the request body did not arrive",
+            Timeout::Queue => "the request was not admitted",
+            Timeout::Headers => "the upstream sent no response headers",
+            Timeout::FirstContent => "the upstream sent no first content",
+            Timeout::Idle => "the upstream sent nothing more",
+            Timeout::Total => "the request did not end",
         };
-        format!(
-            "{what} within classes.{class}.{} ({} s)",
-            timeout.key(),
-            limit.as_secs_f64()
-        )
+        let (class, key) = (self.class, timeout.as_str());
+        let limit = self.limits[timeout as usize].as_secs_f64();
+        format!("{what} within classes.{class}.{key} ({limit} s)")
+    }
+
+    /// The answer to a request whose `timeout` passed before any response began, by the `phase` it was in.
+    pub fn answer(&self, phase: Phase, timeout: Timeout) -> Answer {
+        let message = self.message(timeout);
+        let outcome = Outcome::timeout(timeout);
+        let (status, code) = match phase {
+            Phase::Upload => (StatusCode::REQUEST_TIMEOUT, "upload_timeout"),
+            Phase::Queue => return Answer::unavailable("queue_timeout", outcome, message),
+            Phase::Upstream => (StatusCode::GATEWAY_TIMEOUT, "upstream_timeout"),
+        };
+        Answer {
+            outcome,
+            ..Answer::new(status, code, message)
+        }
     }
 }
 
-/// The earliest of some deadlines, the first of equal ones.
-fn earliest<const N: usize>(deadlines: [(Instant, Timeout); N]) -> (Instant, Timeout) {
-    deadlines
-        .into_iter()
-        .reduce(|a, b| if b.0 < a.0 { b } else { a })
-        .expect("at least one deadline")
-}
-
-/// The tests: each wait bounded by the earliest that applies, a retry's headers by the first content, a late wait at
-/// the admission point by the request's own deadlines, a total shorter than a phase cutting it; every class's defaults
-/// and keys, the top-level `headers_timeout_s` as their headers default, and its old name, `first_byte_timeout_s`,
-/// refused with the new one.
 #[cfg(test)]
 mod tests {
     use super::*;

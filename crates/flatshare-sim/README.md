@@ -70,8 +70,8 @@ follow in the queue's order. Restores from the CPU tier run one at a time and ta
 
 - **Preparing a request**, one at a time: 29.6 ms + 7.994 µs a prompt token + 6.5 ms for each request decoding. Fitted
   on 517 requests that ran alone and 92 found in the GPU's cache.
-- **A step**: 11.56 ms + 47.99 µs·T + 14.17 ns·P + 429.3 ns·K, and 7.6 ms more with both prefill and decodes. Fitted
-  on 46,315 steps that only decoded, the 517 requests, 14 measurements of an idle engine and 1,443 mixed steps.
+- **A step**: 11.56 ms + 47.99 µs·T + 14.17 ns·P + 429.3 ns·K, and 7.6 ms more with both prefill and decodes. Fitted on
+  46,315 steps that only decoded, the 517 requests, 14 measurements of an idle engine and 1,443 mixed steps.
 - **A restore**: 10.3 ms + 23.64 µs a token, and steps stop for 0.80 of it. Fitted on `flatshare-bench tiers` and 36
   restores of 2,000 tokens or more.
 
@@ -85,8 +85,8 @@ or a slope, of what it leaves.
 
 For another card, start the engine with `--enable-prompt-tokens-details` and the step sizes the script assumes,
 `--max-num-batched-tokens 512` and `--long-prefill-token-threshold 256`. Measure it idle with `flatshare-bench tiers`,
-which writes `summary.json`. Then run AIPerf at two or more session counts, each on a fresh engine.
-`replay-log` finds where each prompt was cached:
+which writes `summary.json`. Then run AIPerf at two or more session counts, each on a fresh engine. `replay-log` finds
+where each prompt was cached:
 
 ```sh
 flatshare-sim replay-log DATA/weka-x32 s8.jsonl --pool-tokens N --cpu-gib G --csv s8.csv    # and s16
@@ -118,7 +118,7 @@ At 8 and 16 sessions the simulator is within 10% at p50 and p90. At 24 it is 18 
 take longer on the card. The card varies too: three runs at 16 sessions gave 743 to 966 ms at p90.
 
 The queue study goes further, to other orders, shorter steps and 40 sessions. The card has run two of the orders at 24
-sessions, beside two calls. The simulator, without the calls, serves 16 to 21% more prompt tokens.
+sessions, beside two calls. The simulator, without the calls, serves 22 to 29% more prompt tokens on the same sample.
 
 `make reproduce-calibration EXPORTS=<dir> CORPUS=DATA/weka-x32` writes the table from the runs' exports,
 `leaseholder-calibration-exports-2026-10-24.tar.gz` of the

@@ -1,121 +1,112 @@
-//! Admission: whether a request goes upstream now, waits, or is refused, and which admitted requests give way
-//! to it.
+//! Admission: whether a request goes upstream now, waits or is refused, and which admitted requests give way to it.
 //!
-//! An [`Admission`] holds each request from its arrival at the admission point to the end of its response, and
-//! decides at three events: an arrival, a response's first byte, a departure. Its decisions are [`Action`]s on
-//! held requests, which the caller carries out: the caller owns the waiting, its timeouts and the cancellation
-//! of upstream requests. The decisions depend only on the order of events, so there is no clock, and a
-//! request's tokens are an estimate the caller passes in ([`estimate_tokens`]).
+//! An [`Admission`] holds each request from its arrival to the end of its response, and decides at three events: an
+//! arrival, a response's first byte, a departure. Its decisions are [`Action`]s, which the caller carries out: the
+//! caller owns the waiting, its timeouts and the cancelling of upstream requests. The decisions depend only on the
+//! order of events, so there is no clock, and a request's tokens are an estimate the caller passes in
+//! ([`estimate_tokens`]).
 //!
-//! The first four policies are experiment E2's baselines that `flatshare-gateway` emulates; its README says what each
-//! one reproduces of the system it stands for and what it leaves out.
-//! - [`Policy::StaticCap`]: at most a fixed number of background requests in flight.
-//! - [`Policy::TokenReservation`]: background requests in flight while their tokens and a reservation fit in
-//!   the KV pool.
-//! - [`Policy::FlowControl`]: llm-d's flow control. Each class is a priority band, dispatched strictly; each
-//!   band has a holdback ceiling on the requests of all bands in flight; a blocked realtime or interactive
-//!   request evicts the newest background requests.
-//! - [`Policy::PreemptResubmit`]: abort-and-resubmit. A realtime arrival preempts the background requests that
-//!   have no first byte yet, and background waits until the realtime request has its own.
-//! - [`Policy::Lifecycle`]: the lifecycle policy, which E2's arm 9 runs with make-room (a measured negative
-//!   result). Realtime requests go upstream at once and are never refused. Background requests yield to the
-//!   realtime sessions' turns, which the caller tracks from lifecycle events and reports as counts
-//!   ([`Admission::set_turns`]): they leave KV headroom free while a turn is imminent, and share a budget of
-//!   predicted prefill time in each critical window. A realtime request that finds the headroom not kept has its
-//!   reply capped. A request the caller has let wait long enough is admitted regardless ([`Admission::age`]). Its
-//!   state is the admission point's only under this policy.
-//!
-//! In every policy, the waiting requests of a class are admitted in arrival order, and none goes ahead of a
+//! Under every policy, the waiting requests of a class are admitted in arrival order, and none goes ahead of a
 //! waiting request of a stricter class.
 
 use std::collections::{HashMap, VecDeque};
-use std::fmt;
+use std::ops::Add;
 use std::time::Duration;
 
 use flatshare_proto::SloClass;
+use serde::{Deserialize, Serialize};
 
 use crate::step::StepCost;
 
 /// A held request, numbered in arrival order.
 pub type RequestId = u64;
 
-/// Bytes of request body per prompt token, where nothing better is known. The W2 agent replay sends 3.9 to 4.0
-/// per token.
+/// Bytes of request body per prompt token, where nothing better is known. Coding agents' requests carry 3.9 to 4.0.
 pub const BYTES_PER_TOKEN: u64 = 4;
 
-/// What a background request's prefill costs the engine, for the lifecycle policy's critical-window throttle: the
-/// steps a lone prefill of its new tokens takes after the rest of its prompt.
-#[derive(Clone, Debug, PartialEq)]
-pub struct PrefillCost {
-    /// The step model of the engine and GPU, which `flatshare-sim`'s `scripts/fit_step_cost.py` fits.
-    pub steps: StepCost,
-    /// The engine's step budget, `--max-num-batched-tokens`: a lone prefill runs in steps of this many tokens.
-    pub step_tokens: u64,
-}
-
-impl PrefillCost {
-    /// The predicted prefill time of a request with this estimate.
-    pub fn of(&self, estimate: Estimate) -> Duration {
-        // vLLM computes at least the last prompt token.
-        let new = estimate.new.max(1);
-        let cached = estimate.tokens.saturating_sub(new);
-        let ms = self.steps.prefill_ms(new, cached, self.step_tokens);
-        Duration::from_secs_f64(ms.max(0.0) / 1e3)
-    }
-}
-
-/// An admission policy with its parameters.
+/// An admission policy with its parameters. The gateway's README says which system each one stands for in the
+/// evaluation, and what it leaves out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Policy {
     /// At most `background_max_in_flight` background requests in flight.
     StaticCap { background_max_in_flight: u32 },
     /// A background request goes upstream while the tokens of the background requests in flight, its own and
-    /// `reserved_tokens` fit in `pool_tokens`. A request that cannot fit beside the reservation goes alone,
-    /// so it cannot hold up the queue for good.
+    /// `reserved_tokens` fit in `pool_tokens`. A request that cannot fit beside the reservation goes alone, so it
+    /// cannot hold up the queue for good.
     TokenReservation {
         pool_tokens: u64,
         reserved_tokens: u64,
     },
-    /// A request goes upstream while the requests in flight, of every class, are fewer than its class's
-    /// ceiling. A blocked realtime or interactive request sheds the newest background requests in flight, if
-    /// that is enough to let it in.
+    /// A request goes upstream while the requests in flight, of every class, are fewer than its class's ceiling. A
+    /// blocked realtime or interactive request sheds the newest background requests in flight, if that is enough to
+    /// let it in.
     FlowControl { ceilings: Ceilings },
-    /// A realtime arrival preempts the background requests in flight that have no first byte yet: they wait
-    /// at the front of the queue, and background requests wait while any realtime request has none.
+    /// A realtime arrival preempts the background requests in flight that have no first byte yet: they wait at the
+    /// front of the queue, and background requests wait while any realtime request has none.
     PreemptResubmit,
-    /// The lifecycle policy: realtime requests go upstream at once and are never refused; background requests
-    /// yield to the realtime sessions' turns ([`Lifecycle`]). Interactive requests are not held.
+    /// Realtime requests go upstream at once and are never refused, and background requests yield to the realtime
+    /// sessions' turns ([`Lifecycle`]). Interactive requests are not held.
     Lifecycle(Lifecycle),
 }
 
-/// The lifecycle policy's mechanisms. Each one can be switched off on its own, for E2's ablations.
+impl Policy {
+    /// Whether the policy decides for requests of `class`. Requests of the other classes need not arrive: they go
+    /// upstream at once and count towards nothing.
+    pub const fn holds(&self, class: SloClass) -> bool {
+        match self {
+            Self::StaticCap { .. } | Self::TokenReservation { .. } => {
+                matches!(class, SloClass::Background)
+            }
+            Self::FlowControl { .. } => true,
+            Self::PreemptResubmit | Self::Lifecycle(_) => !matches!(class, SloClass::Interactive),
+        }
+    }
+}
+
+/// Flow control's holdback ceilings, by class. They do not increase from realtime to background, so as the engine
+/// fills up, the lower classes are held back first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ceilings {
+    pub realtime: u32,
+    pub interactive: u32,
+    pub background: u32,
+}
+
+impl Ceilings {
+    const fn of(&self, class: SloClass) -> u32 {
+        match class {
+            SloClass::Realtime => self.realtime,
+            SloClass::Interactive => self.interactive,
+            SloClass::Background => self.background,
+        }
+    }
+}
+
+/// The lifecycle policy's three mechanisms, each of which may be off.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Lifecycle {
     /// The KV pool, in tokens.
     pub pool_tokens: u64,
     /// The KV of one realtime turn, its prompt and its reply, in tokens.
     pub headroom_tokens: u64,
-    /// Turn-imminent KV headroom: while realtime sessions are armed, a background request goes upstream only
-    /// if the estimated tokens of the background requests in flight and its own leave `headroom_tokens` of
-    /// the pool free for each armed session. The trigger says which sessions are armed; `None` turns the
-    /// headroom off.
+    /// KV headroom: while realtime sessions are armed, a background request goes upstream only if the background
+    /// requests in flight and its own leave `headroom_tokens` of the pool free for each armed session.
     pub headroom: Option<Trigger>,
-    /// The critical-window prefill throttle: while any realtime session is in its critical window, the
-    /// background requests admitted in the window may take this much predicted prefill time in all, each
-    /// priced by the admission point's [`PrefillCost`]. `None` turns the throttle off.
-    pub critical_prefill_budget: Option<Duration>,
-    /// Degrade: a realtime request that arrives while the background requests in flight leave less than
-    /// `headroom_tokens` of the pool free has its reply capped at this many tokens. `None` turns it off.
+    /// A bound on the prefill work background requests bring into a critical window.
+    pub throttle: Option<Throttle>,
+    /// Degraded replies: a realtime request that arrives while the background requests in flight leave less than
+    /// `headroom_tokens` of the pool free has its reply capped at this many tokens.
     pub degrade_max_tokens: Option<u32>,
 }
 
 /// Which realtime sessions arm the headroom.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Trigger {
     /// From the user's speech onset to the reply's first audio.
     Onset,
-    /// The critical window alone: from the end of the user's turn, or the realtime request if it comes
-    /// first, to the reply's first audio.
+    /// The critical window alone.
     Request,
 }
 
@@ -129,14 +120,35 @@ impl Trigger {
     }
 }
 
-/// How many realtime sessions are in the phases of a turn that the lifecycle policy acts on. The caller tracks
-/// each session from lifecycle events and from its realtime requests.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// While any realtime session is in its critical window, the background requests admitted in the window may take
+/// `budget` of predicted prefill time in all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Throttle {
+    pub budget: Duration,
+    /// The engine's step budget, `--max-num-batched-tokens`: a lone prefill runs in steps of this many tokens.
+    pub step_tokens: u64,
+}
+
+impl Throttle {
+    /// The predicted time of a lone prefill, by the RTX 5060 Ti's step model: another engine or GPU needs its own fit.
+    fn prefill(&self, estimate: Estimate) -> Duration {
+        // vLLM computes at least the last prompt token.
+        let new = estimate.new.max(1);
+        let cached = estimate.tokens.saturating_sub(new);
+        let ms = StepCost::rtx_5060_ti().prefill_ms(new, cached, self.step_tokens);
+        Duration::from_secs_f64(ms.max(0.0) / 1e3)
+    }
+}
+
+/// How many realtime sessions are in the phases of a turn that the lifecycle policy acts on. The caller tracks each
+/// session from its lifecycle events and its realtime requests.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct Turns {
     /// The user is speaking.
     pub speaking: u32,
-    /// The critical window: from the end of the user's turn, or the realtime request if it comes first, to
-    /// the reply's first audio.
+    /// The critical window: from the end of the user's turn, or the realtime request if it comes first, to the
+    /// reply's first audio.
     pub critical: u32,
 }
 
@@ -161,41 +173,6 @@ impl Deferral {
     }
 }
 
-/// Flow control's holdback ceilings: a class is dispatched while the requests in flight, of every class, are
-/// fewer than its ceiling. They do not increase from realtime to background, so as the engine fills up, the
-/// lower classes are held back first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Ceilings {
-    pub realtime: u32,
-    pub interactive: u32,
-    pub background: u32,
-}
-
-impl Ceilings {
-    /// The ceiling of `class`.
-    pub const fn of(&self, class: SloClass) -> u32 {
-        match class {
-            SloClass::Realtime => self.realtime,
-            SloClass::Interactive => self.interactive,
-            SloClass::Background => self.background,
-        }
-    }
-}
-
-impl Policy {
-    /// Whether the policy decides for requests of `class`. Requests of the other classes need not arrive: they
-    /// go upstream at once and count towards nothing.
-    pub const fn holds(&self, class: SloClass) -> bool {
-        match self {
-            Self::StaticCap { .. } | Self::TokenReservation { .. } => {
-                matches!(class, SloClass::Background)
-            }
-            Self::FlowControl { .. } => true,
-            Self::PreemptResubmit | Self::Lifecycle(_) => !matches!(class, SloClass::Interactive),
-        }
-    }
-}
-
 /// A decision about a held request, for the caller to carry out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Action {
@@ -215,176 +192,146 @@ pub struct Arrival {
     pub admitted: bool,
     /// What the arrival did to other held requests.
     pub actions: Vec<Action>,
-    /// Why the lifecycle policy holds a waiting request back: what holds the first of the waiting requests of
-    /// its class, which may be the request itself.
+    /// Why the lifecycle policy holds a waiting request back: what holds the first waiting request of its class.
     pub deferred: Option<Deferral>,
     /// The reply cap of a realtime request the lifecycle policy degraded.
     pub reply_cap: Option<u32>,
 }
 
-/// A request refused on arrival because its class's queue is full, or the queues hold their bound in all
-/// ([`Admission::with_max_waiting`]).
+/// A request that would have to wait was refused, because a bound of the queues was reached.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct QueueFull;
+pub enum QueueFull {
+    /// `queue_limit`, on its class's queue.
+    Class,
+    /// `max_waiting`, on every class's together.
+    Total,
+}
 
-/// What another admission point holds on the same engine, which this one counts with its own: in
-/// `flatshare-gateway`, a reload's predecessor's admitted requests while it drains. The predecessor admits nothing
-/// after the handover, so what it holds only shrinks, and the requests it holds are counted wherever the policy counts
-/// requests in flight: a static cap's background requests, a reservation's tokens, flow control's ceilings,
-/// preempt-resubmit's realtime requests without a first byte, the lifecycle policy's headroom, throttle and degrade.
-/// They cannot be shed or preempted from here.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Elsewhere {
+/// What an admission point holds on the engine.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Held {
     /// Admitted requests by class, strictest first.
     pub admitted: [u32; 3],
     /// The estimated tokens of the admitted background requests.
     pub background_tokens: u64,
-    /// Admitted realtime requests without a first byte (preempt-resubmit).
+    /// Admitted realtime requests without a first byte, under [`Policy::PreemptResubmit`].
     pub realtime_pending: u32,
-    /// The realtime sessions' turns (the lifecycle policy).
+    /// The realtime sessions' turns, under [`Policy::Lifecycle`].
+    #[serde(flatten)]
     pub turns: Turns,
 }
 
-/// An admission point under the lifecycle policy with its throttle on, which prices prefills, asked for without a
-/// [`PrefillCost`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct NoPrefillCost;
+impl Held {
+    const fn background(&self) -> u32 {
+        self.admitted[SloClass::Background as usize]
+    }
 
-impl fmt::Display for NoPrefillCost {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("the lifecycle policy's throttle prices prefills and needs a prefill cost")
+    fn in_flight(&self) -> u32 {
+        self.admitted.iter().sum()
     }
 }
 
-impl std::error::Error for NoPrefillCost {}
+impl Add for Held {
+    type Output = Self;
+
+    fn add(self, other: Self) -> Self {
+        Self {
+            admitted: std::array::from_fn(|i| self.admitted[i] + other.admitted[i]),
+            background_tokens: self.background_tokens + other.background_tokens,
+            realtime_pending: self.realtime_pending + other.realtime_pending,
+            turns: Turns {
+                speaking: self.turns.speaking + other.turns.speaking,
+                critical: self.turns.critical + other.turns.critical,
+            },
+        }
+    }
+}
 
 /// The requests at the admission point and the policy that decides for them.
 #[derive(Debug)]
 pub struct Admission {
     policy: Policy,
+    /// The waiting requests of one class, and of all of them together, at most.
     queue_limit: usize,
+    max_waiting: usize,
     next_id: RequestId,
-    held: HashMap<RequestId, Held>,
+    requests: HashMap<RequestId, Request>,
     /// Waiting requests by class, in arrival order; a preempted request goes back to the front.
     waiting: [VecDeque<RequestId>; 3],
-    /// The tokens of the waiting background requests.
-    waiting_tokens: u64,
-    /// Admitted requests by class.
-    admitted: [u32; 3],
     /// The admitted background requests, oldest first.
     background: Vec<RequestId>,
-    /// The tokens of the admitted background requests.
-    background_tokens: u64,
-    /// Admitted realtime requests without a first byte (preempt-resubmit).
-    realtime_pending: u32,
-    /// The lifecycle policy's own state; `None` under every other policy.
-    lifecycle: Option<LifecycleState>,
-    /// The waiting requests of every class in all at most.
-    max_waiting: usize,
-    /// What another admission point holds on the engine ([`Elsewhere`]).
-    elsewhere: Elsewhere,
-}
-
-/// What the lifecycle policy keeps at its admission point beside what every policy does.
-#[derive(Debug)]
-struct LifecycleState {
-    policy: Lifecycle,
-    /// What the throttle prices a background prefill by; `None` without the throttle.
-    prefill_cost: Option<PrefillCost>,
-    /// The realtime sessions' turns, as the caller reports them; [`Elsewhere`]'s come on top.
-    turns: Turns,
+    /// What this point holds on the engine, and what another one does ([`Admission::set_elsewhere`]).
+    own: Held,
+    elsewhere: Held,
     /// The predicted prefill time of the background requests admitted in the current critical window.
     window_prefill: Duration,
 }
 
+/// A held request.
 #[derive(Debug)]
-struct Held {
+struct Request {
     class: SloClass,
     tokens: u64,
-    /// The predicted prefill time of a background request, which the lifecycle policy's throttle prices; zero
-    /// otherwise.
+    /// A background request's predicted prefill time under the lifecycle policy's throttle; zero otherwise.
     prefill: Duration,
     admitted: bool,
     first_byte: bool,
 }
 
 impl Admission {
-    /// An admission point holding nothing, whose class queues hold at most `queue_limit` requests each. The
-    /// lifecycle policy's throttle prices a background request's prefill by `prefill_cost`, and is refused
-    /// without one; every other policy, and the lifecycle policy without its throttle, ignores it.
-    pub fn new(
-        policy: Policy,
-        queue_limit: usize,
-        prefill_cost: Option<PrefillCost>,
-    ) -> Result<Self, NoPrefillCost> {
-        let lifecycle = match policy {
-            Policy::Lifecycle(policy) => Some(LifecycleState {
-                policy,
-                prefill_cost: match policy.critical_prefill_budget {
-                    Some(_) => Some(prefill_cost.ok_or(NoPrefillCost)?),
-                    None => None,
-                },
-                turns: Turns::default(),
-                window_prefill: Duration::ZERO,
-            }),
-            _ => None,
-        };
-        Ok(Self {
+    /// An admission point holding nothing.
+    pub fn new(policy: Policy, queue_limit: usize, max_waiting: usize) -> Self {
+        Self {
             policy,
             queue_limit,
+            max_waiting,
             next_id: 0,
-            held: HashMap::new(),
+            requests: HashMap::new(),
             waiting: Default::default(),
-            waiting_tokens: 0,
-            admitted: [0; 3],
             background: Vec::new(),
-            background_tokens: 0,
-            realtime_pending: 0,
-            lifecycle,
-            max_waiting: usize::MAX,
-            elsewhere: Elsewhere::default(),
-        })
+            own: Held::default(),
+            elsewhere: Held::default(),
+            window_prefill: Duration::ZERO,
+        }
     }
 
-    /// The same admission point with its queues holding at most `max_waiting` requests in all, whatever their
-    /// classes: a request that would wait beyond it is refused as when its class's queue is full.
-    #[must_use]
-    pub const fn with_max_waiting(mut self, max_waiting: usize) -> Self {
-        self.max_waiting = max_waiting;
-        self
-    }
-
-    pub const fn policy(&self) -> Policy {
-        self.policy
-    }
-
-    /// A request of `class` with an estimated prompt arrives. It is admitted at once if it fits and no request
-    /// of its class or a stricter one waits; otherwise it waits, unless its class's queue is full.
+    /// A request of `class` with an estimated prompt arrives. It is admitted at once if it fits and no request of its
+    /// class or a stricter one waits; otherwise it waits, unless a queue is full.
     pub fn arrive(&mut self, class: SloClass, estimate: Estimate) -> Result<Arrival, QueueFull> {
-        let mut actions = Vec::new();
-        let held = Held {
+        let prefill = match self.policy {
+            Policy::Lifecycle(Lifecycle {
+                throttle: Some(throttle),
+                ..
+            }) if class == SloClass::Background => throttle.prefill(estimate),
+            _ => Duration::ZERO,
+        };
+        let request = Request {
             class,
             tokens: estimate.tokens,
-            prefill: self.prefill(class, estimate),
+            prefill,
             admitted: false,
             first_byte: false,
         };
-        let behind = SloClass::ALL[..=index(class)]
-            .iter()
-            .any(|&c| !self.waiting[index(c)].is_empty());
-        let admitted = !behind && (self.fits(&held) || self.make_room(class, &mut actions));
-        if !admitted
-            && (self.waiting[index(class)].len() >= self.queue_limit
-                || self.waiting.iter().map(VecDeque::len).sum::<usize>() >= self.max_waiting)
-        {
-            return Err(QueueFull);
+        let mut actions = Vec::new();
+        let behind = self.waiting[..=index(class)].iter().any(|q| !q.is_empty());
+        let admitted = !behind && (self.fits(&request) || self.make_room(class, &mut actions));
+        let mut deferred = None;
+        if !admitted {
+            let queue = &self.waiting[index(class)];
+            if queue.len() >= self.queue_limit {
+                return Err(QueueFull::Class);
+            }
+            if self.waiting.iter().map(VecDeque::len).sum::<usize>() >= self.max_waiting {
+                return Err(QueueFull::Total);
+            }
+            let first = queue.front().map_or(&request, |id| &self.requests[id]);
+            deferred = self.blocking(first);
         }
-        let deferred = if admitted { None } else { self.deferral(&held) };
         let reply_cap = self.reply_cap(class);
         let id = self.next_id;
         self.next_id += 1;
-        let tokens = held.tokens;
-        self.held.insert(id, held);
+        self.requests.insert(id, request);
         if admitted {
             self.admit(id);
             if class == SloClass::Realtime && self.policy == Policy::PreemptResubmit {
@@ -392,9 +339,6 @@ impl Admission {
             }
         } else {
             self.waiting[index(class)].push_back(id);
-            if class == SloClass::Background {
-                self.waiting_tokens += tokens;
-            }
         }
         Ok(Arrival {
             id,
@@ -405,386 +349,264 @@ impl Admission {
         })
     }
 
-    /// The realtime sessions' turns changed (the lifecycle policy; no other policy reads them). A critical window
-    /// opens with its whole prefill budget, and what the new counts free goes upstream.
-    pub fn set_turns(&mut self, turns: Turns) -> Vec<Action> {
-        let mut actions = Vec::new();
-        let elsewhere = self.elsewhere.turns;
-        let Some(lifecycle) = &mut self.lifecycle else {
-            return actions;
-        };
-        lifecycle.open_window(
-            lifecycle.turns.critical + elsewhere.critical,
-            turns.critical + elsewhere.critical,
-        );
-        lifecycle.turns = turns;
-        self.dispatch(&mut actions);
-        actions
-    }
-
-    /// What another admission point holds on the engine changed ([`Elsewhere`]): what it frees goes upstream, and
-    /// its sessions' critical windows open this one's as the caller's own do.
-    pub fn set_elsewhere(&mut self, elsewhere: Elsewhere) -> Vec<Action> {
-        let mut actions = Vec::new();
-        if let Some(lifecycle) = &mut self.lifecycle {
-            let own = lifecycle.turns.critical;
-            lifecycle.open_window(
-                own + self.elsewhere.turns.critical,
-                own + elsewhere.turns.critical,
-            );
-        }
-        self.elsewhere = elsewhere;
-        self.dispatch(&mut actions);
-        actions
-    }
-
-    /// What this admission point holds on the engine, with what it counts of another's: what a successor that takes
-    /// over from it is to count ([`Admission::set_elsewhere`]).
-    pub fn held(&self) -> Elsewhere {
-        let own = self
-            .lifecycle
-            .as_ref()
-            .map_or(Turns::default(), |lifecycle| lifecycle.turns);
-        Elsewhere {
-            admitted: std::array::from_fn(|i| self.admitted[i] + self.elsewhere.admitted[i]),
-            background_tokens: self.background_tokens + self.elsewhere.background_tokens,
-            realtime_pending: self.realtime_pending + self.elsewhere.realtime_pending,
-            turns: Turns {
-                speaking: own.speaking + self.elsewhere.turns.speaking,
-                critical: own.critical + self.elsewhere.turns.critical,
-            },
-        }
-    }
-
-    /// Admits nothing more: every waiting request leaves, without admitting another, and the ids of those that did
-    /// are returned for the caller to refuse. The admitted requests stay until they leave. In `flatshare-gateway`, a
-    /// predecessor's queue as it hands its sockets to a successor, which then owns every admission.
-    pub fn close(&mut self) -> Vec<RequestId> {
-        let waiting: Vec<RequestId> = self.waiting.iter_mut().flat_map(std::mem::take).collect();
-        for id in &waiting {
-            self.held.remove(id);
-        }
-        self.waiting_tokens = 0;
-        waiting
-    }
-
-    /// The waiting request has waited as long as the caller lets a request be deferred: it is admitted
-    /// regardless, so that background work is never starved. Admitting it frees nothing, so no other request
-    /// follows it. Returns whether it was `oversize`, its estimate alone over what the lifecycle policy's
-    /// headroom leaves the background requests while the sessions armed now stay armed, so that only aging
-    /// could admit it meanwhile; `None` if it is not waiting.
-    pub fn age(&mut self, id: RequestId) -> Option<bool> {
-        let held = self.held.get(&id).filter(|held| !held.admitted)?;
-        let (class, tokens) = (held.class, held.tokens);
-        let turns = self.turns();
-        let oversize = self
-            .lifecycle
-            .as_ref()
-            .and_then(|lifecycle| lifecycle.headroom_limit(turns))
-            .is_some_and(|limit| tokens > limit);
-        self.waiting[index(class)].retain(|&waiting| waiting != id);
-        if class == SloClass::Background {
-            self.waiting_tokens -= tokens;
-        }
-        self.admit(id);
-        Some(oversize)
-    }
-
-    /// The estimated tokens of the background requests the lifecycle policy's headroom holds back now: every
-    /// waiting one, while the first of them waits for the headroom.
-    pub fn held_back(&self) -> u64 {
-        let Some(lifecycle) = &self.lifecycle else {
-            return 0;
-        };
-        match self.waiting[index(SloClass::Background)].front() {
-            Some(id) if self.blocking(lifecycle, &self.held[id]) == Some(Deferral::Headroom) => {
-                self.waiting_tokens
-            }
-            _ => 0,
-        }
-    }
-
     /// The admitted request's response produced its first byte. `None` if the request is not admitted (it was
     /// preempted first): the byte belongs to a cancelled upstream request and must not be relayed.
     pub fn first_byte(&mut self, id: RequestId) -> Option<Vec<Action>> {
-        let held = self.held.get_mut(&id).filter(|held| held.admitted)?;
+        let request = self.requests.get_mut(&id).filter(|r| r.admitted)?;
         let mut actions = Vec::new();
-        let first = !std::mem::replace(&mut held.first_byte, true);
-        if first && held.class == SloClass::Realtime && self.policy == Policy::PreemptResubmit {
-            self.realtime_pending -= 1;
+        let first = !std::mem::replace(&mut request.first_byte, true);
+        if first && request.class == SloClass::Realtime && self.policy == Policy::PreemptResubmit {
+            self.own.realtime_pending -= 1;
             self.dispatch(&mut actions);
         }
         Some(actions)
     }
 
-    /// The request leaves, waiting or admitted: its response ended, or it gave up. What it held is freed,
-    /// which may admit others. Leaving again, or after being shed, does nothing.
+    /// The request leaves, waiting or admitted: its response ended, or it gave up. What it held is freed, which may
+    /// admit others. Leaving again, or after being shed, does nothing.
     pub fn leave(&mut self, id: RequestId) -> Vec<Action> {
         let mut actions = Vec::new();
-        if let Some(held) = self.held.remove(&id) {
-            if held.admitted {
-                self.release(id, &held);
+        if let Some(request) = self.requests.remove(&id) {
+            if request.admitted {
+                self.release(id, &request);
             } else {
-                self.waiting[index(held.class)].retain(|&waiting| waiting != id);
-                if held.class == SloClass::Background {
-                    self.waiting_tokens -= held.tokens;
-                }
+                self.waiting[index(request.class)].retain(|&waiting| waiting != id);
             }
             self.dispatch(&mut actions);
         }
         actions
     }
 
+    /// The waiting request has waited as long as the caller lets a request be deferred: it is admitted regardless, so
+    /// that background work is never starved. Returns whether it was `oversize`, its estimate alone over what the
+    /// headroom of the sessions armed now leaves the background requests; `None` if it is not waiting.
+    pub fn age(&mut self, id: RequestId) -> Option<bool> {
+        let request = self.requests.get(&id).filter(|r| !r.admitted)?;
+        let oversize = self
+            .background_limit()
+            .is_some_and(|limit| request.tokens > limit);
+        self.waiting[index(request.class)].retain(|&waiting| waiting != id);
+        self.admit(id);
+        Some(oversize)
+    }
+
+    /// Admits nothing more: every waiting request leaves, and their ids are returned for the caller to refuse. The
+    /// admitted requests stay until they leave.
+    pub fn close(&mut self) -> Vec<RequestId> {
+        let waiting: Vec<RequestId> = self.waiting.iter_mut().flat_map(std::mem::take).collect();
+        for id in &waiting {
+            self.requests.remove(id);
+        }
+        waiting
+    }
+
+    /// The realtime sessions' turns changed (only the lifecycle policy reads them): what that frees goes upstream.
+    pub fn set_turns(&mut self, turns: Turns) -> Vec<Action> {
+        self.recount(Held { turns, ..self.own }, self.elsewhere)
+    }
+
+    /// What another admission point holds on the same engine changed: what that frees goes upstream. The policies count
+    /// it with this point's own, and cannot shed or preempt it. As a gateway reloads, its predecessor admits nothing
+    /// more, and what it still holds only shrinks.
+    pub fn set_elsewhere(&mut self, elsewhere: Held) -> Vec<Action> {
+        self.recount(self.own, elsewhere)
+    }
+
+    /// What this point holds on the engine, with what it counts of another's.
+    pub fn held(&self) -> Held {
+        self.own + self.elsewhere
+    }
+
+    /// The estimated tokens of the background requests the lifecycle policy's headroom holds back now: every waiting
+    /// one, while the first of them waits for the headroom.
+    pub fn held_back(&self) -> u64 {
+        let waiting = &self.waiting[index(SloClass::Background)];
+        let first = waiting.front().map(|id| &self.requests[id]);
+        if first.and_then(|request| self.blocking(request)) != Some(Deferral::Headroom) {
+            return 0;
+        }
+        waiting.iter().map(|id| self.requests[id].tokens).sum()
+    }
+
     /// Whether the request is held and waiting.
     pub fn is_waiting(&self, id: RequestId) -> bool {
-        self.held.get(&id).is_some_and(|held| !held.admitted)
+        self.requests.get(&id).is_some_and(|r| !r.admitted)
     }
 
-    /// The admitted requests of `class`.
-    pub fn admitted(&self, class: SloClass) -> u32 {
-        self.admitted[index(class)]
-    }
-
-    /// The admitted requests of `class` here and elsewhere ([`Elsewhere`]), which the policies count.
-    fn counted(&self, class: SloClass) -> u32 {
-        self.admitted[index(class)] + self.elsewhere.admitted[index(class)]
-    }
-
-    /// The estimated tokens of the admitted background requests here and elsewhere.
-    const fn counted_tokens(&self) -> u64 {
-        self.background_tokens + self.elsewhere.background_tokens
-    }
-
-    /// The realtime sessions' turns here and elsewhere.
-    fn turns(&self) -> Turns {
-        let own = self
-            .lifecycle
-            .as_ref()
-            .map_or(Turns::default(), |lifecycle| lifecycle.turns);
-        Turns {
-            speaking: own.speaking + self.elsewhere.turns.speaking,
-            critical: own.critical + self.elsewhere.turns.critical,
-        }
-    }
-
-    /// The waiting requests of `class`.
-    pub fn waiting(&self, class: SloClass) -> usize {
-        self.waiting[index(class)].len()
-    }
-
-    /// The estimated tokens of the admitted background requests.
-    pub const fn background_tokens(&self) -> u64 {
-        self.background_tokens
-    }
-
-    /// The estimated tokens of the waiting background requests.
-    pub const fn waiting_tokens(&self) -> u64 {
-        self.waiting_tokens
-    }
-
-    /// Whether a held request may go upstream beside the admitted ones.
-    fn fits(&self, held: &Held) -> bool {
-        let (class, tokens) = (held.class, held.tokens);
-        let background = class == SloClass::Background;
+    /// Whether a request may go upstream beside the admitted ones.
+    fn fits(&self, request: &Request) -> bool {
+        let held = self.held();
         match self.policy {
+            Policy::FlowControl { ceilings } => held.in_flight() < ceilings.of(request.class),
+            _ if request.class != SloClass::Background => true,
             Policy::StaticCap {
                 background_max_in_flight,
-            } => !background || self.counted(SloClass::Background) < background_max_in_flight,
+            } => held.background() < background_max_in_flight,
             Policy::TokenReservation {
                 pool_tokens,
                 reserved_tokens,
             } => {
-                !background
-                    || self.counted(SloClass::Background) == 0
-                    || self.counted_tokens() + tokens + reserved_tokens <= pool_tokens
+                held.background() == 0
+                    || held.background_tokens + request.tokens + reserved_tokens <= pool_tokens
             }
-            Policy::FlowControl { ceilings } => self.in_flight() < ceilings.of(class),
-            Policy::PreemptResubmit => {
-                !background || self.realtime_pending + self.elsewhere.realtime_pending == 0
-            }
-            Policy::Lifecycle(_) => {
-                !background
-                    || self
-                        .lifecycle
-                        .as_ref()
-                        .is_none_or(|lifecycle| self.blocking(lifecycle, held).is_none())
-            }
+            Policy::PreemptResubmit => held.realtime_pending == 0,
+            Policy::Lifecycle(_) => self.blocking(request).is_none(),
         }
     }
 
-    /// What holds a background request back under the lifecycle policy, if anything: the headroom first, then
-    /// the critical window's prefill budget.
-    fn blocking(&self, lifecycle: &LifecycleState, held: &Held) -> Option<Deferral> {
-        let turns = self.turns();
-        if lifecycle
-            .headroom_limit(turns)
-            .is_some_and(|limit| self.counted_tokens() + held.tokens > limit)
+    /// What holds a background request back under the lifecycle policy, if anything: the headroom first, then the
+    /// critical window's prefill budget.
+    fn blocking(&self, request: &Request) -> Option<Deferral> {
+        let Policy::Lifecycle(lifecycle) = self.policy else {
+            return None;
+        };
+        let held = self.held();
+        if self
+            .background_limit()
+            .is_some_and(|limit| held.background_tokens + request.tokens > limit)
         {
             return Some(Deferral::Headroom);
         }
-        if let Some(budget) = lifecycle.policy.critical_prefill_budget
-            && turns.critical > 0
-            && lifecycle.window_prefill + held.prefill > budget
-        {
-            return Some(Deferral::Critical);
-        }
-        None
+        let spent = self.window_prefill + request.prefill;
+        lifecycle
+            .throttle
+            .is_some_and(|throttle| held.turns.critical > 0 && spent > throttle.budget)
+            .then_some(Deferral::Critical)
     }
 
-    /// Why a request that is to wait waits under the lifecycle policy: what holds the first waiting request of
-    /// its class back, or the request itself when none waits.
-    fn deferral(&self, held: &Held) -> Option<Deferral> {
-        let lifecycle = self.lifecycle.as_ref()?;
-        let first = self.waiting[index(held.class)]
-            .front()
-            .map_or(held, |id| &self.held[id]);
-        self.blocking(lifecycle, first)
+    /// The tokens the background requests in flight may hold while the headroom keeps room for the armed sessions;
+    /// `None` while none is armed, or without the headroom.
+    fn background_limit(&self) -> Option<u64> {
+        let Policy::Lifecycle(lifecycle) = self.policy else {
+            return None;
+        };
+        let armed = lifecycle.headroom?.armed(self.held().turns);
+        let headroom = lifecycle.headroom_tokens.saturating_mul(armed.into());
+        (armed > 0).then(|| lifecycle.pool_tokens.saturating_sub(headroom))
     }
 
-    /// The reply cap of a realtime request arriving now: the lifecycle policy degrades it when the background
-    /// requests in flight leave less than one turn's headroom free.
+    /// The reply cap of a request of `class` that arrives now: the lifecycle policy degrades a realtime one when the
+    /// background requests in flight leave less than one turn's headroom free.
     fn reply_cap(&self, class: SloClass) -> Option<u32> {
-        let policy = self.lifecycle.as_ref()?.policy;
-        policy
-            .degrade_max_tokens
-            .filter(|_| class == SloClass::Realtime)
-            .filter(|_| self.counted_tokens() + policy.headroom_tokens > policy.pool_tokens)
-    }
-
-    /// The predicted prefill time of a request that the lifecycle policy's throttle prices.
-    fn prefill(&self, class: SloClass, estimate: Estimate) -> Duration {
-        let cost = self
-            .lifecycle
-            .as_ref()
-            .and_then(|l| l.prefill_cost.as_ref());
-        match cost {
-            Some(cost) if class == SloClass::Background => cost.of(estimate),
-            _ => Duration::ZERO,
+        let used = self.held().background_tokens;
+        match self.policy {
+            Policy::Lifecycle(lifecycle)
+                if class == SloClass::Realtime
+                    && used + lifecycle.headroom_tokens > lifecycle.pool_tokens =>
+            {
+                lifecycle.degrade_max_tokens
+            }
+            _ => None,
         }
     }
 
-    /// Flow control's eviction: sheds the newest background requests in flight that keep a realtime or
-    /// interactive request above its ceiling. Sheds nothing unless shedding is enough.
+    /// Flow control's eviction: sheds the newest background requests in flight that keep a realtime or interactive
+    /// request above its ceiling. Sheds nothing unless shedding is enough.
     fn make_room(&mut self, class: SloClass, actions: &mut Vec<Action>) -> bool {
         let Policy::FlowControl { ceilings } = self.policy else {
             return false;
         };
-        let excess = (self.in_flight() + 1).saturating_sub(ceilings.of(class)) as usize;
+        let excess = (self.held().in_flight() + 1).saturating_sub(ceilings.of(class)) as usize;
         if class == SloClass::Background || excess > self.background.len() {
             return false;
         }
-        let newest = self.background.len() - excess;
-        for id in self.background.split_off(newest).into_iter().rev() {
-            let held = self.held.remove(&id).expect("admitted requests are held");
-            self.admitted[index(SloClass::Background)] -= 1;
-            self.background_tokens -= held.tokens;
+        let kept = self.background.len() - excess;
+        for id in self.background.split_off(kept).into_iter().rev() {
+            let request = self
+                .requests
+                .remove(&id)
+                .expect("admitted requests are held");
+            self.release(id, &request);
             actions.push(Action::Shed(id));
         }
         true
     }
 
-    /// Preempt-resubmit, as a realtime request is admitted: the admitted background requests without a first
-    /// byte go back to the front of the queue, oldest first.
+    /// Preempt-resubmit, as a realtime request is admitted: the admitted background requests without a first byte go
+    /// back to the front of the queue, oldest first.
     fn preempt(&mut self, actions: &mut Vec<Action>) {
-        let held = &self.held;
+        let requests = &self.requests;
         let preempted: Vec<RequestId> = self
             .background
-            .extract_if(.., |id| !held[id].first_byte)
+            .extract_if(.., |id| !requests[id].first_byte)
             .collect();
         for &id in preempted.iter().rev() {
-            let held = self.held.get_mut(&id).expect("admitted requests are held");
-            held.admitted = false;
-            self.admitted[index(SloClass::Background)] -= 1;
-            self.background_tokens -= held.tokens;
+            let mut request = self
+                .requests
+                .remove(&id)
+                .expect("admitted requests are held");
+            self.release(id, &request);
+            request.admitted = false;
+            self.requests.insert(id, request);
             self.waiting[index(SloClass::Background)].push_front(id);
-            self.waiting_tokens += held.tokens;
         }
         actions.extend(preempted.into_iter().map(Action::Preempt));
     }
 
-    /// Admits waiting requests, the strictest class first and each class in arrival order, until one does not
-    /// fit: nothing goes ahead of a waiting request of a stricter class.
+    /// Counts what is held anew, and admits what the change lets in. A critical window opens, with its whole prefill
+    /// budget, as the sessions in one go from none to some.
+    fn recount(&mut self, own: Held, elsewhere: Held) -> Vec<Action> {
+        if self.held().turns.critical == 0 && (own + elsewhere).turns.critical > 0 {
+            self.window_prefill = Duration::ZERO;
+        }
+        (self.own, self.elsewhere) = (own, elsewhere);
+        let mut actions = Vec::new();
+        self.dispatch(&mut actions);
+        actions
+    }
+
+    /// Admits waiting requests, the strictest class first and each class in arrival order, until one does not fit:
+    /// nothing goes ahead of a waiting request of a stricter class.
     fn dispatch(&mut self, actions: &mut Vec<Action>) {
         for class in SloClass::ALL {
             while let Some(&id) = self.waiting[index(class)].front() {
-                let held = &self.held[&id];
-                let tokens = held.tokens;
-                if !self.fits(held) && !self.make_room(class, actions) {
+                if !self.fits(&self.requests[&id]) && !self.make_room(class, actions) {
                     return;
                 }
                 self.waiting[index(class)].pop_front();
-                if class == SloClass::Background {
-                    self.waiting_tokens -= tokens;
-                }
                 self.admit(id);
                 actions.push(Action::Admit(id));
             }
         }
     }
 
+    /// Counts what an admitted request holds.
     fn admit(&mut self, id: RequestId) {
-        let critical = self.turns().critical;
-        let held = self
-            .held
+        let in_window = self.held().turns.critical > 0;
+        let request = self
+            .requests
             .get_mut(&id)
             .expect("only held requests are admitted");
-        held.admitted = true;
-        self.admitted[index(held.class)] += 1;
-        match held.class {
+        request.admitted = true;
+        self.own.admitted[index(request.class)] += 1;
+        match request.class {
             SloClass::Background => {
                 self.background.push(id);
-                self.background_tokens += held.tokens;
-                if let Some(lifecycle) = &mut self.lifecycle
-                    && critical > 0
-                {
-                    lifecycle.window_prefill += held.prefill;
+                self.own.background_tokens += request.tokens;
+                if in_window {
+                    self.window_prefill += request.prefill;
                 }
             }
             SloClass::Realtime if self.policy == Policy::PreemptResubmit => {
-                self.realtime_pending += 1;
+                self.own.realtime_pending += 1;
             }
             _ => {}
         }
     }
 
     /// Frees what an admitted request held.
-    fn release(&mut self, id: RequestId, held: &Held) {
-        self.admitted[index(held.class)] -= 1;
-        match held.class {
+    fn release(&mut self, id: RequestId, request: &Request) {
+        self.own.admitted[index(request.class)] -= 1;
+        match request.class {
             SloClass::Background => {
                 self.background.retain(|&admitted| admitted != id);
-                self.background_tokens -= held.tokens;
+                self.own.background_tokens -= request.tokens;
             }
-            SloClass::Realtime if self.policy == Policy::PreemptResubmit && !held.first_byte => {
-                self.realtime_pending -= 1;
+            SloClass::Realtime if self.policy == Policy::PreemptResubmit && !request.first_byte => {
+                self.own.realtime_pending -= 1;
             }
             _ => {}
         }
-    }
-
-    /// The requests in flight, of every class, here and elsewhere.
-    fn in_flight(&self) -> u32 {
-        SloClass::ALL.iter().map(|&class| self.counted(class)).sum()
-    }
-}
-
-impl LifecycleState {
-    /// A critical window opens with its whole prefill budget: as the sessions in one go from none to some.
-    fn open_window(&mut self, before: u32, after: u32) {
-        if before == 0 && after > 0 {
-            self.window_prefill = Duration::ZERO;
-        }
-    }
-
-    /// The tokens the background requests in flight may hold while the headroom keeps room for the sessions
-    /// `turns` arms; `None` while none is armed, or with the headroom off.
-    fn headroom_limit(&self, turns: Turns) -> Option<u64> {
-        let armed = self.policy.headroom?.armed(turns);
-        (armed > 0).then(|| {
-            self.policy
-                .pool_tokens
-                .saturating_sub(self.policy.headroom_tokens.saturating_mul(u64::from(armed)))
-        })
     }
 }
 
@@ -809,11 +631,10 @@ pub struct Estimate {
     pub new: u64,
 }
 
-/// A request's prompt tokens, estimated without a tokenizer. An agent's next turn resends the conversation with
-/// more added, so a body at least as large as its session's last is that request's prompt tokens plus the
-/// growth, at [`BYTES_PER_TOKEN`]. A smaller body is another conversation (a subagent shares its parent's
-/// session) or a compacted one, and it is estimated, like a session without a usage, as the whole body at that
-/// rate. At least one token.
+/// A request's prompt tokens, estimated without a tokenizer. An agent's next turn resends the conversation with more
+/// added, so a body at least as large as its session's last is that request's prompt tokens plus the growth, at
+/// [`BYTES_PER_TOKEN`]. A smaller body is another conversation (a subagent shares its parent's session) or a compacted
+/// one, and it is estimated, like a session without a usage, as the whole body at that rate. At least one token.
 pub fn estimate_tokens(body_bytes: u64, last: Option<SessionUsage>) -> Estimate {
     match last {
         Some(last) if body_bytes >= last.body_bytes => {
@@ -837,6 +658,27 @@ pub fn estimate_tokens(body_bytes: u64, last: Option<SessionUsage>) -> Estimate 
 mod tests {
     use super::*;
     use SloClass::*;
+
+    /// A point with queues of 8 and no bound on all of them together.
+    fn point(policy: Policy) -> Admission {
+        Admission::new(policy, 8, usize::MAX)
+    }
+
+    fn static_cap(background_max_in_flight: u32) -> Policy {
+        Policy::StaticCap {
+            background_max_in_flight,
+        }
+    }
+
+    fn flow_control(realtime: u32, interactive: u32, background: u32) -> Policy {
+        Policy::FlowControl {
+            ceilings: Ceilings {
+                realtime,
+                interactive,
+                background,
+            },
+        }
+    }
 
     /// A prompt of `tokens` tokens, all new.
     fn estimate(tokens: u64) -> Estimate {
@@ -862,17 +704,14 @@ mod tests {
 
     #[test]
     fn a_static_cap_holds_background_requests_and_queues_the_rest_in_order() {
-        let policy = Policy::StaticCap {
-            background_max_in_flight: 2,
-        };
+        let policy = static_cap(2);
         assert!(policy.holds(Background) && !policy.holds(Realtime) && !policy.holds(Interactive));
-        let mut a = Admission::new(policy, 2, None).unwrap();
+        let mut a = Admission::new(policy, 2, usize::MAX);
         let first = admitted(&mut a, Background, 0);
         let second = admitted(&mut a, Background, 0);
         let third = waits(&mut a, Background, 0);
         let fourth = waits(&mut a, Background, 0);
-        assert_eq!(a.arrive(Background, estimate(0)), Err(QueueFull));
-        assert_eq!((a.admitted(Background), a.waiting(Background)), (2, 2));
+        assert_eq!(a.arrive(Background, estimate(0)), Err(QueueFull::Class));
 
         assert_eq!(a.leave(second), [Action::Admit(third)]);
         // A waiting request that leaves frees its place in the queue, and admits nothing.
@@ -881,16 +720,32 @@ mod tests {
         let fifth = waits(&mut a, Background, 0);
         assert_eq!(a.leave(first), [Action::Admit(fifth)]);
         assert_eq!(a.leave(first), [], "leaving twice does nothing");
-        assert_eq!((a.admitted(Background), a.waiting(Background)), (2, 0));
+        assert_eq!(a.held().admitted, [0, 0, 2]);
+    }
+
+    #[test]
+    fn the_queues_hold_at_most_max_waiting_in_all() {
+        let mut a = Admission::new(flow_control(1, 1, 1), 8, 2);
+        admitted(&mut a, Interactive, 0);
+        waits(&mut a, Interactive, 0);
+        waits(&mut a, Background, 0);
+        // Each class's queue has room, and all of them together have none.
+        for class in SloClass::ALL {
+            assert_eq!(a.arrive(class, estimate(0)), Err(QueueFull::Total));
+        }
+        // A class the policy does not hold never waits, so the bound never refuses it.
+        let mut a = Admission::new(static_cap(1), 8, 0);
+        admitted(&mut a, Background, 0);
+        assert_eq!(a.arrive(Background, estimate(0)), Err(QueueFull::Total));
+        admitted(&mut a, Realtime, 0);
     }
 
     #[test]
     fn token_reservation_admits_background_while_its_tokens_fit_beside_the_reservation() {
-        let policy = Policy::TokenReservation {
+        let mut a = point(Policy::TokenReservation {
             pool_tokens: 1_000,
             reserved_tokens: 200,
-        };
-        let mut a = Admission::new(policy, 8, None).unwrap();
+        });
         let small = admitted(&mut a, Background, 300);
         let medium = admitted(&mut a, Background, 500);
         // 300 + 500 + 300 + 200 > 1,000. The 50 behind it waits too: the queue is first in, first out.
@@ -898,9 +753,14 @@ mod tests {
         let tiny = waits(&mut a, Background, 50);
         admitted(&mut a, Realtime, 5_000);
         assert_eq!(a.leave(small), [Action::Admit(large)]);
+        // A head that leaves lets the request behind it in.
+        let head = waits(&mut a, Background, 900);
         assert_eq!(a.leave(medium), [Action::Admit(tiny)]);
-        assert_eq!(a.leave(large), []);
-        assert_eq!(a.leave(tiny), []);
+        let behind = waits(&mut a, Background, 100);
+        assert_eq!(a.leave(head), [Action::Admit(behind)]);
+        for id in [large, tiny, behind] {
+            assert_eq!(a.leave(id), []);
+        }
 
         // A request too large to fit beside the reservation goes alone, and then holds everything back.
         let huge = admitted(&mut a, Background, 900);
@@ -909,26 +769,8 @@ mod tests {
     }
 
     #[test]
-    fn a_waiting_head_that_leaves_lets_the_requests_behind_it_in() {
-        let policy = Policy::TokenReservation {
-            pool_tokens: 1_000,
-            reserved_tokens: 0,
-        };
-        let mut a = Admission::new(policy, 8, None).unwrap();
-        admitted(&mut a, Background, 600);
-        let head = waits(&mut a, Background, 600);
-        let behind = waits(&mut a, Background, 100);
-        assert_eq!(a.leave(head), [Action::Admit(behind)]);
-    }
-
-    #[test]
     fn flow_control_dispatches_bands_strictly_and_each_in_arrival_order() {
-        let ceilings = Ceilings {
-            realtime: 2,
-            interactive: 2,
-            background: 1,
-        };
-        let mut a = Admission::new(Policy::FlowControl { ceilings }, 8, None).unwrap();
+        let mut a = point(flow_control(2, 2, 1));
         let interactive = admitted(&mut a, Interactive, 0);
         let early_background = waits(&mut a, Background, 0);
         let second_interactive = admitted(&mut a, Interactive, 0);
@@ -949,17 +791,13 @@ mod tests {
 
     #[test]
     fn flow_control_sheds_the_newest_background_requests_for_a_blocked_stricter_one() {
-        let ceilings = Ceilings {
-            realtime: 2,
-            interactive: 2,
-            background: 2,
-        };
-        let mut a = Admission::new(Policy::FlowControl { ceilings }, 8, None).unwrap();
-        let older = admitted(&mut a, Background, 0);
-        let newer = admitted(&mut a, Background, 0);
+        let mut a = point(flow_control(2, 2, 2));
+        let older = admitted(&mut a, Background, 7);
+        let newer = admitted(&mut a, Background, 5);
         let realtime = a.arrive(Realtime, estimate(0)).unwrap();
         assert!(realtime.admitted);
         assert_eq!(realtime.actions, [Action::Shed(newer)]);
+        assert_eq!(a.held().background_tokens, 7);
         assert_eq!(a.leave(newer), [], "a shed request is no longer held");
         let second = a.arrive(Realtime, estimate(0)).unwrap();
         assert_eq!(second.actions, [Action::Shed(older)]);
@@ -972,12 +810,7 @@ mod tests {
 
     #[test]
     fn flow_control_sheds_only_when_shedding_is_enough() {
-        let ceilings = Ceilings {
-            realtime: 4,
-            interactive: 2,
-            background: 2,
-        };
-        let mut a = Admission::new(Policy::FlowControl { ceilings }, 8, None).unwrap();
+        let mut a = point(flow_control(4, 2, 2));
         let older = admitted(&mut a, Background, 0);
         let newer = admitted(&mut a, Background, 0);
         let realtime = admitted(&mut a, Realtime, 0);
@@ -998,14 +831,15 @@ mod tests {
     fn a_realtime_arrival_preempts_background_requests_without_a_first_byte() {
         let policy = Policy::PreemptResubmit;
         assert!(policy.holds(Realtime) && policy.holds(Background) && !policy.holds(Interactive));
-        let mut a = Admission::new(policy, 8, None).unwrap();
-        let streaming = admitted(&mut a, Background, 0);
-        let prefilling = admitted(&mut a, Background, 0);
+        let mut a = point(policy);
+        let streaming = admitted(&mut a, Background, 1);
+        let prefilling = admitted(&mut a, Background, 2);
         assert_eq!(a.first_byte(streaming), Some(vec![]));
         let realtime = a.arrive(Realtime, estimate(0)).unwrap();
         assert!(realtime.admitted);
         assert_eq!(realtime.actions, [Action::Preempt(prefilling)]);
         assert!(a.is_waiting(prefilling));
+        assert_eq!(a.held().background_tokens, 1);
         assert_eq!(
             a.first_byte(prefilling),
             None,
@@ -1017,33 +851,30 @@ mod tests {
             a.first_byte(realtime.id),
             Some(vec![Action::Admit(prefilling), Action::Admit(arriving)])
         );
-        assert_eq!(a.admitted(Background), 3);
+        assert_eq!(a.held().admitted, [1, 0, 3]);
         // Once the realtime request has its first byte, it preempts nothing more.
         assert_eq!(a.first_byte(realtime.id), Some(vec![]));
         assert_eq!(a.leave(realtime.id), []);
+        // A preempted request whose client leaves is not admitted again.
+        let second = a.arrive(Realtime, estimate(0)).unwrap();
+        assert_eq!(second.actions.len(), 2);
+        assert_eq!(a.leave(prefilling), []);
+        assert_eq!(a.first_byte(second.id), Some(vec![Action::Admit(arriving)]));
     }
 
     #[test]
     fn background_waits_until_every_realtime_request_has_a_first_byte_or_has_left() {
-        let mut a = Admission::new(Policy::PreemptResubmit, 1, None).unwrap();
-        let first = admitted(&mut a, Realtime, 0);
+        let mut a = point(Policy::PreemptResubmit);
+        let preempted = admitted(&mut a, Background, 0);
+        let first = a.arrive(Realtime, estimate(0)).unwrap();
+        assert_eq!(first.actions, [Action::Preempt(preempted)]);
         let second = admitted(&mut a, Realtime, 0);
         let background = waits(&mut a, Background, 0);
-        assert_eq!(a.arrive(Background, estimate(0)), Err(QueueFull));
-        assert_eq!(a.first_byte(first), Some(vec![]));
+        // A preempted request that leaves is not admitted again.
+        assert_eq!(a.leave(preempted), []);
+        assert_eq!(a.first_byte(first.id), Some(vec![]));
         // A realtime request whose response failed before its first byte ends its wait too.
         assert_eq!(a.leave(second), [Action::Admit(background)]);
-    }
-
-    #[test]
-    fn a_preempted_request_that_leaves_is_not_admitted_again() {
-        let mut a = Admission::new(Policy::PreemptResubmit, 8, None).unwrap();
-        let background = admitted(&mut a, Background, 0);
-        let realtime = a.arrive(Realtime, estimate(0)).unwrap();
-        assert_eq!(realtime.actions, [Action::Preempt(background)]);
-        assert_eq!(a.leave(background), []);
-        assert_eq!(a.first_byte(realtime.id), Some(vec![]));
-        assert_eq!(a.admitted(Background), 0);
     }
 
     #[test]
@@ -1063,67 +894,22 @@ mod tests {
 
     const POOL: u64 = 10_000;
     const TURN: u64 = 1_000;
+    const THROTTLE: Throttle = Throttle {
+        budget: Duration::from_millis(300),
+        step_tokens: 512,
+    };
 
-    /// The lifecycle policy with every mechanism on: the headroom armed from speech onset, 300 ms of prefill in a
-    /// critical window, replies capped at 16 tokens.
-    fn lifecycle() -> Lifecycle {
-        Lifecycle {
-            pool_tokens: POOL,
-            headroom_tokens: TURN,
-            headroom: Some(Trigger::Onset),
-            critical_prefill_budget: Some(Duration::from_millis(300)),
-            degrade_max_tokens: Some(16),
-        }
-    }
+    /// The lifecycle policy with every mechanism on, armed from speech onset, and replies capped at 16 tokens.
+    const FULL: Lifecycle = Lifecycle {
+        pool_tokens: POOL,
+        headroom_tokens: TURN,
+        headroom: Some(Trigger::Onset),
+        throttle: Some(THROTTLE),
+        degrade_max_tokens: Some(16),
+    };
 
     fn turns(speaking: u32, critical: u32) -> Turns {
         Turns { speaking, critical }
-    }
-
-    /// The RTX 5060 Ti: its step model and its 512-token steps.
-    fn rtx_5060_ti() -> PrefillCost {
-        PrefillCost {
-            steps: StepCost::rtx_5060_ti(),
-            step_tokens: 512,
-        }
-    }
-
-    /// An admission point that prices prefills as the RTX 5060 Ti runs them.
-    fn priced(policy: Policy, queue_limit: usize) -> Admission {
-        Admission::new(policy, queue_limit, Some(rtx_5060_ti())).unwrap()
-    }
-
-    #[test]
-    fn a_prefill_is_priced_by_the_engine_it_runs_on() {
-        let cost = rtx_5060_ti();
-        let ms = |estimate| cost.of(estimate).as_secs_f64() * 1e3;
-        assert!((ms(chunk(0)) - 38.2).abs() < 0.1);
-        assert!((ms(chunk(30_000)) - 268.7).abs() < 0.1);
-        // A cached prompt still costs the step that computes its last token.
-        let resent = Estimate {
-            tokens: 30_000,
-            new: 0,
-        };
-        assert!((ms(resent) - cost.steps.prefill_ms(1, 29_999, 512)).abs() < 1e-6);
-        // Another engine's step budget: 1,024 tokens in one step, not two.
-        let wide = PrefillCost {
-            step_tokens: 1_024,
-            ..rtx_5060_ti()
-        };
-        let cold = estimate(1_024);
-        assert!(wide.of(cold) < cost.of(cold));
-    }
-
-    #[test]
-    fn a_throttle_needs_a_prefill_cost() {
-        let throttle = Policy::Lifecycle(lifecycle());
-        assert_eq!(Admission::new(throttle, 8, None).err(), Some(NoPrefillCost));
-        // Nothing else prices a prefill.
-        let off = Policy::Lifecycle(Lifecycle {
-            critical_prefill_budget: None,
-            ..lifecycle()
-        });
-        assert!(Admission::new(off, 8, None).is_ok());
     }
 
     /// 512 new tokens after `context` cached ones: 38 ms of prefill on an empty context, 269 ms after 30,000.
@@ -1135,15 +921,35 @@ mod tests {
     }
 
     #[test]
+    fn a_prefill_is_priced_by_the_engine_it_runs_on() {
+        let ms = |estimate| THROTTLE.prefill(estimate).as_secs_f64() * 1e3;
+        assert!((ms(chunk(0)) - 38.2).abs() < 0.1);
+        assert!((ms(chunk(30_000)) - 268.7).abs() < 0.1);
+        // A cached prompt still costs the step that computes its last token.
+        let resent = Estimate {
+            tokens: 30_000,
+            new: 0,
+        };
+        let last_token = StepCost::rtx_5060_ti().prefill_ms(1, 29_999, 512);
+        assert!((ms(resent) - last_token).abs() < 1e-6);
+        // Another engine's step budget: 1,024 tokens in one step, not two.
+        let wide = Throttle {
+            step_tokens: 1_024,
+            ..THROTTLE
+        };
+        assert!(wide.prefill(estimate(1_024)) < THROTTLE.prefill(estimate(1_024)));
+    }
+
+    #[test]
     fn realtime_goes_upstream_at_once_whatever_waits() {
-        let policy = Policy::Lifecycle(lifecycle());
+        let policy = Policy::Lifecycle(FULL);
         assert!(policy.holds(Realtime) && policy.holds(Background) && !policy.holds(Interactive));
-        let mut a = priced(policy, 1);
+        let mut a = Admission::new(policy, 1, usize::MAX);
         assert_eq!(a.set_turns(turns(0, 1)), []);
         let deferred = waits(&mut a, Background, 9_500);
-        assert_eq!(a.arrive(Background, estimate(1)), Err(QueueFull));
-        // The background queue is full and its head waits: a realtime request still goes, and takes nothing
-        // from the background requests.
+        assert_eq!(a.arrive(Background, estimate(1)), Err(QueueFull::Class));
+        // The background queue is full and its head waits: a realtime request still goes, and takes nothing from the
+        // background requests.
         let realtime = a.arrive(Realtime, estimate(0)).unwrap();
         assert!(realtime.admitted);
         assert_eq!((realtime.actions, realtime.deferred), (vec![], None));
@@ -1153,12 +959,11 @@ mod tests {
 
     #[test]
     fn the_headroom_defers_background_while_a_turn_is_imminent() {
-        let policy = Policy::Lifecycle(Lifecycle {
-            critical_prefill_budget: None,
+        let mut a = point(Policy::Lifecycle(Lifecycle {
+            throttle: None,
             degrade_max_tokens: None,
-            ..lifecycle()
-        });
-        let mut a = priced(policy, 8);
+            ..FULL
+        }));
         // With no session armed, background holds what it will.
         let early = admitted(&mut a, Background, 8_500);
         assert_eq!(a.set_turns(turns(1, 0)), []);
@@ -1167,25 +972,24 @@ mod tests {
         let arrival = a.arrive(Background, estimate(200)).unwrap();
         assert!(!arrival.admitted);
         assert_eq!(arrival.deferred, Some(Deferral::Headroom));
-        assert_eq!(a.held_back(), 200);
+        assert_eq!((a.held().background_tokens, a.held_back()), (8_900, 200));
         // Each armed session has its own headroom.
         assert_eq!(a.set_turns(turns(1, 1)), []);
         assert_eq!(a.leave(small), []);
-        // The early request ends, its KV parks, and the deferred one fits beside the headroom of both.
+        // The early request ends, and the deferred one fits beside the headroom of both.
         assert_eq!(a.leave(early), [Action::Admit(arrival.id)]);
-        assert_eq!(a.held_back(), 0);
+        assert_eq!((a.held().background_tokens, a.held_back()), (200, 0));
         assert_eq!(a.set_turns(Turns::default()), []);
         admitted(&mut a, Background, 9_800);
     }
 
     #[test]
     fn the_request_trigger_arms_only_the_critical_window() {
-        let policy = Policy::Lifecycle(Lifecycle {
+        let mut a = point(Policy::Lifecycle(Lifecycle {
             headroom: Some(Trigger::Request),
-            critical_prefill_budget: None,
-            ..lifecycle()
-        });
-        let mut a = priced(policy, 8);
+            throttle: None,
+            ..FULL
+        }));
         assert_eq!(a.set_turns(turns(2, 0)), []);
         admitted(&mut a, Background, 9_000);
         assert_eq!(a.set_turns(turns(1, 1)), []);
@@ -1196,12 +1000,11 @@ mod tests {
 
     #[test]
     fn the_critical_window_spends_a_budget_of_predicted_prefill_time() {
-        let policy = Policy::Lifecycle(Lifecycle {
+        let mut a = point(Policy::Lifecycle(Lifecycle {
             headroom: None,
             degrade_max_tokens: None,
-            ..lifecycle()
-        });
-        let mut a = priced(policy, 8);
+            ..FULL
+        }));
         // Admitted before the window, so not charged to it.
         a.arrive(Background, chunk(30_000)).unwrap();
         assert_eq!(a.set_turns(turns(0, 1)), []);
@@ -1212,11 +1015,7 @@ mod tests {
             (shallow.admitted, shallow.deferred),
             (false, Some(Deferral::Critical))
         );
-        assert_eq!(
-            a.held_back(),
-            0,
-            "the throttle, not the headroom, holds it back"
-        );
+        assert_eq!(a.held_back(), 0, "the headroom does not hold it back");
         // Another session's window overlaps this one: still one window.
         assert_eq!(a.set_turns(turns(0, 2)), []);
         assert_eq!(a.set_turns(turns(0, 0)), [Action::Admit(shallow.id)]);
@@ -1231,7 +1030,7 @@ mod tests {
 
     #[test]
     fn aging_admits_a_deferred_request_regardless() {
-        let mut a = priced(Policy::Lifecycle(lifecycle()), 8);
+        let mut a = point(Policy::Lifecycle(FULL));
         // Four armed sessions leave background 6,000 tokens: 7,000 cannot go even alone.
         assert_eq!(a.set_turns(turns(4, 0)), []);
         let oversize = waits(&mut a, Background, 7_000);
@@ -1240,18 +1039,14 @@ mod tests {
         assert_eq!(a.held_back(), 7_100);
         assert_eq!(a.age(oversize), Some(true));
         assert_eq!(a.age(oversize), None, "it is no longer waiting");
-        assert_eq!(a.admitted(Background), 1);
         // 100 tokens would fit alone; behind the aged request they do not.
         assert!(a.is_waiting(behind.id));
         assert_eq!(a.age(behind.id), Some(false));
-        assert_eq!(a.held_back(), 0);
-    }
+        assert_eq!((a.held().admitted, a.held_back()), ([0, 0, 2], 0));
 
-    #[test]
-    fn an_aged_prefill_spends_the_critical_window_budget() {
-        let mut a = priced(Policy::Lifecycle(lifecycle()), 8);
+        // An aged prefill spends the critical window's budget: a cold 4,000-token one takes more than all of it.
+        let mut a = point(Policy::Lifecycle(FULL));
         assert_eq!(a.set_turns(turns(0, 1)), []);
-        // A cold 4,000-token prefill takes more than the window's 300 ms; a 100-token one would fit.
         let cold = a.arrive(Background, estimate(4_000)).unwrap();
         assert_eq!(cold.deferred, Some(Deferral::Critical));
         let behind = waits(&mut a, Background, 100);
@@ -1263,54 +1058,32 @@ mod tests {
     #[test]
     fn degrade_caps_a_realtime_reply_when_the_headroom_was_not_kept() {
         // Degrade alone: nothing keeps background from filling the pool while a turn is imminent.
-        let policy = Policy::Lifecycle(Lifecycle {
+        let alone = Lifecycle {
             headroom: None,
-            critical_prefill_budget: None,
-            ..lifecycle()
-        });
-        let mut a = priced(policy, 8);
-        assert_eq!(a.set_turns(turns(1, 0)), []);
-        let background = admitted(&mut a, Background, 9_001);
-        let realtime = a.arrive(Realtime, estimate(0)).unwrap();
-        assert!(realtime.admitted);
-        assert_eq!(realtime.reply_cap, Some(16));
-        assert_eq!(a.leave(background), []);
-        admitted(&mut a, Background, 9_000);
-        let full_turn = a.arrive(Realtime, estimate(0)).unwrap();
-        assert_eq!(
-            full_turn.reply_cap, None,
-            "one turn's 1,000 tokens are free"
-        );
-
-        let off = Policy::Lifecycle(Lifecycle {
+            throttle: None,
+            ..FULL
+        };
+        let cap = |lifecycle: Lifecycle, background: u64| {
+            let mut a = point(Policy::Lifecycle(lifecycle));
+            assert_eq!(a.set_turns(turns(1, 0)), []);
+            admitted(&mut a, Background, background);
+            let realtime = a.arrive(Realtime, estimate(0)).unwrap();
+            assert!(realtime.admitted);
+            realtime.reply_cap
+        };
+        assert_eq!(cap(alone, POOL - TURN + 1), Some(16));
+        assert_eq!(cap(alone, POOL - TURN), None, "one turn's tokens are free");
+        // With every mechanism off, background is never held and no reply is capped.
+        let off = Lifecycle {
             degrade_max_tokens: None,
-            ..lifecycle()
-        });
-        let mut a = priced(off, 8);
-        admitted(&mut a, Background, POOL);
-        assert_eq!(a.arrive(Realtime, estimate(0)).unwrap().reply_cap, None);
-    }
-
-    #[test]
-    fn with_every_mechanism_off_background_is_never_held() {
-        let policy = Policy::Lifecycle(Lifecycle {
-            headroom: None,
-            critical_prefill_budget: None,
-            degrade_max_tokens: None,
-            ..lifecycle()
-        });
-        let mut a = priced(policy, 8);
-        assert_eq!(a.set_turns(turns(3, 3)), []);
-        for _ in 0..3 {
-            admitted(&mut a, Background, POOL);
-        }
-        let realtime = a.arrive(Realtime, estimate(0)).unwrap();
-        assert_eq!((realtime.admitted, realtime.reply_cap), (true, None));
+            ..alone
+        };
+        assert_eq!(cap(off, POOL), None);
     }
 
     #[test]
     fn the_headroom_and_the_throttle_together() {
-        let mut a = priced(Policy::Lifecycle(lifecycle()), 8);
+        let mut a = point(Policy::Lifecycle(FULL));
         assert_eq!(a.set_turns(turns(0, 1)), []);
         // 8,000 cold tokens fit beside one turn's headroom, but their prefill does not fit the window.
         let cold = a.arrive(Background, estimate(8_000)).unwrap();
@@ -1326,11 +1099,24 @@ mod tests {
     }
 
     #[test]
+    fn with_every_mechanism_off_nothing_is_held_or_capped() {
+        let mut a = point(Policy::Lifecycle(Lifecycle {
+            headroom: None,
+            throttle: None,
+            degrade_max_tokens: None,
+            ..FULL
+        }));
+        assert_eq!(a.set_turns(turns(3, 3)), []);
+        for _ in 0..3 {
+            admitted(&mut a, Background, POOL);
+        }
+        let realtime = a.arrive(Realtime, estimate(0)).unwrap();
+        assert_eq!((realtime.admitted, realtime.reply_cap), (true, None));
+    }
+
+    #[test]
     fn the_baselines_hold_nothing_back_for_turns() {
-        let policy = Policy::StaticCap {
-            background_max_in_flight: 1,
-        };
-        let mut a = priced(policy, 8);
+        let mut a = point(static_cap(1));
         admitted(&mut a, Background, 0);
         let waiting = waits(&mut a, Background, 0);
         assert_eq!(a.set_turns(turns(1, 1)), []);
@@ -1341,64 +1127,37 @@ mod tests {
     }
 
     #[test]
-    fn the_background_tokens_held_are_reported_in_flight_and_waiting() {
-        let mut a = priced(Policy::Lifecycle(lifecycle()), 8);
-        let running = admitted(&mut a, Background, 6_000);
-        assert_eq!(a.set_turns(turns(1, 0)), []);
-        // 6,000 + 4,000 leave less than one turn's 1,000 free: it waits.
-        let deferred = waits(&mut a, Background, 4_000);
-        admitted(&mut a, Realtime, 700);
-        assert_eq!((a.background_tokens(), a.waiting_tokens()), (6_000, 4_000));
-        assert_eq!(a.leave(running), [Action::Admit(deferred)]);
-        assert_eq!((a.background_tokens(), a.waiting_tokens()), (4_000, 0));
-    }
-
-    #[test]
     fn what_is_held_elsewhere_counts_as_this_points_own() {
+        let nothing = Held::default();
         // A static cap of 2 with a predecessor that holds 2 background requests: nothing is admitted until it frees
         // one, and then one.
-        let cap = Policy::StaticCap {
-            background_max_in_flight: 2,
+        let mut a = point(static_cap(2));
+        let background = |n| Held {
+            admitted: [0, 0, n],
+            ..nothing
         };
-        let mut a = Admission::new(cap, 8, None).unwrap();
-        let mut elsewhere = Elsewhere {
-            admitted: [0, 0, 2],
-            ..Elsewhere::default()
-        };
-        assert_eq!(a.set_elsewhere(elsewhere), []);
+        assert_eq!(a.set_elsewhere(background(2)), []);
         let first = waits(&mut a, Background, 0);
         let second = waits(&mut a, Background, 0);
-        elsewhere.admitted[2] = 1;
-        assert_eq!(a.set_elsewhere(elsewhere), [Action::Admit(first)]);
+        assert_eq!(a.set_elsewhere(background(1)), [Action::Admit(first)]);
         assert!(a.is_waiting(second));
-        assert_eq!(
-            a.set_elsewhere(Elsewhere::default()),
-            [Action::Admit(second)]
-        );
+        assert_eq!(a.set_elsewhere(nothing), [Action::Admit(second)]);
         // What it holds is reported with what it counts of the other's, for a successor of its own.
-        assert_eq!(a.held().admitted, [0, 0, 2]);
-        a.set_elsewhere(Elsewhere {
+        assert_eq!(a.held(), background(2));
+        let elsewhere = Held {
             admitted: [1, 0, 3],
             background_tokens: 7,
             realtime_pending: 1,
             turns: turns(2, 1),
-        });
-        let held = a.held();
-        assert_eq!(
-            (held.admitted, held.background_tokens, held.realtime_pending),
-            ([1, 0, 5], 7, 1)
-        );
+        };
+        a.set_elsewhere(elsewhere);
+        assert_eq!(a.held(), elsewhere + background(2));
 
         // Flow control's ceilings count every class in flight elsewhere, and shed only what is its own.
-        let ceilings = Ceilings {
-            realtime: 3,
-            interactive: 3,
-            background: 2,
-        };
-        let mut a = Admission::new(Policy::FlowControl { ceilings }, 8, None).unwrap();
-        a.set_elsewhere(Elsewhere {
+        let mut a = point(flow_control(3, 3, 2));
+        a.set_elsewhere(Held {
             admitted: [1, 1, 0],
-            ..Elsewhere::default()
+            ..nothing
         });
         waits(&mut a, Background, 0);
         let realtime = admitted(&mut a, Realtime, 0);
@@ -1406,46 +1165,42 @@ mod tests {
         waits(&mut a, Realtime, 0);
         assert_eq!(a.leave(realtime).len(), 1);
 
-        // A reservation counts the other's tokens, and its rule for a request too large to fit beside the
-        // reservation (alone, once no other background request is in flight) counts the other's requests.
-        let reservation = Policy::TokenReservation {
+        // A reservation counts the other's tokens, and its rule for a request too large to fit beside the reservation
+        // (alone, once no other background request is in flight) counts the other's requests.
+        let mut a = point(Policy::TokenReservation {
             pool_tokens: 10_000,
             reserved_tokens: 2_000,
-        };
-        let mut a = Admission::new(reservation, 8, None).unwrap();
-        a.set_elsewhere(Elsewhere {
+        });
+        a.set_elsewhere(Held {
             admitted: [0, 0, 1],
             background_tokens: 7_000,
-            ..Elsewhere::default()
+            ..nothing
         });
         let large = waits(&mut a, Background, 9_000);
-        assert_eq!(
-            a.set_elsewhere(Elsewhere::default()),
-            [Action::Admit(large)]
-        );
+        assert_eq!(a.set_elsewhere(nothing), [Action::Admit(large)]);
 
         // Preempt-resubmit holds background work while a realtime request elsewhere has no first byte.
-        let mut a = Admission::new(Policy::PreemptResubmit, 8, None).unwrap();
-        a.set_elsewhere(Elsewhere {
+        let mut a = point(Policy::PreemptResubmit);
+        a.set_elsewhere(Held {
             admitted: [1, 0, 0],
             realtime_pending: 1,
-            ..Elsewhere::default()
+            ..nothing
         });
         let held = waits(&mut a, Background, 0);
-        assert_eq!(a.set_elsewhere(Elsewhere::default()), [Action::Admit(held)]);
+        assert_eq!(a.set_elsewhere(nothing), [Action::Admit(held)]);
     }
 
     #[test]
     fn the_lifecycle_policy_keeps_headroom_for_sessions_armed_elsewhere() {
-        let mut a = priced(Policy::Lifecycle(lifecycle()), 8);
+        let mut a = point(Policy::Lifecycle(FULL));
         // Another point's background requests and its armed session: 9,500 tokens and one turn's headroom leave no
         // room for 1,000 more, nor a turn's free for a realtime request, which is degraded as if they were this
         // point's own.
-        a.set_elsewhere(Elsewhere {
+        a.set_elsewhere(Held {
             admitted: [0, 0, 2],
             background_tokens: 9_500,
             turns: turns(1, 0),
-            ..Elsewhere::default()
+            ..Held::default()
         });
         let arrival = a.arrive(Background, estimate(1_000)).unwrap();
         assert_eq!(
@@ -1455,9 +1210,9 @@ mod tests {
         let realtime = a.arrive(Realtime, estimate(0)).unwrap();
         assert_eq!(realtime.reply_cap, Some(16));
         // A critical window elsewhere opens this point's throttle with its whole budget.
-        a.set_elsewhere(Elsewhere {
+        a.set_elsewhere(Held {
             turns: turns(0, 1),
-            ..Elsewhere::default()
+            ..Held::default()
         });
         assert!(!a.is_waiting(arrival.id), "the headroom is free again");
         // The window's first admission, the request that waited, took part of its 300 ms; 8,000 new tokens fit the
@@ -1469,51 +1224,15 @@ mod tests {
 
     #[test]
     fn a_closed_point_refuses_its_waiting_requests_and_admits_nothing_more() {
-        let cap = Policy::StaticCap {
-            background_max_in_flight: 1,
-        };
-        let mut a = Admission::new(cap, 8, None).unwrap();
+        let mut a = point(static_cap(1));
         let running = admitted(&mut a, Background, 10);
         let first = waits(&mut a, Background, 20);
         let second = waits(&mut a, Background, 30);
-        let mut closed = a.close();
-        closed.sort_unstable();
-        assert_eq!(closed, [first, second]);
-        assert_eq!((a.waiting(Background), a.waiting_tokens()), (0, 0));
+        assert_eq!(a.close(), [first, second]);
         // The admitted one stays until it leaves, which admits nothing: no one waits.
         assert_eq!(a.held().admitted, [0, 0, 1]);
         assert_eq!(a.leave(running), []);
         assert_eq!(a.leave(first), [], "a refused request is no longer held");
-        assert_eq!(a.held(), Elsewhere::default());
-    }
-
-    #[test]
-    fn the_queues_hold_at_most_max_waiting_in_all() {
-        let cap = Policy::StaticCap {
-            background_max_in_flight: 1,
-        };
-        let mut a = Admission::new(cap, 8, None).unwrap().with_max_waiting(2);
-        admitted(&mut a, Background, 0);
-        waits(&mut a, Background, 0);
-        waits(&mut a, Background, 0);
-        // Under its class's queue_limit of 8, but at the bound of all the queues.
-        assert_eq!(a.arrive(Background, estimate(0)), Err(QueueFull));
-        // A class the policy does not hold never waits, so the bound never refuses it.
-        assert!(a.arrive(Realtime, estimate(0)).unwrap().admitted);
-
-        // The bound is of every class's queue together: one interactive and one background request waiting fill it
-        // for a realtime request that flow control cannot shed room for.
-        let ceilings = Ceilings {
-            realtime: 1,
-            interactive: 1,
-            background: 1,
-        };
-        let mut a = Admission::new(Policy::FlowControl { ceilings }, 8, None)
-            .unwrap()
-            .with_max_waiting(2);
-        admitted(&mut a, Interactive, 0);
-        waits(&mut a, Interactive, 0);
-        waits(&mut a, Background, 0);
-        assert_eq!(a.arrive(Realtime, estimate(0)), Err(QueueFull));
+        assert_eq!(a.held(), Held::default());
     }
 }

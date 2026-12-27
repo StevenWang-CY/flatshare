@@ -1,234 +1,95 @@
-//! The admission point: caps, queues, timeouts, token reservations and flow control.
-//!
-//! Its tests: a static cap that holds while realtime passes, its first-in, first-out queue, 429 at the queue limit, 503
-//! at the queue timeout, and a waiting client that leaves and gives its place up; token reservation priced from a
-//! session's last usage, the usage of one tenant's session pricing no other tenant's of the same id, and the trusted
-//! tenants' usage kept through an untrusted tenant's flood of 4,096 sessions; flow control's strict band order with
-//! arrival order within a band, and the shedding of the newest background request for a blocked realtime one, before
-//! its response (429, the engine's request dropped) and in the middle of a stream (an error); preempt-resubmit, where a
-//! background request preempted before its first byte, waiting for its response headers or in prefill behind them, is
-//! dropped at the engine and sent again after the realtime request's first byte, background arriving meanwhile waits
-//! too, the client gets one whole response, and a response already streaming is never preempted.
-
-use std::time::{Duration, Instant};
-
-use bytes::Bytes;
-use http_body_util::BodyExt;
+//! The evaluation's admission policies in front of the engine: the static cap, token reservation, flow control and
+//! preempt-resubmit. `lifecycle.rs` holds the lifecycle policy's, `intake.rs` the queues' bounds and `deadlines.rs`
+//! their deadlines.
 
 use crate::common::*;
 
-const WAITING: &str = "flatshare_gateway_admission_waiting{class=\"background\"}";
+type Headers = Vec<(&'static str, &'static str)>;
 
-/// A background request of the agents tenant, named `tag`, whose answer the mock engine holds.
-fn background(tag: &'static str) -> Vec<(&'static str, &'static str)> {
+/// A background request of the agents tenant, named `tag`, whose answer the engine holds.
+fn background(tag: &'static str) -> Headers {
     vec![AGENTS_AUTH, (TAG, tag), (GATE, "1")]
+}
+
+fn interactive(tag: &'static str) -> Headers {
+    vec![AGENTS_AUTH, INTERACTIVE, (TAG, tag), (GATE, "1")]
+}
+
+fn counted(name: &str, class: &str) -> String {
+    format!("flatshare_gateway_admission_{name}{{class=\"{class}\"}}")
 }
 
 #[tokio::test]
 async fn the_static_cap_holds_background_requests_and_queues_the_rest_in_order() {
     let mock = Mock::start(Script::Json("{}")).await;
-    let top = "[admission]\npolicy = \"static-cap\"\nbackground_max_in_flight = 2\nqueue_limit = 2";
-    let gw = Gateway::start(mock.addr, top).await;
+    let top = "[admission]\npolicy = \"static-cap\"\nbackground_max_in_flight = 2";
+    let gw = Gateway::start(&mock, top).await;
     let mut replies = Vec::new();
     for (n, tag) in ["bg1", "bg2"].into_iter().enumerate() {
-        replies.push(spawn_call(&gw.tcp, background(tag), CHAT));
+        replies.push(spawn_chat(&gw.tcp, &background(tag)));
         mock.await_requests(n + 1).await;
     }
-    for (n, tag) in ["bg3", "bg4"].into_iter().enumerate() {
-        replies.push(spawn_call(&gw.tcp, background(tag), CHAT));
-        gw.await_metric(WAITING, n as f64 + 1.0).await;
+    for (tag, held) in [("bg3", 1.0), ("bg4", 2.0)] {
+        replies.push(spawn_chat(&gw.tcp, &background(tag)));
+        gw.await_metric(&waiting("background"), held).await;
     }
-    // The queue is full.
-    let full = call(
-        &gw.tcp,
-        "POST",
-        "/v1/chat/completions",
-        &background("bg5"),
-        CHAT,
-    )
-    .await;
-    assert_eq!(full.status, 429);
-    let error = &full.json()["error"];
-    assert_eq!(
-        (&error["type"], &error["code"]),
-        (&"rate_limit_error".into(), &"queue_full".into())
-    );
     // Realtime requests are not held.
-    let voice = call(
-        &gw.unix,
-        "POST",
-        "/v1/chat/completions",
-        &[(TAG, "rt")],
-        CHAT,
-    )
-    .await;
-    assert_eq!(voice.status, 200);
+    assert_eq!(chat(&gw.unix, &[(TAG, "rt")]).await.status, 200);
     assert_eq!(mock.tags(), ["bg1", "bg2", "rt"]);
-
     // Each answer lets the next waiting request in, in arrival order.
-    mock.release(1);
-    mock.await_requests(4).await;
-    mock.release(1);
-    mock.await_requests(5).await;
+    for n in [4, 5] {
+        mock.release(1);
+        mock.await_requests(n).await;
+    }
     assert_eq!(mock.tags(), ["bg1", "bg2", "rt", "bg3", "bg4"]);
     mock.release(2);
-    for reply in replies {
-        assert_eq!(reply.await.unwrap().status, 200);
-    }
-    gw.await_metric(WAITING, 0.0).await;
-    let metrics = gw.metrics().await;
-    for (series, value) in [
-        (
-            "flatshare_gateway_admission_admitted_total{class=\"background\"}",
-            4.0,
-        ),
-        (
-            "flatshare_gateway_admission_admitted_total{class=\"realtime\"}",
-            1.0,
-        ),
-        (
-            "flatshare_gateway_admission_wait_seconds_count{class=\"background\"}",
-            4.0,
-        ),
-        (
-            "flatshare_gateway_admission_refused_total{class=\"background\",reason=\"queue_full\"}",
-            1.0,
-        ),
-    ] {
-        assert_eq!(metric(&metrics, series), Some(value), "{series}");
-    }
-}
-
-#[tokio::test]
-async fn a_request_not_admitted_within_the_queue_timeout_gets_503() {
-    let mock = Mock::start(Script::Json("{}")).await;
-    let top =
-        "[admission]\npolicy = \"static-cap\"\nbackground_max_in_flight = 1\nqueue_timeout_s = 0.2";
-    let gw = Gateway::start(mock.addr, top).await;
-    let first = spawn_call(&gw.tcp, background("bg1"), CHAT);
-    mock.await_requests(1).await;
-    let started = Instant::now();
-    let reply = call(
-        &gw.tcp,
-        "POST",
-        "/v1/chat/completions",
-        &background("bg2"),
-        CHAT,
-    )
+    all_ok(replies).await;
+    gw.await_metric(&waiting("background"), 0.0).await;
+    gw.assert_metrics(&[
+        (&counted("admitted_total", "background"), 4.0),
+        (&counted("admitted_total", "realtime"), 1.0),
+        (&counted("wait_seconds_count", "background"), 4.0),
+    ])
     .await;
-    assert!(started.elapsed() >= Duration::from_millis(200));
-    assert_eq!(reply.status, 503);
-    let error = &reply.json()["error"];
-    assert_eq!(
-        (&error["type"], &error["code"]),
-        (&"server_error".into(), &"queue_timeout".into())
-    );
-    assert!(
-        reply.header("x-request-id").is_some() && reply.header("x-flatshare-session-id").is_some()
-    );
-    assert_eq!(
-        mock.tags(),
-        ["bg1"],
-        "a refused request never reaches the engine"
-    );
-    gw.await_metric(WAITING, 0.0).await;
-    gw.await_metric(
-        "flatshare_gateway_admission_refused_total{class=\"background\",reason=\"timeout\"}",
-        1.0,
-    )
-    .await;
-    mock.release(1);
-    assert_eq!(first.await.unwrap().status, 200);
 }
 
 #[tokio::test]
 async fn a_client_that_leaves_while_waiting_frees_its_place() {
     let mock = Mock::start(Script::Json("{}")).await;
     let top = "[admission]\npolicy = \"static-cap\"\nbackground_max_in_flight = 1\nqueue_limit = 1";
-    let gw = Gateway::start(mock.addr, top).await;
-    let first = spawn_call(&gw.tcp, background("bg1"), CHAT);
+    let gw = Gateway::start(&mock, top).await;
+    let first = spawn_chat(&gw.tcp, &background("bg1"));
     mock.await_requests(1).await;
-    let (mut sender, connection) = connect(&gw.tcp).await;
-    let leaving = tokio::spawn(sender.send_request(request(
-        "POST",
-        "/v1/chat/completions",
-        &background("bg2"),
-        CHAT,
-    )));
-    gw.await_metric(WAITING, 1.0).await;
-    connection.abort();
+    let leaving = spawn_chat(&gw.tcp, &background("bg2"));
+    gw.await_metric(&waiting("background"), 1.0).await;
     leaving.abort();
-    gw.await_metric(WAITING, 0.0).await;
-
+    gw.await_metric(&waiting("background"), 0.0).await;
     // The queue has room again, and the request that left is never sent.
-    let third = spawn_call(&gw.tcp, background("bg3"), CHAT);
-    gw.await_metric(WAITING, 1.0).await;
+    let third = spawn_chat(&gw.tcp, &background("bg3"));
+    gw.await_metric(&waiting("background"), 1.0).await;
     mock.release(2);
-    assert_eq!(first.await.unwrap().status, 200);
-    assert_eq!(third.await.unwrap().status, 200);
+    all_ok([first, third]).await;
     assert_eq!(mock.tags(), ["bg1", "bg3"]);
 }
 
-#[tokio::test]
-async fn token_reservation_admits_background_while_its_estimate_fits() {
-    // Every answer reports 50 prompt tokens.
-    let usage = r#"{"choices":[],"usage":{"prompt_tokens":50,"completion_tokens":1}}"#;
-    let mock = Mock::start(Script::Json(usage)).await;
-    let top =
-        "[admission]\npolicy = \"token-reservation\"\npool_tokens = 1000\nreserved_tokens = 200";
-    let gw = Gateway::start(mock.addr, top).await;
-    // About 2,400 bytes, so about 600 tokens at 4 bytes a token: one fits beside the reservation, two do not.
-    let body: &'static str =
-        format!(r#"{{"model":"qwen","prompt":"{}"}}"#, "x".repeat(2_350)).leak();
-    let first = spawn_call(&gw.tcp, background("bg1"), body);
-    mock.await_requests(1).await;
-    let second = spawn_call(&gw.tcp, background("bg2"), body);
-    gw.await_metric(WAITING, 1.0).await;
-    mock.release(2);
-    for reply in [first, second] {
-        assert_eq!(reply.await.unwrap().status, 200);
-    }
-    gw.await_metric(WAITING, 0.0).await;
-
-    // A session's last usage prices its next request: the same body, at 50 tokens, now fits beside another.
-    let session = |tag| {
-        vec![
-            AGENTS_AUTH,
-            ("x-session-id", "agent-7"),
-            (TAG, tag),
-            (GATE, "1"),
-        ]
-    };
-    let learn = spawn_call(&gw.tcp, session("s1"), body);
-    mock.await_requests(3).await;
-    mock.release(1);
-    assert_eq!(learn.await.unwrap().status, 200);
-    let other = spawn_call(&gw.tcp, background("bg3"), body);
-    mock.await_requests(4).await;
-    let priced = spawn_call(&gw.tcp, session("s2"), body);
-    mock.await_requests(5).await;
-    mock.release(2);
-    for reply in [other, priced] {
-        assert_eq!(reply.await.unwrap().status, 200);
-    }
-    assert_eq!(mock.tags(), ["bg1", "bg2", "s1", "bg3", "s2"]);
-}
-
-/// Token reservation on a 1,000-token pool, 200 of it reserved, where every answer reports 50 prompt tokens, and a
-/// body of about 2,400 bytes, 600 tokens at 4 bytes a token: one fits beside the reservation, two do not, and one
-/// priced at its session's 50 fits beside another.
-async fn reservation(top: &str) -> (Mock, Gateway, &'static str) {
+/// Token reservation on a pool of 1,000 tokens, 200 of them reserved, and a prompt of about 600 at 4 bytes a token: one
+/// fits beside the reservation, two do not, and one priced at its session's last usage, 50 as every answer reports,
+/// fits beside another. The agents' session agent-7 has that usage.
+async fn reservation(top: &str) -> (Mock, Gateway, String) {
     let usage = r#"{"choices":[],"usage":{"prompt_tokens":50,"completion_tokens":1}}"#;
     let mock = Mock::start(Script::Json(usage)).await;
     let admission =
         "[admission]\npolicy = \"token-reservation\"\npool_tokens = 1000\nreserved_tokens = 200";
-    let gw = Gateway::start(mock.addr, &format!("{admission}\n{top}")).await;
-    let body = format!(r#"{{"model":"qwen","prompt":"{}"}}"#, "x".repeat(2_350)).leak();
-    (mock, gw, body)
+    let gw = Gateway::start(&mock, &format!("{admission}\n{top}")).await;
+    let prompt = format!(r#"{{"model":"qwen","prompt":"{}"}}"#, "x".repeat(2_350));
+    let learn = spawn_post(&gw.tcp, &agent_7("learn")[..3], &prompt);
+    all_ok([learn]).await;
+    gw.await_metric(&outcome("background", "completed"), 1.0)
+        .await;
+    (mock, gw, prompt)
 }
 
-/// A background request of the agents' session agent-7, named `tag`, whose answer the mock engine holds.
-fn agent_7(tag: &'static str) -> Vec<(&'static str, &'static str)> {
+fn agent_7(tag: &'static str) -> Headers {
     vec![
         AGENTS_AUTH,
         ("x-session-id", "agent-7"),
@@ -237,38 +98,28 @@ fn agent_7(tag: &'static str) -> Vec<(&'static str, &'static str)> {
     ]
 }
 
-/// The agents' session agent-7 sends a request, which reports 50 prompt tokens, and leaves the admission point.
-async fn learn(mock: &Mock, gw: &Gateway, body: &'static str) {
-    let learn = spawn_call(&gw.tcp, agent_7("learn"), body);
-    mock.await_requests(1).await;
-    mock.release(1);
-    assert_eq!(learn.await.unwrap().status, 200);
-    let series =
-        "flatshare_gateway_request_outcomes_total{class=\"background\",outcome=\"completed\"}";
-    gw.await_metric(series, 1.0).await;
-}
-
 #[tokio::test]
-async fn a_sessions_usage_prices_only_its_own_tenants_requests() {
-    let (mock, gw, body) = reservation("").await;
-    learn(&mock, &gw, body).await;
-    // The voice tenant's agent-7 is a session of its own, without a usage: about 600 tokens, which wait.
-    let other = spawn_call(&gw.tcp, background("bg"), body);
+async fn token_reservation_prices_a_request_by_its_own_tenants_sessions_last_usage() {
+    let (mock, gw, prompt) = reservation("").await;
+    let first = spawn_post(&gw.tcp, &background("bg1"), &prompt);
     mock.await_requests(2).await;
-    let voice = vec![
-        ("x-session-id", "agent-7"),
-        ("x-flatshare-class", "background"),
-        (TAG, "voice"),
-        (GATE, "1"),
-    ];
-    let voice = spawn_call(&gw.unix, voice, body);
-    gw.await_metric(WAITING, 1.0).await;
-    mock.release(1);
-    assert_eq!(other.await.unwrap().status, 200);
+    // agent-7's request goes beside another; one of no known session waits, and so does the voice tenant's agent-7,
+    // another session.
+    let priced = spawn_post(&gw.tcp, &agent_7("priced"), &prompt);
     mock.await_requests(3).await;
-    mock.release(1);
-    assert_eq!(voice.await.unwrap().status, 200);
-    assert_eq!(mock.tags(), ["learn", "bg", "voice"]);
+    let second = spawn_post(&gw.tcp, &background("bg2"), &prompt);
+    gw.await_metric(&waiting("background"), 1.0).await;
+    let mut voice = agent_7("voice");
+    voice[0] = ("x-flatshare-class", "background");
+    let voice = spawn_post(&gw.unix, &voice, &prompt);
+    gw.await_metric(&waiting("background"), 2.0).await;
+    assert_eq!(mock.tags(), ["learn", "bg1", "priced"]);
+    for n in [4, 5] {
+        mock.release(2);
+        mock.await_requests(n).await;
+    }
+    all_ok([first, priced, second, voice]).await;
+    assert_eq!(mock.tags(), ["learn", "bg1", "priced", "bg2", "voice"]);
 }
 
 #[tokio::test]
@@ -277,73 +128,48 @@ async fn an_untrusted_flood_of_sessions_leaves_the_trusted_tenants_usage() {
         "[tenants.flood]\nkeys_sha256 = [\"{}\"]\ndefault_class = \"background\"",
         key_digest("flood-key")
     );
-    let (mock, gw, body) = reservation(&flood).await;
-    learn(&mock, &gw, body).await;
+    let (mock, gw, prompt) = reservation(&flood).await;
     // An untrusted tenant names 4,096 sessions, one prompt_cache_key each, as many as the table holds.
     for n in 0..4096 {
         let request = format!(r#"{{"model":"qwen","prompt":"x","prompt_cache_key":"k-{n}"}}"#);
         let auth = ("authorization", "Bearer flood-key");
-        let reply = call(&gw.tcp, "POST", "/v1/completions", &[auth], &request).await;
+        let reply = post(&gw.tcp, "/v1/completions", &[auth], &request).await;
         assert_eq!(reply.status, 200);
     }
-    let series =
-        "flatshare_gateway_request_outcomes_total{class=\"background\",outcome=\"completed\"}";
-    gw.await_metric(series, 4097.0).await;
+    gw.await_metric(&outcome("background", "completed"), 4097.0)
+        .await;
     // agent-7's usage is still remembered: at 50 tokens, its request goes beside another.
-    let other = spawn_call(&gw.tcp, background("bg"), body);
+    let other = spawn_post(&gw.tcp, &background("bg"), &prompt);
     mock.await_requests(4098).await;
-    let priced = spawn_call(&gw.tcp, agent_7("priced"), body);
+    let priced = spawn_post(&gw.tcp, &agent_7("priced"), &prompt);
     mock.await_requests(4099).await;
     mock.release(2);
-    for reply in [other, priced] {
-        assert_eq!(reply.await.unwrap().status, 200);
-    }
+    all_ok([other, priced]).await;
 }
 
-/// An interactive request of the agents tenant, named `tag`, whose answer the mock engine holds.
-fn interactive(tag: &'static str) -> Vec<(&'static str, &'static str)> {
-    vec![
-        AGENTS_AUTH,
-        ("x-flatshare-class", "interactive"),
-        (TAG, tag),
-        (GATE, "1"),
-    ]
-}
-
-/// A realtime request on the voice socket, named `tag`; its answer is held only if `gated`.
-fn realtime(tag: &'static str, gated: bool) -> Vec<(&'static str, &'static str)> {
-    let mut headers = vec![(TAG, tag)];
-    if gated {
-        headers.push((GATE, "1"));
-    }
-    headers
-}
-
-fn flow_control(realtime: u32, interactive: u32, background: u32) -> String {
+fn flow_control(ceiling: u32) -> String {
     format!(
         "[admission]\npolicy = \"flow-control\"\n\
-         ceilings = {{ realtime = {realtime}, interactive = {interactive}, background = {background} }}"
+         ceilings = {{ realtime = {ceiling}, interactive = {ceiling}, background = {ceiling} }}"
     )
 }
 
 #[tokio::test]
 async fn flow_control_dispatches_bands_strictly_and_each_in_arrival_order() {
     let mock = Mock::start(Script::Json("{}")).await;
-    let gw = Gateway::start(mock.addr, &flow_control(1, 1, 1)).await;
-    let mut replies = vec![spawn_call(&gw.tcp, interactive("int0"), CHAT)];
+    let gw = Gateway::start(&mock, &flow_control(1)).await;
+    let mut replies = vec![spawn_chat(&gw.tcp, &interactive("int0"))];
     mock.await_requests(1).await;
     // Arrivals in this order, all held behind int0: nothing in flight can be shed for the realtime request.
-    let waiting = |class| format!("flatshare_gateway_admission_waiting{{class=\"{class}\"}}");
-    let queued = [
+    for (target, headers, class, held) in [
         (&gw.tcp, background("bg1"), "background", 1.0),
         (&gw.tcp, interactive("int1"), "interactive", 1.0),
-        (&gw.unix, realtime("rt1", true), "realtime", 1.0),
+        (&gw.unix, vec![(TAG, "rt1"), (GATE, "1")], "realtime", 1.0),
         (&gw.tcp, background("bg2"), "background", 2.0),
         (&gw.tcp, interactive("int2"), "interactive", 2.0),
-    ];
-    for (target, headers, class, count) in queued {
-        replies.push(spawn_call(target, headers, CHAT));
-        gw.await_metric(&waiting(class), count).await;
+    ] {
+        replies.push(spawn_chat(target, &headers));
+        gw.await_metric(&waiting(class), held).await;
     }
     for n in 2..=6 {
         mock.release(1);
@@ -351,194 +177,95 @@ async fn flow_control_dispatches_bands_strictly_and_each_in_arrival_order() {
     }
     assert_eq!(mock.tags(), ["int0", "rt1", "int1", "int2", "bg1", "bg2"]);
     mock.release(1);
-    for reply in replies {
-        assert_eq!(reply.await.unwrap().status, 200);
-    }
+    all_ok(replies).await;
 }
 
 #[tokio::test]
 async fn flow_control_sheds_the_newest_background_request_for_a_blocked_realtime_one() {
     let mut mock = Mock::start(Script::Json("{}")).await;
-    let gw = Gateway::start(mock.addr, &flow_control(2, 2, 2)).await;
-    let older = spawn_call(&gw.tcp, background("bg1"), CHAT);
+    let gw = Gateway::start(&mock, &flow_control(2)).await;
+    let older = spawn_chat(&gw.tcp, &background("bg1"));
     mock.await_requests(1).await;
-    let newer = spawn_call(&gw.tcp, background("bg2"), CHAT);
+    let newer = spawn_chat(&gw.tcp, &background("bg2"));
     mock.await_requests(2).await;
-
     // Two in flight: the realtime request takes the newest background request's place at once.
-    let voice = spawn_call(&gw.unix, realtime("rt", false), CHAT);
-    let shed = newer.await.unwrap();
-    assert_eq!(shed.status, 429);
-    assert_eq!(shed.json()["error"]["code"], "shed");
-    mock.dropped("bg2", Duration::from_secs(2)).await;
-    assert_eq!(voice.await.unwrap().status, 200);
+    let voice = spawn_chat(&gw.unix, &[(TAG, "rt")]);
+    newer.await.unwrap().error(429, "shed");
+    mock.dropped("bg2").await;
+    all_ok([voice]).await;
     assert_eq!(mock.tags(), ["bg1", "bg2", "rt"]);
-
     mock.release(1);
-    assert_eq!(older.await.unwrap().status, 200);
-    let outcome = |outcome| {
-        format!(
-            "flatshare_gateway_request_outcomes_total{{class=\"background\",outcome=\"{outcome}\"}}"
-        )
-    };
-    gw.await_metric(&outcome("shed"), 1.0).await;
-    gw.await_metric(&outcome("completed"), 1.0).await;
+    all_ok([older]).await;
+    gw.await_metric(&outcome("background", "shed"), 1.0).await;
+    gw.await_metric(&outcome("background", "completed"), 1.0)
+        .await;
 }
 
 #[tokio::test]
 async fn a_shed_stream_is_cut_off_with_an_error() {
-    let chunks: Vec<Bytes> = (0..5)
-        .map(|i| Bytes::from(format!("data: {i}\n\n")))
-        .collect();
-    let mut mock = Mock::start(Script::Sse {
-        chunks,
-        gap: Duration::from_millis(100),
-    })
-    .await;
-    let gw = Gateway::start(mock.addr, &flow_control(1, 1, 1)).await;
-    let headers = [AGENTS_AUTH, (TAG, "bg")];
-    let (response, _connection) =
-        open(&gw.tcp, "POST", "/v1/chat/completions", &headers, CHAT).await;
-    assert_eq!(response.status(), 200);
-    let mut body = response.into_body();
-    body.frame().await.unwrap().unwrap();
-
-    let voice = spawn_call(&gw.unix, realtime("rt", false), CHAT);
-    let end = loop {
-        match body.frame().await {
-            Some(Ok(_)) => continue,
-            Some(Err(_)) => break "error",
-            None => break "clean end",
-        }
-    };
-    assert_eq!(end, "error", "a shed stream must not look complete");
-    mock.dropped("bg", Duration::from_secs(2)).await;
-    assert_eq!(voice.await.unwrap().status, 200);
-    gw.await_metric(
-        "flatshare_gateway_request_outcomes_total{class=\"background\",outcome=\"shed\"}",
-        1.0,
-    )
-    .await;
+    let mut mock = Mock::start(Script::sse(events(5), 100)).await;
+    let gw = Gateway::start(&mock, &flow_control(1)).await;
+    let stream = Stream::begin(&gw.tcp, &[AGENTS_AUTH, (TAG, "bg")]).await;
+    let voice = spawn_chat(&gw.unix, &[(TAG, "rt")]);
+    let ended = stream.finish().await;
+    assert!(ended.broken, "a shed stream must not look complete");
+    mock.dropped("bg").await;
+    all_ok([voice]).await;
+    gw.await_metric(&outcome("background", "shed"), 1.0).await;
 }
 
 const PREEMPT: &str = "[admission]\npolicy = \"preempt-resubmit\"";
 
-fn event_stream_chunks() -> Vec<Bytes> {
-    [
-        "data: {\"n\":1}\n\n",
-        "data: {\"n\":2}\n\n",
-        "data: [DONE]\n\n",
-    ]
-    .into_iter()
-    .map(Bytes::from)
-    .collect()
-}
-
+/// A background request preempted before its first byte is dropped at the engine and sent again after the realtime
+/// request's first byte; background arriving meanwhile waits too; and each client gets one whole response.
 #[tokio::test]
 async fn preempt_resubmit_sends_background_work_again_after_the_realtime_first_byte() {
-    let chunks = event_stream_chunks();
-    let expected = chunks.concat();
-    let mut mock = Mock::start(Script::Sse {
-        chunks,
-        gap: Duration::from_millis(5),
-    })
-    .await;
-    let gw = Gateway::start(mock.addr, PREEMPT).await;
-    // In prefill at the engine: its response has headers and no first byte yet.
-    let first = spawn_call(&gw.tcp, background("bg1"), CHAT);
-    mock.await_requests(1).await;
-
-    // A realtime arrival preempts it: the engine's request is dropped, and background waits for the realtime
-    // request's first byte, which the engine holds too.
-    let voice = spawn_call(&gw.unix, realtime("rt", true), CHAT);
-    mock.dropped("bg1", Duration::from_secs(2)).await;
-    let second = spawn_call(&gw.tcp, background("bg2"), CHAT);
-    gw.await_metric(WAITING, 2.0).await;
-    assert_eq!(mock.tags(), ["bg1", "rt"]);
-
-    mock.release(1);
-    mock.await_requests(4).await;
-    let mut tags = mock.tags();
-    tags[2..].sort();
-    assert_eq!(tags, ["bg1", "rt", "bg1", "bg2"]);
-    mock.release(2);
-    for reply in [first, second, voice] {
-        let reply = reply.await.unwrap();
-        assert_eq!(reply.status, 200);
-        assert_eq!(reply.header("content-type"), Some("text/event-stream"));
-        assert_eq!(&reply.body[..], &expected[..], "one whole response");
+    // In prefill behind its response's headers, or before them.
+    let whole = events(3).concat();
+    for (script, body) in [
+        (Script::sse(events(3), 5), &whole[..]),
+        (Script::Json(r#"{"choices":[]}"#), br#"{"choices":[]}"#),
+    ] {
+        let mut mock = Mock::start(script).await;
+        let gw = Gateway::start(&mock, PREEMPT).await;
+        let first = spawn_chat(&gw.tcp, &background("bg1"));
+        mock.await_requests(1).await;
+        let voice = spawn_chat(&gw.unix, &[(TAG, "rt"), (GATE, "1")]);
+        mock.dropped("bg1").await;
+        let second = spawn_chat(&gw.tcp, &background("bg2"));
+        gw.await_metric(&waiting("background"), 2.0).await;
+        assert_eq!(mock.tags(), ["bg1", "rt"]);
+        mock.release(1);
+        mock.await_requests(4).await;
+        let mut tags = mock.tags();
+        tags[2..].sort();
+        assert_eq!(tags, ["bg1", "rt", "bg1", "bg2"]);
+        mock.release(2);
+        for reply in [first, second, voice] {
+            let reply = reply.await.unwrap();
+            assert_eq!(reply.status, 200);
+            assert_eq!(&reply.body[..], body, "one whole response");
+        }
+        let discarded = counted("discarded_tokens_total", "background");
+        assert!(metric(&gw.metrics().await, &discarded).unwrap() > 0.0);
+        gw.assert_metrics(&[
+            (&counted("resubmits_total", "background"), 1.0),
+            (&counted("admitted_total", "background"), 2.0),
+        ])
+        .await;
     }
-    let metrics = gw.metrics().await;
-    let series = |name| format!("flatshare_gateway_admission_{name}_total{{class=\"background\"}}");
-    assert_eq!(metric(&metrics, &series("resubmits")), Some(1.0));
-    assert!(metric(&metrics, &series("discarded_tokens")).unwrap() > 0.0);
-    assert_eq!(metric(&metrics, &series("admitted")), Some(2.0));
-}
-
-#[tokio::test]
-async fn a_request_waiting_for_its_response_headers_is_preempted_and_answered_once() {
-    let mut mock = Mock::start(Script::Json(r#"{"choices":[]}"#)).await;
-    let gw = Gateway::start(mock.addr, PREEMPT).await;
-    let background = spawn_call(&gw.tcp, background("bg"), CHAT);
-    mock.await_requests(1).await;
-    let voice = call(
-        &gw.unix,
-        "POST",
-        "/v1/chat/completions",
-        &realtime("rt", false),
-        CHAT,
-    )
-    .await;
-    assert_eq!(voice.status, 200);
-    mock.dropped("bg", Duration::from_secs(2)).await;
-    mock.await_requests(3).await;
-    mock.release(1);
-    let reply = background.await.unwrap();
-    assert_eq!(
-        (reply.status, &reply.body[..]),
-        (http::StatusCode::OK, &br#"{"choices":[]}"#[..])
-    );
-    assert_eq!(mock.tags(), ["bg", "rt", "bg"]);
 }
 
 #[tokio::test]
 async fn a_background_request_already_streaming_is_never_preempted() {
-    let chunks = event_stream_chunks();
-    let expected = chunks.concat();
-    let mock = Mock::start(Script::Sse {
-        chunks,
-        gap: Duration::from_millis(100),
-    })
-    .await;
-    let gw = Gateway::start(mock.addr, PREEMPT).await;
-    let headers = [AGENTS_AUTH, (TAG, "bg")];
-    let (response, _connection) =
-        open(&gw.tcp, "POST", "/v1/chat/completions", &headers, CHAT).await;
-    let mut body = response.into_body();
-    let mut received = body
-        .frame()
-        .await
-        .unwrap()
-        .unwrap()
-        .into_data()
-        .unwrap()
-        .to_vec();
-
-    let voice = call(
-        &gw.unix,
-        "POST",
-        "/v1/chat/completions",
-        &realtime("rt", false),
-        CHAT,
-    )
-    .await;
-    assert_eq!(voice.status, 200);
-    while let Some(frame) = body.frame().await {
-        received.extend_from_slice(&frame.unwrap().into_data().unwrap());
-    }
-    assert_eq!(received, expected);
+    let mock = Mock::start(Script::sse(events(3), 100)).await;
+    let gw = Gateway::start(&mock, PREEMPT).await;
+    let stream = Stream::begin(&gw.tcp, &[AGENTS_AUTH, (TAG, "bg")]).await;
+    assert_eq!(chat(&gw.unix, &[(TAG, "rt")]).await.status, 200);
+    let ended = stream.finish().await;
+    assert!(!ended.broken);
+    assert_eq!(ended.bytes, events(3).concat());
     assert_eq!(mock.tags(), ["bg", "rt"]);
-    let metrics = gw.metrics().await;
-    let resubmits = "flatshare_gateway_admission_resubmits_total{class=\"background\"}";
-    assert_eq!(metric(&metrics, resubmits), Some(0.0));
+    gw.assert_metrics(&[(&counted("resubmits_total", "background"), 0.0)])
+        .await;
 }

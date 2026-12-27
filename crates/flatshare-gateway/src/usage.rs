@@ -1,5 +1,4 @@
-//! Token usage and finish reasons, read from responses as they pass through. The scanner only reads; the bytes
-//! the client receives are the upstream's bytes.
+//! Token usage and finish reasons, read from responses as they pass through: the client gets the upstream's bytes.
 
 use http::HeaderValue;
 use memchr::{memchr, memmem};
@@ -177,8 +176,7 @@ impl Summary {
     }
 }
 
-/// The Messages API's `stop_reason` as the finish reason the other APIs give: vLLM 0.32 derives the one from the
-/// other, so each maps back. A reason it does not derive is kept as it is.
+/// The Messages API's `stop_reason` as the finish reason of the other APIs, from which vLLM derives it.
 fn finish_reason(stop_reason: String) -> String {
     match stop_reason.as_str() {
         "end_turn" | "stop_sequence" => "stop".into(),
@@ -362,8 +360,7 @@ mod tests {
 
     #[test]
     fn messages_api_events_and_bodies_count_the_cache_in_the_prompt() {
-        // vLLM 0.32 gives the Messages API's input_tokens without the cache's reads and writes, and its stop reason in
-        // the closing message_delta; the request line keeps chat's meanings.
+        // vLLM gives the Messages API's stop reason in the closing message_delta.
         let start =
             b"event: message_start\ndata: {\"type\":\"message_start\",\"message\":{\"usage\":\
             {\"input_tokens\":1958,\"output_tokens\":0}}}\n\n";

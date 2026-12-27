@@ -1,16 +1,7 @@
-//! Requests: authentication, sanitization, session and class resolution, bodies, passthrough, other routes.
-//!
-//! Its tests: header and body sanitization; each upstream priority signal; session order, hashing and minting; classes
-//! and clamping; per-tenant cache salts; 401, 400, 413, 404 and 405.
-//!
-//! Bounds: the realtime class's `max_reply_tokens`, which caps every realtime reply in both of Chat Completions' fields
-//! and no other class's without a policy, a body with only `max_output_tokens` among them; a class's `max_reply_tokens`
-//! in Completions' and Responses' own fields; `n`, `best_of`, a field given twice and a limit that is not a count
-//! refused with 400 before anything goes upstream.
+//! What a request becomes on its way to the engine: who sent it, its class and session, its sanitized headers and
+//! body, its reply caps, and the refusals before anything goes upstream.
 
-use std::time::Duration;
-
-use bytes::Bytes;
+use http::StatusCode;
 use serde_json::json;
 
 use crate::common::*;
@@ -18,7 +9,7 @@ use crate::common::*;
 #[tokio::test]
 async fn engine_inputs_from_clients_are_replaced_by_the_gateways() {
     let mock = Mock::start(Script::Json(r#"{"id":"c-1","choices":[]}"#)).await;
-    let gw = Gateway::start(mock.addr, "").await;
+    let gw = Gateway::start(&mock, "").await;
     let body = r#"{"model":"qwen","messages":[],"priority":-100,"session_id":"s","kv_transfer_params":{"a":1},
         "cache_salt":"theirs","request_id":"r-1","vllm_xargs":{"session_id":"s"},"prompt_cache_key":"bench-7"}"#;
     let headers = [
@@ -34,38 +25,37 @@ async fn engine_inputs_from_clients_are_replaced_by_the_gateways() {
         ("x-hop", "1"),
         ("x-trace", "kept"),
     ];
-    let reply = call(&gw.tcp, "POST", "/v1/chat/completions", &headers, body).await;
+    let reply = post(&gw.tcp, COMPLETIONS, &headers, body).await;
     assert_eq!(reply.status, 200);
     assert_eq!(&reply.body[..], br#"{"id":"c-1","choices":[]}"#);
 
     let seen = mock.last();
     let request_id = reply.header("x-request-id").unwrap();
     assert!(request_id.len() == 32 && request_id != "theirs");
-    assert_eq!(seen.header("x-request-id"), Some(request_id));
     // An untrusted tenant's X-Session-ID and X-Flatshare-Class are ignored: the session comes from prompt_cache_key,
     // hashed with the tenant (`printf 'bench\0bench-7' | shasum -a 256 | cut -c1-32`), and the class is the
     // tenant's default, interactive.
     let session = "h-17636c9ec78323ab9bd295ae7d8a40c1";
-    assert_eq!(seen.header("x-session-id"), Some(session));
     assert_eq!(reply.header("x-flatshare-session-id"), Some(session));
-    assert_eq!(seen.header("x-vllm-priority"), Some("1"));
-    assert_eq!(seen.header("content-type"), Some("application/json"));
-    assert_eq!(seen.header("x-trace"), Some("kept"));
-    for removed in [
-        "authorization",
-        "x-smg-priority",
-        "x-data-parallel-rank",
-        "x-flatshare-class",
-        "x-flatshare-anything",
-        "x-hop",
+    for (name, sent) in [
+        ("x-request-id", Some(request_id)),
+        ("x-session-id", Some(session)),
+        ("x-vllm-priority", Some("1")),
+        ("content-type", Some("application/json")),
+        ("x-trace", Some("kept")),
+        ("authorization", None),
+        ("x-smg-priority", None),
+        ("x-data-parallel-rank", None),
+        ("x-flatshare-class", None),
+        ("x-flatshare-anything", None),
+        ("x-hop", None),
     ] {
-        assert_eq!(seen.header(removed), None, "{removed}");
+        assert_eq!(seen.header(name), sent, "{name}");
     }
     assert_eq!(
         seen.json(),
         json!({"model": "qwen", "messages": [], "prompt_cache_key": "bench-7", "cache_salt": BENCH_SALT})
     );
-
     let metrics = gw.metrics().await;
     for field in [
         "x-vllm-priority",
@@ -83,66 +73,61 @@ async fn engine_inputs_from_clients_are_replaced_by_the_gateways() {
         "vllm_xargs",
     ] {
         let series = format!("flatshare_gateway_sanitized_total{{field=\"{field}\"}}");
-        assert_eq!(metric(&metrics, &series), Some(1.0), "{series}");
+        assert_metrics(&metrics, &[(&series, 1.0)]);
     }
 }
 
+/// SGLang reads its request id, cache namespace, session and routing from fields of its own, and vLLM the encoder
+/// cache's connector: none is the client's. `background` and `store` of the Responses API pass.
 #[tokio::test]
-async fn sglangs_engine_fields_are_removed_as_well() {
-    // E2's arm 7b runs SGLang behind the gateway, which sends the class's priority in the body.
+async fn the_fields_other_engines_and_connectors_read_are_removed_as_well() {
     let mock = Mock::start(Script::Json("{}")).await;
-    let gw = Gateway::start(mock.addr, "upstream_priority = [\"body\"]").await;
-    let body = r#"{"model":"qwen","messages":[],"rid":"someone-elses-id","extra_key":"other-tenant",
-        "session_params":{"id":"s"},"custom_labels":{"x":"y"},"routed_dp_rank":1,"data_parallel_rank":1,
-        "disagg_prefill_dp_rank":0,"bootstrap_host":"h","bootstrap_port":1,"bootstrap_room":7,"priority":-100}"#;
-    let reply = call(&gw.tcp, "POST", "/v1/chat/completions", &[BENCH_AUTH], body).await;
-    assert_eq!(reply.status, 200);
-    // SGLang reads its request id, cache namespace, session and routing from these fields: none is the client's.
-    assert_eq!(
-        mock.last().json(),
-        json!({"model": "qwen", "messages": [], "priority": 1, "cache_salt": BENCH_SALT})
-    );
-}
-
-/// A client's `ec_transfer_params`, the encoder-cache connector's input, which vLLM 0.32 takes on every route as it
-/// takes `kv_transfer_params`, never reaches the engine. The Responses API's `background` and
-/// `store` pass: the deployed engine refuses a background response, since its response store is off.
-#[tokio::test]
-async fn the_encoder_cache_connectors_input_is_removed_as_well() {
-    let mock = Mock::start(Script::Json(r#"{"id":"resp_1","status":"queued"}"#)).await;
-    let gw = Gateway::start(mock.addr, "").await;
-    let body = r#"{"model":"qwen","input":"hi","background":true,"store":false,
-        "ec_transfer_params":{"peer_host":"10.0.0.9","peer_port":1}}"#;
-    let reply = call(&gw.tcp, "POST", "/v1/responses", &[BENCH_AUTH], body).await;
-    assert_eq!(reply.status, 200);
-    assert_eq!(
-        mock.last().json(),
-        json!({"model": "qwen", "input": "hi", "background": true, "store": false, "cache_salt": BENCH_SALT})
-    );
-    let series = "flatshare_gateway_sanitized_total{field=\"ec_transfer_params\"}";
-    assert_eq!(metric(&gw.metrics().await, series), Some(1.0));
+    let gw = Gateway::start(&mock, "upstream_priority = [\"body\"]").await;
+    for (path, body, sent) in [
+        (
+            COMPLETIONS,
+            r#"{"model":"qwen","messages":[],"rid":"someone-elses-id","extra_key":"other-tenant",
+                "session_params":{"id":"s"},"custom_labels":{"x":"y"},"routed_dp_rank":1,"data_parallel_rank":1,
+                "disagg_prefill_dp_rank":0,"bootstrap_host":"h","bootstrap_port":1,"bootstrap_room":7,
+                "priority":-100}"#,
+            json!({"model": "qwen", "messages": [], "priority": 1, "cache_salt": BENCH_SALT}),
+        ),
+        (
+            "/v1/responses",
+            r#"{"model":"qwen","input":"hi","background":true,"store":false,
+                "ec_transfer_params":{"peer_host":"10.0.0.9","peer_port":1}}"#,
+            json!({"model": "qwen", "input": "hi", "background": true, "store": false, "priority": 1,
+                "cache_salt": BENCH_SALT}),
+        ),
+    ] {
+        let reply = post(&gw.tcp, path, &[BENCH_AUTH], body).await;
+        assert_eq!(reply.status, 200);
+        assert_eq!(mock.last().json(), sent);
+    }
+    gw.assert_metrics(&[(
+        "flatshare_gateway_sanitized_total{field=\"ec_transfer_params\"}",
+        1.0,
+    )])
+    .await;
 }
 
 #[tokio::test]
 async fn trusted_tenants_choose_session_and_class_within_their_limits() {
     let mock = Mock::start(Script::Json("{}")).await;
-    let gw = Gateway::start(mock.addr, "").await;
-    let send = async |headers: &[(&str, &str)], body: &str| {
-        let reply = call(&gw.tcp, "POST", "/v1/chat/completions", headers, body).await;
+    let gw = Gateway::start(&mock, "").await;
+    // The session and the priority a request goes up with.
+    let send = async |target: &Target, headers: &[(&str, &str)], body: &str| {
+        let reply = post(target, COMPLETIONS, headers, body).await;
         assert_eq!(reply.status, 200, "{:?}", reply.body);
         let seen = mock.last();
-        assert_eq!(
-            seen.header("x-session-id"),
-            reply.header("x-flatshare-session-id")
-        );
-        (
-            seen.header("x-session-id").unwrap().to_owned(),
-            seen.header("x-vllm-priority").unwrap().to_owned(),
-        )
+        let session = seen.header("x-session-id").unwrap();
+        assert_eq!(reply.header("x-flatshare-session-id"), Some(session));
+        let priority = seen.header("x-vllm-priority").unwrap();
+        (session.to_owned(), priority.to_owned())
     };
 
     // The default class, background, and a minted session.
-    let (session, priority) = send(&[AGENTS_AUTH], CHAT).await;
+    let (session, priority) = send(&gw.tcp, &[AGENTS_AUTH], CHAT).await;
     assert!(
         session.starts_with("m-") && session.len() == 34,
         "{session}"
@@ -150,58 +135,84 @@ async fn trusted_tenants_choose_session_and_class_within_their_limits() {
     assert_eq!(priority, "2");
     assert_eq!(mock.last().json()["cache_salt"], AGENTS_SALT);
     // X-Flatshare-Class is honored up to max_class (interactive); realtime is clamped and counted.
-    assert_eq!(
-        send(&[AGENTS_AUTH, ("x-flatshare-class", "interactive")], CHAT)
-            .await
-            .1,
-        "1"
-    );
-    assert_eq!(
-        send(&[AGENTS_AUTH, ("x-flatshare-class", "realtime")], CHAT)
-            .await
-            .1,
-        "1"
-    );
+    for class in ["interactive", "realtime"] {
+        let headers = [AGENTS_AUTH, ("x-flatshare-class", class)];
+        assert_eq!(send(&gw.tcp, &headers, CHAT).await.1, "1", "{class}");
+    }
     gw.await_metric("flatshare_gateway_class_clamped_total", 1.0)
         .await;
 
-    // Session sources in order: X-Session-ID, X-Claude-Code-Session-ID, prompt_cache_key.
-    let pck = r#"{"model":"qwen","prompt_cache_key":"pck-1"}"#;
+    // Session sources in order: X-Session-ID, X-Claude-Code-Session-ID, prompt_cache_key. One that is not a session
+    // id is hashed with the tenant: sha256("agents", NUL, "has space").
+    let keyed = r#"{"model":"qwen","prompt_cache_key":"pck-1"}"#;
+    let named = ("x-session-id", "agent-42");
     let claude = (
         "x-claude-code-session-id",
         "0f3c2a9e-5b1d-4c8e-9a77-2d6f1e0b8c41",
     );
-    let all = [AGENTS_AUTH, ("x-session-id", "agent-42"), claude];
-    assert_eq!(send(&all, pck).await.0, "agent-42");
-    assert_eq!(send(&[AGENTS_AUTH, claude], pck).await.0, claude.1);
-    assert_eq!(send(&[AGENTS_AUTH], pck).await.0, "pck-1");
-    // A source that is not a session id is hashed with the tenant: sha256("agents", NUL, "has space").
-    let hashed = send(&[AGENTS_AUTH, ("x-session-id", "has space")], CHAT)
-        .await
-        .0;
-    assert_eq!(hashed, "h-e19e109c9994ca8a87bf597385621785");
+    let spaced = ("x-session-id", "has space");
+    let hashed = "h-e19e109c9994ca8a87bf597385621785";
+    for (headers, session) in [
+        (&[AGENTS_AUTH, named, claude][..], "agent-42"),
+        (&[AGENTS_AUTH, claude], claude.1),
+        (&[AGENTS_AUTH], "pck-1"),
+        (&[AGENTS_AUTH, spaced], hashed),
+    ] {
+        assert_eq!(send(&gw.tcp, headers, keyed).await.0, session);
+    }
 
     // The voice tenant needs no key on its Unix socket and may use realtime: priority 0.
-    let reply = call(
-        &gw.unix,
-        "POST",
-        "/v1/chat/completions",
-        &[("x-session-id", "voice-RM_a1B2c3")],
-        CHAT,
-    )
-    .await;
-    assert_eq!(reply.status, 200);
-    let seen = mock.last();
-    assert_eq!(seen.header("x-vllm-priority"), Some("0"));
-    assert_eq!(seen.header("x-session-id"), Some("voice-RM_a1B2c3"));
-    assert_eq!(seen.json()["cache_salt"], VOICE_SALT);
+    let voice = send(&gw.unix, &[("x-session-id", "voice-RM_a1B2c3")], CHAT).await;
+    assert_eq!(voice, ("voice-RM_a1B2c3".into(), "0".into()));
+    assert_eq!(mock.last().json()["cache_salt"], VOICE_SALT);
+}
+
+#[tokio::test]
+async fn an_agent_can_change_class_without_session_or_event_authority() {
+    let mock = Mock::start(Script::Json("{}")).await;
+    let editor = format!(
+        "[tenants.editor]\nkeys_sha256 = [\"{}\"]\nallow_class_header = true\ndefault_class = \"background\"\n\
+         max_class = \"interactive\"",
+        key_digest("editor-key")
+    );
+    let gw = Gateway::start(&mock, &editor).await;
+    let auth = ("authorization", "Bearer editor-key");
+    let body = r#"{"model":"qwen","messages":[],"priority":0,"prompt_cache_key":"edit"}"#;
+    let mut identities = Vec::new();
+    for (class, priority) in [
+        (None, "2"),
+        (Some("background"), "2"),
+        (Some("interactive"), "1"),
+        (Some("realtime"), "1"),
+    ] {
+        let mut headers = vec![auth, ("x-session-id", "foreign")];
+        headers.extend(class.map(|class| ("x-flatshare-class", class)));
+        assert_eq!(post(&gw.tcp, COMPLETIONS, &headers, body).await.status, 200);
+        let seen = mock.last();
+        assert_eq!(seen.header("x-vllm-priority"), Some(priority));
+        assert_eq!(seen.header("x-flatshare-class"), None);
+        let session = seen.header("x-session-id").unwrap().to_owned();
+        assert!(session.starts_with("h-"), "{session}");
+        identities.push((session, seen.json()["cache_salt"].clone()));
+    }
+    identities.dedup();
+    assert_eq!(
+        identities.len(),
+        1,
+        "one session, one cache: {identities:?}"
+    );
+    let reply = post(&gw.tcp, "/v1/events", &[auth], "{}").await;
+    assert_eq!(reply.status, 403);
 }
 
 #[tokio::test]
 async fn the_class_priority_goes_upstream_in_each_configured_signal() {
     let mock = Mock::start(Script::Json("{}")).await;
+    // The client's own priorities never reach the upstream.
+    let theirs = [("x-vllm-priority", "-9"), ("x-smg-priority", "system")];
+    let body = r#"{"model":"qwen","priority":-9}"#;
     // Each configuration with whether it sends X-Vllm-Priority, X-SMG-Priority and the body's priority.
-    let cases = [
+    for (top, [vllm, smg, in_body]) in [
         ("", [true, false, false]),
         ("upstream_priority = []", [false, false, false]),
         ("upstream_priority = [\"smg-header\"]", [false, true, false]),
@@ -210,539 +221,308 @@ async fn the_class_priority_goes_upstream_in_each_configured_signal() {
             "upstream_priority = [\"vllm-header\", \"smg-header\", \"body\"]",
             [true, true, true],
         ),
-    ];
-    // The client's own priorities never reach the upstream.
-    let theirs = [("x-vllm-priority", "-9"), ("x-smg-priority", "system")];
-    let body = r#"{"model":"qwen","priority":-9}"#;
-    for (top, [vllm, smg, in_body]) in cases {
-        let gw = Gateway::start(mock.addr, top).await;
-        let interactive = [
-            AGENTS_AUTH,
-            ("x-flatshare-class", "interactive"),
-            theirs[0],
-            theirs[1],
-        ];
-        let background = [AGENTS_AUTH, theirs[0], theirs[1]];
-        for (target, headers) in [
-            (&gw.unix, &theirs[..]),
-            (&gw.tcp, &interactive),
-            (&gw.tcp, &background),
+    ] {
+        let gw = Gateway::start(&mock, top).await;
+        for (target, auth, priority, class) in [
+            (&gw.unix, None, "0", "system"),
+            (&gw.tcp, Some(BENCH_AUTH), "1", "interactive"),
+            (&gw.tcp, Some(AGENTS_AUTH), "2", "bulk"),
         ] {
-            let reply = call(target, "POST", "/v1/chat/completions", headers, body).await;
-            assert_eq!(reply.status, 200);
-        }
-        let seen = mock.requests();
-        let classes = [(0, "system"), (1, "interactive"), (2, "bulk")];
-        for (request, (priority, class)) in seen[seen.len() - 3..].iter().zip(classes) {
-            let priority = priority.to_string();
-            assert_eq!(
-                request.header("x-vllm-priority"),
-                vllm.then_some(priority.as_str()),
-                "{top:?}"
+            let headers: Vec<_> = theirs.into_iter().chain(auth).collect();
+            assert_eq!(post(target, COMPLETIONS, &headers, body).await.status, 200);
+            let seen = mock.last();
+            let sent = (
+                seen.header("x-vllm-priority"),
+                seen.header("x-smg-priority"),
+                seen.json().get("priority").map(ToString::to_string),
             );
-            assert_eq!(
-                request.header("x-smg-priority"),
+            let expected = (
+                vllm.then_some(priority),
                 smg.then_some(class),
-                "{top:?}"
+                in_body.then(|| priority.to_owned()),
             );
-            let body_priority = request.json().get("priority").map(|p| p.to_string());
-            assert_eq!(body_priority, in_body.then_some(priority), "{top:?}");
+            assert_eq!(sent, expected, "{top:?}");
         }
     }
-}
-
-#[tokio::test]
-async fn an_unknown_class_is_rejected() {
-    let mock = Mock::start(Script::Json("{}")).await;
-    let gw = Gateway::start(mock.addr, "").await;
-    let headers = [AGENTS_AUTH, ("x-flatshare-class", "urgent")];
-    let reply = call(&gw.tcp, "POST", "/v1/completions", &headers, CHAT).await;
-    assert_eq!(reply.status, 400);
-    let error = &reply.json()["error"];
-    assert_eq!(
-        (&error["type"], &error["code"]),
-        (&json!("invalid_request_error"), &json!("invalid_class"))
-    );
-    assert!(error["message"].as_str().unwrap().contains("urgent"));
-    assert!(mock.requests().is_empty());
 }
 
 #[tokio::test]
 async fn requests_without_a_known_key_get_401_except_on_the_tenant_socket() {
     let mock = Mock::start(Script::Json("{}")).await;
-    let gw = Gateway::start(mock.addr, "").await;
+    let gw = Gateway::start(&mock, "").await;
     for headers in [
         &[][..],
         &[("authorization", "Bearer agents-key2")],
         &[("authorization", "Basic YWdlbnRzLWtleQ==")],
     ] {
-        let reply = call(&gw.tcp, "POST", "/v1/responses", headers, CHAT).await;
-        assert_eq!(reply.status, 401, "{headers:?}");
-        assert_eq!(
-            reply.json(),
-            json!({"error": {"message": "missing or unknown API key", "type": "authentication_error",
-                             "code": "invalid_api_key"}})
-        );
-        assert!(reply.header("x-request-id").is_some());
+        for path in [
+            COMPLETIONS,
+            "/v1/responses",
+            "/v1/messages",
+            "/v1/messages/count_tokens",
+        ] {
+            let reply = post(&gw.tcp, path, headers, CHAT).await;
+            assert_eq!(reply.status, 401, "{path} {headers:?}");
+            assert_eq!(
+                reply.json(),
+                json!({"error": {"message": "missing or unknown API key", "type": "authentication_error",
+                                 "code": "invalid_api_key"}})
+            );
+            assert!(reply.header("x-request-id").is_some());
+        }
+        let models = get(&gw.tcp, "/v1/models", headers).await;
+        assert_eq!(models.status, 401);
     }
     assert!(mock.requests().is_empty());
     // The voice worker's OpenAI client sends a placeholder key; on the voice socket that is still voice.
-    let reply = call(
-        &gw.unix,
-        "POST",
-        "/v1/responses",
-        &[("authorization", "Bearer local")],
-        CHAT,
-    )
-    .await;
+    let placeholder = ("authorization", "Bearer local");
+    let reply = post(&gw.unix, "/v1/responses", &[placeholder], CHAT).await;
     assert_eq!(reply.status, 200);
     assert_eq!(mock.last().path, "/v1/responses");
     assert_eq!(mock.last().header("x-vllm-priority"), Some("0"));
 }
 
 #[tokio::test]
-async fn oversized_and_malformed_bodies_are_rejected() {
+async fn a_request_the_gateway_cannot_read_never_goes_upstream() {
     let mock = Mock::start(Script::Json("{}")).await;
-    let gw = Gateway::start(mock.addr, "max_body_bytes = 1024").await;
+    let gw = Gateway::start(&mock, "max_body_bytes = 1024").await;
     let large = format!(r#"{{"model":"{}"}}"#, "x".repeat(2000));
-    for headers in [
-        &[AGENTS_AUTH][..],
-        &[AGENTS_AUTH, ("transfer-encoding", "chunked")],
-    ] {
-        let reply = call(&gw.tcp, "POST", "/v1/chat/completions", headers, &large).await;
-        assert_eq!(reply.status, 413, "{headers:?}");
-        assert_eq!(reply.json()["error"]["code"], "body_too_large");
+    for framing in [None, Some(("transfer-encoding", "chunked"))] {
+        let headers: Vec<_> = [AGENTS_AUTH].into_iter().chain(framing).collect();
+        let reply = post(&gw.tcp, COMPLETIONS, &headers, &large).await;
+        reply.error(413, "body_too_large");
     }
     for body in ["{not json", "[1, 2]", ""] {
-        let reply = call(
-            &gw.tcp,
-            "POST",
-            "/v1/chat/completions",
-            &[AGENTS_AUTH],
-            body,
-        )
-        .await;
-        assert_eq!(reply.status, 400, "{body}");
-        assert_eq!(reply.json()["error"]["code"], "invalid_json");
+        let reply = post(&gw.tcp, COMPLETIONS, &[AGENTS_AUTH], body).await;
+        reply.error(400, "invalid_json");
     }
+    let urgent = [AGENTS_AUTH, ("x-flatshare-class", "urgent")];
+    let reply = post(&gw.tcp, "/v1/completions", &urgent, CHAT).await;
+    assert!(reply.error(400, "invalid_class").contains("urgent"));
+    assert_eq!(reply.json()["error"]["type"], "invalid_request_error");
     assert!(mock.requests().is_empty());
 }
 
+/// Each class's cap, written in the fields its route's engine reads and in no other: `reply-caps.json` holds the rule
+/// for every combination.
 #[tokio::test]
-async fn event_streams_pass_through_byte_for_byte() {
-    // A comment, CRLF line ends, a UTF-8 character split across chunks, and two events in one chunk.
-    let chunks: Vec<Bytes> = [
-        &b": keep-alive\r\n\r\n"[..],
-        b"data: {\"choices\":[{\"delta\":{\"content\":\"h\xc3",
-        b"\xa9llo\"},\"finish_reason\":null}]}\n\ndata: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
-        b"data: {\"choices\":[],\"usage\":{\"prompt_tokens\":12,\"completion_tokens\":3,\
-          \"prompt_tokens_details\":{\"cached_tokens\":8}}}\n\n",
-        b"data: [DONE]\n\n",
-    ]
-    .into_iter()
-    .map(Bytes::from_static)
-    .collect();
-    let expected: Vec<u8> = chunks.concat();
-    let mock = Mock::start(Script::Sse {
-        chunks,
-        gap: Duration::from_millis(5),
-    })
-    .await;
-    let gw = Gateway::start(mock.addr, "").await;
-    let headers = [AGENTS_AUTH, ("x-flatshare-class", "interactive")];
-    let body = r#"{"model":"qwen","stream":true,"stream_options":{"include_usage":true}}"#;
-    let reply = call(&gw.tcp, "POST", "/v1/chat/completions", &headers, body).await;
-    assert_eq!(reply.status, 200);
-    assert_eq!(reply.header("content-type"), Some("text/event-stream"));
-    assert_eq!(&reply.body[..], &expected[..]);
-
-    let class = "class=\"interactive\"";
-    gw.await_metric(
-        &format!("flatshare_gateway_request_outcomes_total{{{class},outcome=\"completed\"}}"),
-        1.0,
-    )
-    .await;
-    let metrics = gw.metrics().await;
-    for (kind, tokens) in [("prompt", 12.0), ("completion", 3.0), ("cached", 8.0)] {
-        let series = format!("flatshare_gateway_usage_tokens_total{{{class},kind=\"{kind}\"}}");
-        assert_eq!(metric(&metrics, &series), Some(tokens), "{series}");
+async fn a_classs_reply_cap_is_written_in_its_routes_own_fields() {
+    let mock = Mock::start(Script::Json("{}")).await;
+    let top =
+        "[classes.realtime]\nmax_reply_tokens = 24\n[classes.background]\nmax_reply_tokens = 100";
+    let gw = Gateway::start(&mock, top).await;
+    let (voice, agents, bench) = (
+        (&gw.unix, None),
+        (&gw.tcp, Some(AGENTS_AUTH)),
+        (&gw.tcp, Some(BENCH_AUTH)),
+    );
+    let (completions, responses, messages) = ("/v1/completions", "/v1/responses", "/v1/messages");
+    for ((target, auth), path, asked, sent) in [
+        // Chat Completions: both of its fields, whichever the client set. One the engine ignores is no way around.
+        (voice, COMPLETIONS, r#""max_tokens":200"#, [24, 24, 0]),
+        (voice, COMPLETIONS, r#""max_tokens":8"#, [8, 8, 0]),
+        (voice, COMPLETIONS, r#""n":1"#, [24, 24, 0]),
+        (voice, COMPLETIONS, r#""max_output_tokens":5"#, [24, 24, 0]),
+        (
+            voice,
+            COMPLETIONS,
+            r#""max_completion_tokens":null,"max_tokens":12"#,
+            [12, 12, 0],
+        ),
+        // Completions: max_tokens alone, 16 without one, as vLLM's default.
+        (agents, completions, r#""prompt":"p""#, [16, 0, 0]),
+        (
+            agents,
+            completions,
+            r#""max_completion_tokens":5000"#,
+            [16, 0, 0],
+        ),
+        (agents, completions, r#""max_tokens":null"#, [100, 0, 0]),
+        // The Responses API: max_output_tokens alone.
+        (agents, responses, r#""max_tokens":10"#, [0, 0, 100]),
+        (agents, responses, r#""max_output_tokens":30"#, [0, 0, 30]),
+        // The Messages API: max_tokens alone.
+        (voice, messages, r#""max_tokens":200"#, [24, 0, 0]),
+        (voice, messages, r#""max_tokens":8"#, [8, 0, 0]),
+        (voice, messages, r#""n":1"#, [24, 0, 0]),
+        (
+            voice,
+            messages,
+            r#""max_tokens":12,"max_completion_tokens":4000"#,
+            [12, 0, 0],
+        ),
+        // The interactive class has no cap, and its limits pass as they are.
+        (
+            bench,
+            COMPLETIONS,
+            r#""max_tokens":200,"max_output_tokens":5"#,
+            [200, 0, 5],
+        ),
+        (bench, completions, r#""prompt":"p""#, [0, 0, 0]),
+        (bench, messages, r#""max_tokens":200"#, [200, 0, 0]),
+    ] {
+        let headers: Vec<_> = auth.into_iter().collect();
+        let asked =
+            format!(r#"{{"model":"qwen","messages":[{{"role":"user","content":"hi"}}],{asked}}}"#);
+        let reply = post(target, path, &headers, &asked).await;
+        assert_eq!(reply.status, 200, "{path} {asked}");
+        let body = mock.last().json();
+        let limit = |field| body.get(field).map_or(0, |limit| limit.as_u64().unwrap());
+        let limits = ["max_tokens", "max_completion_tokens", "max_output_tokens"].map(limit);
+        assert_eq!(limits, sent, "{path} {asked}: {body}");
+        assert_eq!(body["messages"][0]["content"], "hi");
     }
-    let first_byte = format!("flatshare_gateway_first_byte_seconds_count{{{class}}}");
-    assert_eq!(metric(&metrics, &first_byte), Some(1.0));
+    // Without a policy there is no degrade to count it as.
+    let degraded = "flatshare_gateway_admission_degraded_total";
+    assert_eq!(metric(&gw.metrics().await, degraded), None);
+}
+
+#[tokio::test]
+async fn limits_and_choices_the_engine_could_read_otherwise_are_400() {
+    let mock = Mock::start(Script::Json("{}")).await;
+    let gw = Gateway::start(&mock, "[classes.realtime]\nmax_reply_tokens = 24").await;
+    for (path, asked, code, param) in [
+        (COMPLETIONS, r#""n":8"#, "too_many_choices", "n"),
+        (COMPLETIONS, r#""best_of":2"#, "too_many_choices", "best_of"),
+        (COMPLETIONS, r#""n":0"#, "invalid_choices", "n"),
+        // Python's json keeps the last of a key given twice.
+        (
+            COMPLETIONS,
+            r#""max_tokens":8,"max_tokens":9000"#,
+            "duplicate_field",
+            "max_tokens",
+        ),
+        (
+            "/v1/messages",
+            r#""max_tokens":1,"max_tokens":9000"#,
+            "duplicate_field",
+            "max_tokens",
+        ),
+        (
+            COMPLETIONS,
+            r#""max_tokens":"9000""#,
+            "invalid_reply_limit",
+            "max_tokens",
+        ),
+        (
+            COMPLETIONS,
+            r#""max_completion_tokens":-5"#,
+            "invalid_reply_limit",
+            "max_completion_tokens",
+        ),
+    ] {
+        let asked = format!(r#"{{"messages":[],{asked}}}"#);
+        for (target, headers) in [(&gw.unix, &[][..]), (&gw.tcp, &[AGENTS_AUTH])] {
+            let reply = post(target, path, headers, &asked).await;
+            reply.error(400, code);
+            let error = &reply.json()["error"];
+            assert_eq!(
+                (&error["type"], &error["param"]),
+                (&json!("invalid_request_error"), &json!(param))
+            );
+        }
+    }
+    assert!(mock.requests().is_empty(), "none reached the engine");
+    // A deployment may allow more than one choice.
+    let more = Gateway::start(&mock, "max_choices = 4").await;
+    let four = r#"{"messages":[],"n":4}"#;
+    assert_eq!(post(&more.unix, COMPLETIONS, &[], four).await.status, 200);
+}
+
+/// `/v1/messages` and its `count_tokens`, as Claude Code sends them, have the tenants, classes, sessions and
+/// sanitization of Chat Completions.
+#[tokio::test]
+async fn the_messages_api_is_under_chats_contract() {
+    let mock = Mock::start(Script::Json(r#"{"input_tokens":7}"#)).await;
+    let gw = Gateway::start(&mock, "[classes.interactive]\nmax_reply_tokens = 24").await;
+    let claude = ("x-claude-code-session-id", "cc-session-1");
+    assert_eq!(chat(&gw.tcp, &[BENCH_AUTH, claude]).await.status, 200);
+    let session = mock.last().header("x-session-id").unwrap().to_owned();
+
+    let body = r#"{"model":"qwen","messages":[{"role":"user","content":"hi"}],"priority":-100,
+        "kv_transfer_params":{"a":1},"ec_transfer_params":{"b":2},"cache_salt":"theirs","vllm_xargs":{"session_id":"s"}}"#;
+    let sent = json!({"model": "qwen", "messages": [{"role": "user", "content": "hi"}], "cache_salt": BENCH_SALT});
+    let mut capped = sent.clone();
+    capped["max_tokens"] = json!(24);
+    // Counting generates nothing, so the cap writes no limit.
+    for (path, sent) in [
+        ("/v1/messages", capped),
+        ("/v1/messages/count_tokens", sent),
+    ] {
+        let headers = [
+            BENCH_AUTH,
+            ("x-vllm-priority", "-100"),
+            ("x-flatshare-class", "realtime"),
+            claude,
+        ];
+        let reply = post(&gw.tcp, path, &headers, body).await;
+        assert_eq!(
+            (reply.status, reply.text()),
+            (StatusCode::OK, r#"{"input_tokens":7}"#.into())
+        );
+        assert_eq!(reply.header("x-flatshare-session-id"), Some(&session[..]));
+        let seen = mock.last();
+        assert_eq!(seen.path, path);
+        assert_eq!(seen.json(), sent);
+        assert_eq!(seen.header("x-session-id"), Some(&session[..]));
+        // An untrusted tenant's class header is ignored: its default, interactive, is priority 1.
+        assert_eq!(seen.header("x-vllm-priority"), Some("1"));
+        assert_eq!(seen.header("x-flatshare-class"), None);
+        let answered = format!(
+            "flatshare_gateway_requests_total{{tenant=\"bench\",route=\"{path}\",class=\"interactive\",\
+             status=\"200\"}}"
+        );
+        gw.await_metric(&answered, 1.0).await;
+    }
+    // A trusted tenant chooses its class within its bound.
+    for (headers, priority) in [
+        (&[AGENTS_AUTH, INTERACTIVE][..], "1"),
+        (&[AGENTS_AUTH], "2"),
+    ] {
+        assert_eq!(
+            post(&gw.tcp, "/v1/messages", headers, CHAT).await.status,
+            200
+        );
+        assert_eq!(mock.last().header("x-vllm-priority"), Some(priority));
+    }
 }
 
 #[tokio::test]
 async fn models_pass_through_and_other_routes_are_openai_errors() {
     let mock = Mock::start(Script::Json("{}")).await;
-    let gw = Gateway::start(mock.addr, "").await;
-    let reply = call(&gw.tcp, "GET", "/v1/models", &[BENCH_AUTH], "").await;
+    let gw = Gateway::start(&mock, "").await;
+    let reply = get(&gw.tcp, "/v1/models", &[BENCH_AUTH]).await;
     assert_eq!(reply.status, 200);
     assert_eq!(reply.json()["data"][0]["id"], "qwen");
     let seen = mock.last();
     assert_eq!(seen.path, "/v1/models");
     assert_eq!(seen.header("x-request-id"), reply.header("x-request-id"));
     assert_eq!(seen.header("authorization"), None);
-    assert_eq!(
-        call(&gw.tcp, "GET", "/v1/models", &[], "").await.status,
-        401
-    );
 
-    let reply = call(&gw.tcp, "POST", "/v1/embeddings", &[BENCH_AUTH], CHAT).await;
-    assert_eq!(reply.status, 404);
-    assert_eq!(reply.json()["error"]["code"], "not_found");
-    // The error names what was asked for: its route label is only "other".
+    // The errors name what was asked for.
+    let unknown = post(&gw.tcp, "/v1/embeddings", &[BENCH_AUTH], CHAT).await;
     assert_eq!(
-        reply.json()["error"]["message"],
+        unknown.error(404, "not_found"),
         "no such route: POST /v1/embeddings"
     );
-    let reply = call(&gw.tcp, "GET", "/v1/chat/completions", &[BENCH_AUTH], "").await;
-    assert_eq!(reply.status, 405);
-    assert_eq!(reply.json()["error"]["code"], "method_not_allowed");
+    let method = get(&gw.tcp, COMPLETIONS, &[BENCH_AUTH]).await;
     assert_eq!(
-        reply.json()["error"]["message"],
+        method.error(405, "method_not_allowed"),
         "the route does not accept this method: GET /v1/chat/completions"
     );
 }
 
 #[tokio::test]
-async fn metrics_expose_every_series() {
-    let mock = Mock::start(Script::Json("{}")).await;
-    let gw = Gateway::start(mock.addr, "").await;
-    call(
-        &gw.tcp,
-        "POST",
-        "/v1/chat/completions",
-        &[AGENTS_AUTH],
-        CHAT,
-    )
-    .await;
-    call(&gw.tcp, "POST", "/v1/chat/completions", &[], CHAT).await;
-    let event =
-        r#"{"event_id":"e-1","session_id":"s","at_ms":1,"source":"client","type":"turn_started"}"#;
-    call(&gw.tcp, "POST", "/v1/events", &[AGENTS_AUTH], event).await;
-
-    gw.await_metric(
-        "flatshare_gateway_overhead_seconds_count{route=\"/v1/chat/completions\"}",
-        1.0,
-    )
-    .await;
-    let reply = call(&gw.tcp, "GET", "/metrics", &[METRICS_AUTH], "").await;
-    assert!(
-        reply
-            .header("content-type")
-            .unwrap()
-            .starts_with("application/openmetrics-text")
-    );
-    let text = String::from_utf8(reply.body.to_vec()).unwrap();
-    for series in [
-        "flatshare_gateway_requests_total{tenant=\"agents\",route=\"/v1/chat/completions\",class=\"background\",status=\"200\"} 1",
-        "flatshare_gateway_requests_total{tenant=\"\",route=\"/v1/chat/completions\",class=\"\",status=\"401\"} 1",
-        "flatshare_gateway_request_outcomes_total{class=\"background\",outcome=\"completed\"} 1",
-        "flatshare_gateway_overhead_seconds_bucket{le=\"0.002\",route=\"/v1/chat/completions\"}",
-        "flatshare_gateway_request_body_seconds_count{route=\"/v1/chat/completions\"} 1",
-        "flatshare_gateway_first_byte_seconds_count{class=\"background\"} 1",
-        "flatshare_gateway_duration_seconds_count{class=\"background\"} 1",
-        "flatshare_gateway_streams_active{class=\"background\"} 0",
-        "flatshare_gateway_sanitized_total{field=\"priority\"} 0",
-        "flatshare_gateway_sanitized_total{field=\"x-flatshare-session-id\"} 0",
-        "flatshare_gateway_sanitized_total{field=\"x-flatshare-*\"} 0",
-        "flatshare_gateway_class_clamped_total 0",
-        "flatshare_gateway_upstream_errors_total{kind=\"timeout\"} 0",
-        "flatshare_gateway_events_total{type=\"turn_started\",source=\"client\",duplicate=\"false\"} 1",
-        "flatshare_gateway_usage_tokens_total{class=\"background\",kind=\"prompt\"} 0",
-        "flatshare_gateway_node_ready 1",
-    ] {
-        assert!(
-            text.lines().any(|line| line.starts_with(series)),
-            "missing {series}\n{text}"
-        );
-    }
-    // Policy none has no admission point, and none of the harness's series: a count it does not keep is absent,
-    // not zero.
-    for family in [
-        "flatshare_gateway_admission_",
-        "flatshare_gateway_realtime_",
-    ] {
-        let found: Vec<&str> = text.lines().filter(|line| line.contains(family)).collect();
-        assert!(found.is_empty(), "{found:?}");
-    }
-}
-
-#[tokio::test]
-async fn an_admission_point_exposes_its_policys_series() {
-    let mock = Mock::start(Script::Json("{}")).await;
-    let cap = "[admission]\npolicy = \"static-cap\"\nbackground_max_in_flight = 4";
-    let lifecycle = "[admission]\npolicy = \"lifecycle\"\nheadroom_tokens = 1024\n\
-                     critical_prefill_budget_ms = 150\ndegrade_max_tokens = 16";
-    // Every admission point's.
-    let admission = [
-        "flatshare_gateway_admission_admitted_total{class=\"background\"} 0",
-        "flatshare_gateway_admission_waiting{class=\"realtime\"} 0",
-        "flatshare_gateway_admission_wait_seconds_count{class=\"interactive\"} 0",
-        "flatshare_gateway_admission_refused_total{class=\"background\",reason=\"timeout\"} 0",
-        "flatshare_gateway_admission_resubmits_total{class=\"background\"} 0",
-        "flatshare_gateway_admission_discarded_tokens_total{class=\"background\"} 0",
-    ];
-    // The lifecycle policy's alone: its mechanisms', and those of the turns it follows.
-    let lifecycle_series = [
-        "flatshare_gateway_admission_deferred_total{reason=\"headroom\"} 0",
-        "flatshare_gateway_admission_deferral_seconds_count{reason=\"critical\"} 0",
-        "flatshare_gateway_admission_aged_total{oversize=\"true\"} 0",
-        "flatshare_gateway_admission_degraded_total 0",
-        "flatshare_gateway_admission_false_alarms_total 0",
-        "flatshare_gateway_admission_false_alarm_token_seconds_total 0",
-        "flatshare_gateway_realtime_sessions{state=\"critical\"} 0",
-        "flatshare_gateway_realtime_state_timeouts_total{state=\"playback\"} 0",
-    ];
-    for (top, its_own) in [(cap, false), (lifecycle, true)] {
-        let gw = Gateway::start(mock.addr, top).await;
-        let text = gw.metrics().await;
-        let exposes = |series: &str| text.lines().any(|line| line.starts_with(series));
-        for series in admission {
-            assert!(exposes(series), "{top}: missing {series}\n{text}");
-        }
-        for series in lifecycle_series {
-            assert_eq!(exposes(series), its_own, "{top}: {series}\n{text}");
-        }
-    }
-}
-
-#[tokio::test]
-async fn a_deployment_caps_every_realtime_reply_without_an_admission_policy() {
-    let mock = Mock::start(Script::Json("{}")).await;
-    let gw = Gateway::start(mock.addr, "[classes.realtime]\nmax_reply_tokens = 24").await;
-    let chat = |cap: &str| {
-        format!(r#"{{"model":"qwen","messages":[{{"role":"user","content":"hi"}}]{cap}}}"#)
-    };
-    // A longer realtime reply is lowered to the cap, a shorter one kept, and one that asks for no length gets the
-    // cap: in both of Chat Completions' fields, whichever the client set. A field the route's engine ignores is no
-    // way around the cap, and is gone.
-    for (asked, sent) in [
-        (r#","max_tokens":200"#, 24),
-        (r#","max_tokens":8"#, 8),
-        ("", 24),
-        (r#","max_output_tokens":5"#, 24),
-        (r#","max_completion_tokens":null,"max_tokens":12"#, 12),
-    ] {
-        let reply = call(&gw.unix, "POST", "/v1/chat/completions", &[], &chat(asked)).await;
-        assert_eq!(reply.status, 200);
-        let body = mock.last().json();
-        assert_eq!(
-            (&body["max_completion_tokens"], &body["max_tokens"]),
-            (&sent.into(), &sent.into()),
-            "{body}"
-        );
-        assert!(body.get("max_output_tokens").is_none(), "{body}");
-        assert_eq!(body["messages"][0]["content"], "hi");
-    }
-    // Interactive and background replies are not capped, and their limits pass as they are.
-    for auth in [BENCH_AUTH, AGENTS_AUTH] {
-        let asked = chat(r#","max_tokens":200,"max_output_tokens":5"#);
-        let reply = call(&gw.tcp, "POST", "/v1/chat/completions", &[auth], &asked).await;
-        assert_eq!(reply.status, 200);
-        let body = mock.last().json();
-        assert_eq!(
-            (&body["max_tokens"], &body["max_output_tokens"]),
-            (&200.into(), &5.into())
-        );
-        assert!(body.get("max_completion_tokens").is_none(), "{body}");
-    }
-    // Without a policy there is no degrade to count it as.
-    let metrics = gw.metrics().await;
-    assert_eq!(
-        metric(&metrics, "flatshare_gateway_admission_degraded_total"),
-        None
-    );
-}
-
-#[tokio::test]
-async fn each_classs_cap_is_written_in_its_routes_own_field() {
-    let mock = Mock::start(Script::Json("{}")).await;
-    let top = "[classes.background]\nmax_reply_tokens = 100";
-    let gw = Gateway::start(mock.addr, top).await;
-    for (path, asked, field, sent, gone) in [
-        // Completions read max_tokens alone: 16 without one, as vLLM's default.
-        (
-            "/v1/completions",
-            r#"{"prompt":"p"}"#,
-            "max_tokens",
-            16,
-            "max_completion_tokens",
-        ),
-        (
-            "/v1/completions",
-            r#"{"prompt":"p","max_completion_tokens":5000}"#,
-            "max_tokens",
-            16,
-            "max_completion_tokens",
-        ),
-        (
-            "/v1/completions",
-            r#"{"prompt":"p","max_tokens":null}"#,
-            "max_tokens",
-            100,
-            "max_output_tokens",
-        ),
-        // The Responses API reads max_output_tokens alone.
-        (
-            "/v1/responses",
-            r#"{"input":"p","max_tokens":10}"#,
-            "max_output_tokens",
-            100,
-            "max_tokens",
-        ),
-        (
-            "/v1/responses",
-            r#"{"input":"p","max_output_tokens":30}"#,
-            "max_output_tokens",
-            30,
-            "max_tokens",
-        ),
-    ] {
-        let reply = call(&gw.tcp, "POST", path, &[AGENTS_AUTH], asked).await;
-        assert_eq!(reply.status, 200, "{asked}");
-        let body = mock.last().json();
-        assert_eq!(body[field], sent, "{path} {asked}: {body}");
-        assert!(body.get(gone).is_none(), "{path} {asked}: {body}");
-    }
-    // The interactive class has no cap.
-    let reply = call(
-        &gw.tcp,
-        "POST",
-        "/v1/completions",
-        &[BENCH_AUTH],
-        r#"{"prompt":"p"}"#,
-    )
-    .await;
-    assert_eq!(reply.status, 200);
-    assert!(mock.last().json().get("max_tokens").is_none());
-}
-
-#[tokio::test]
-async fn limits_and_choices_the_engine_could_read_otherwise_are_400() {
-    let mock = Mock::start(Script::Json("{}")).await;
-    let gw = Gateway::start(mock.addr, "[classes.realtime]\nmax_reply_tokens = 24").await;
-    for (asked, code, param) in [
-        // vLLM accepted n = 8 and would run eight choices.
-        (r#"{"messages":[],"n":8}"#, "too_many_choices", "n"),
-        (
-            r#"{"messages":[],"best_of":2}"#,
-            "too_many_choices",
-            "best_of",
-        ),
-        (r#"{"messages":[],"n":0}"#, "invalid_choices", "n"),
-        // Python's json keeps the last of a key given twice.
-        (
-            r#"{"messages":[],"max_tokens":8,"max_tokens":9000}"#,
-            "duplicate_field",
-            "max_tokens",
-        ),
-        (
-            r#"{"messages":[],"max_tokens":"9000"}"#,
-            "invalid_reply_limit",
-            "max_tokens",
-        ),
-        (
-            r#"{"messages":[],"max_completion_tokens":-5}"#,
-            "invalid_reply_limit",
-            "max_completion_tokens",
-        ),
-    ] {
-        for (target, auth) in [(&gw.unix, None), (&gw.tcp, Some(AGENTS_AUTH))] {
-            let headers: Vec<_> = auth.into_iter().collect();
-            let reply = call(target, "POST", "/v1/chat/completions", &headers, asked).await;
-            assert_eq!(reply.status, 400, "{asked}");
-            let error = &reply.json()["error"];
-            assert_eq!(
-                (&error["type"], &error["code"], &error["param"]),
-                (&"invalid_request_error".into(), &code.into(), &param.into()),
-                "{asked}: {error}"
-            );
-        }
-    }
-    assert!(mock.requests().is_empty(), "none reached the engine");
-    // One choice, or more where a deployment allows them.
-    let reply = call(
-        &gw.unix,
-        "POST",
-        "/v1/chat/completions",
-        &[],
-        r#"{"messages":[],"n":1}"#,
-    )
-    .await;
-    assert_eq!(reply.status, 200);
-    let more = Gateway::start(mock.addr, "max_choices = 4").await;
-    let reply = call(
-        &more.unix,
-        "POST",
-        "/v1/chat/completions",
-        &[],
-        r#"{"messages":[],"n":4}"#,
-    )
-    .await;
-    assert_eq!(reply.status, 200);
-}
-
-#[tokio::test]
 async fn health_answers_and_ready_follows_the_upstream() {
     let mock = Mock::start(Script::Json("{}")).await;
-    let gw = Gateway::start(mock.addr, "").await;
-    let health = call(&gw.tcp, "GET", "/health", &[], "").await;
-    assert_eq!(
-        (health.status, &health.body[..]),
-        (http::StatusCode::OK, &b"ok\n"[..])
-    );
-    assert_eq!(call(&gw.tcp, "GET", "/ready", &[], "").await.status, 200);
-
-    let sick = Mock::start(Script::Json("{}")).await;
-    sick.set_healthy(false);
-    let gw = Gateway::start(sick.addr, "").await;
-    assert_eq!(call(&gw.tcp, "GET", "/ready", &[], "").await.status, 503);
-    assert_eq!(call(&gw.tcp, "GET", "/health", &[], "").await.status, 200);
-}
-
-#[tokio::test]
-async fn an_agent_can_change_class_without_session_or_event_authority() {
-    let mock = Mock::start(Script::Json("{}")).await;
-    let config = format!(
-        r#"[tenants.editor]
-keys_sha256 = ["{}"]
-allow_class_header = true
-default_class = "background"
-max_class = "interactive""#,
-        key_digest("editor-key")
-    );
-    let gw = Gateway::start(mock.addr, &config).await;
-    let auth = ("authorization", "Bearer editor-key");
-    let mut identity = None;
-    for (class, priority) in [
-        (Some("interactive"), "1"),
-        (None, "2"),
-        (Some("background"), "2"),
-        (Some("interactive"), "1"),
-        (Some("realtime"), "1"),
-    ] {
-        let mut headers = vec![auth, ("x-session-id", "foreign")];
-        if let Some(value) = class {
-            headers.push(("x-flatshare-class", value));
-        }
-        let reply = call(
-            &gw.tcp,
-            "POST",
-            "/v1/chat/completions",
-            &headers,
-            r#"{"model":"qwen","messages":[],"priority":0,"prompt_cache_key":"edit"}"#,
-        )
-        .await;
-        assert_eq!(reply.status, 200);
-        let seen = mock.last();
-        assert_eq!(seen.header("x-vllm-priority"), Some(priority));
-        assert_eq!(seen.header("x-flatshare-class"), None);
-        let session = seen.header("x-session-id").unwrap();
-        assert!(session.starts_with("h-"));
-        let current = (session.to_owned(), seen.json()["cache_salt"].clone());
-        assert_eq!(identity.get_or_insert_with(|| current.clone()), &current);
+    for (healthy, ready) in [(true, 200), (false, 503)] {
+        mock.set_healthy(healthy);
+        let gw = Gateway::start(&mock, "").await;
+        let health = get(&gw.tcp, "/health", &[]).await;
+        assert_eq!(
+            (health.status, health.text()),
+            (StatusCode::OK, "ok\n".into())
+        );
+        assert_eq!(get(&gw.tcp, "/ready", &[]).await.status, ready);
     }
-    let reply = call(&gw.tcp, "POST", "/v1/events", &[auth], "{}").await;
-    assert_eq!(reply.status, 403);
 }
