@@ -10,16 +10,23 @@ You need Rust 1.98, which `rust-toolchain.toml` pins, [uv](https://docs.astral.s
 
 | Command | What it does |
 |---|---|
-| `make check` | Every lint and unit test. The first run fetches vLLM's source into `~/.cache/flatshare` |
+| `make check` | Every lint and unit test |
 | `make fmt` | Formats the code |
-| `make test-make-room-ci` | Runs vLLM's own scheduler on a CPU with Flatshare's patches: its behavior with each part on, and its schedules against the pull requests'. Linux x86-64, for vLLM 0.32.0, and 0.33.0 with `VLLM_REF=v0.33.0` |
-| `make test-make-room TORCH_PYTHON=PY`, `make test-trace TORCH_PYTHON=PY` | The same with a Python of your own, by its absolute path: CPU torch 2.13 for vLLM 0.32.0, or 2.14 for 0.33.0 |
+| `make test-make-room-ci` | Runs vLLM's own scheduler with Flatshare's patches on a CPU, on Linux x86-64 |
+| `make test-make-room` | The same with a Python of your own: the behavior of each part |
+| `make test-trace` | And its schedules, step for step against the pull requests' |
 | `make figures`, `make tables` | Draw the documents' figures and print their tables from the records |
-| `make schema`, `make metrics`, `make profiles UPDATE=1` | Write the files that tests hold to their source |
+| `make schema`, `make metrics` | Write the events' schema and the metrics' lists, which tests hold to the code |
+| `make profiles UPDATE=1` | Writes the hosts' files from their profiles, which a test compares |
 
-CI runs `make check`, and `make test-make-room-ci` for both vLLM versions, on Ubuntu. It also checks the install plans of
-the portable node for CUDA, ROCm and Intel, and loads the scheduler and the speech service on macOS. It has no GPU: the
-[portable guide](deploy/portable/README.md#qualify-a-deployment) says how to check one, and the
+The first `make check` fetches vLLM's source into `~/.cache/flatshare`. The scheduler's tests take vLLM 0.32.0, or
+0.33.0 with `VLLM_REF=v0.33.0`. `TORCH_PYTHON` is the absolute path of a Python of your own, with CPU torch 2.13 for
+vLLM 0.32.0 or 2.14 for 0.33.0.
+
+CI runs `make check`, and `make test-make-room-ci` for both vLLM versions, on Ubuntu. It also checks the install plans
+of the portable node for CUDA, ROCm and Intel, and loads the scheduler and the speech service on macOS. It has no GPU:
+the
+[portable guide](deploy/portable/README.md#compare-two-settings) says how to check one, and the
 [runbook](ops/RUNBOOK.md) how to deploy the reference hosts. The tests marked `integration` need a LiveKit server on
 Linux.
 
@@ -35,14 +42,14 @@ Linux.
 
 ## Versions
 
-Releases are numbered vMAJOR.MINOR. A release may change configuration keys, what is refused and the names of
-outcomes. [CHANGELOG.md](CHANGELOG.md) lists each such change with what to do about it. A key that is gone is refused at
-the start, so an old configuration never runs with a default in its place.
+Releases are numbered vMAJOR.MINOR. A release may change configuration keys, what is refused and the names of outcomes.
+[CHANGELOG.md](CHANGELOG.md) lists each such change with what to do about it. A key that is gone is refused at the
+start, so an old configuration never runs with a default in its place.
 
 ## Commits and pull requests
 
-- One logical change a commit. Start the subject with the area and an imperative verb, as in
-  `[Gateway] Preserve Unix listener ownership across restarts`, and say in the body why the change matters.
+- One logical change a commit. Start the subject with the area and an imperative verb, as in `[Gateway] Preserve Unix
+  listener ownership across restarts`, and say in the body why the change matters.
 - Sign off each commit (`git commit -s`), which certifies the
   [Developer Certificate of Origin](https://developercertificate.org/).
 - Open the pull request against `main`. Say what changes for a user, which checks you ran and what they gave.

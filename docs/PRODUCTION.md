@@ -21,15 +21,15 @@ model failed our own test on document questions and extraction. Its
 | | One card | Two cards |
 |---|---|---|
 | Calls at once | 2 | 2 |
-| Agent sessions at once | 24 | 24 beside the calls, 12 on the spare |
-| Late replies, the calls alone at p95 plus 250 ms | At most 5% | At most 5% |
-| When the first engine fails | Voice is down for about 100 s | The calls' next turn goes to the spare |
+| Agents' sessions at once | 24 | 24 beside the calls, 12 on the spare |
+| Late replies | At most 5% | At most 5% |
+| When the calls' engine fails | No replies for about 100 s | The calls' next turn goes to the spare |
 
-Requests in flight beyond a bound are refused at once with `Retry-After`. The number of sessions is enforced where the
-gateway places them, by `max_agents` of a [`[[nodes]]` entry](#two-cards). A reply is protected through its first 48
-tokens, so an agent that speaks long first sentences needs a longer window. The calls are LiveKit calls with replies of
-one or two sentences. Real callers also need a domain, TLS and TURN in front of LiveKit, a service that issues their
-tokens, and a decision about consent.
+A reply is late when it takes longer than the p95 of calls alone plus 250 ms. Requests in flight beyond a bound are
+refused at once with `Retry-After`. The number of sessions is enforced where the gateway places them, by `max_agents` of
+a [`[[nodes]]` entry](#two-cards). A reply is protected through its first 48 tokens, so an agent that speaks long first
+sentences needs a longer window. The calls are LiveKit calls with replies of one or two sentences. Real callers also
+need a domain, TLS and TURN in front of LiveKit, a service that issues their tokens, and a decision about consent.
 
 ## Classes and objectives
 

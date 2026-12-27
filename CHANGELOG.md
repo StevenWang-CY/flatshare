@@ -11,10 +11,10 @@ instead of 4,651, and the same as before at 24. In return a session that has los
 minutes at 40 sessions. On an M5 Max with 10 to 20 agents the queue serves 1.3 to 1.5 times what arrival order does
 ([record](benchmarks/results/2026-12-26-queue/README.md)).
 
-**One machine with any GPU.** The [portable node](deploy/portable/README.md) runs the engine, the gateway and the speech
-models on Apple silicon, CUDA, ROCm or Intel. Its scheduler has KV preemption, held prefill and the agents' queue. On an
-M5 Max whose KV cache the agents fill, a call's first token comes after 127 ms instead of 1,852
-([record](benchmarks/results/2026-12-02-mlx/README.md)).
+**One machine with any GPU.** The [portable node](deploy/portable/README.md) runs the engine and the gateway on Apple
+silicon, CUDA, ROCm or Intel, and on Apple silicon the speech models too. Its scheduler has KV preemption, held prefill
+and the agents' queue. On an M5 Max whose KV cache the agents fill, a call's first token comes after 127 ms instead of
+1,852 ([record](benchmarks/results/2026-12-02-mlx/README.md)).
 
 **The documents** are written anew, at less than a third of their length. The [report](docs/REPORT.md) has one name for
 each part, and one small package draws every figure and table from the records. The nine decision records are one

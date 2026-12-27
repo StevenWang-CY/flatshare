@@ -6,8 +6,8 @@ and the figures and tables drawn from them. [BENCHMARKS.md](../../docs/BENCHMARK
 | Command | What it does |
 |---|---|
 | `scale-traces` | Shrinks the recorded sessions so that they fit a small context |
-| `e2 run`, `e2 report`, `e2 export` | One configuration beside its load, the comparison of several, and the record to commit |
-| `soak run`, `soak report`, `soak export` | The deployed service for hours, its summary, and the record to commit |
+| `e2 run`, `report`, `export` | One configuration beside its load, the comparison of several, and the record to commit |
+| `soak run`, `report`, `export` | The deployed service for hours, its summary, and the record to commit |
 | `tiers` | What a prompt costs computed, loaded from the CPU tier, and found on the GPU |
 | `voice-turn` | One voice turn, stage by stage, without a call |
 | `kv-metrics` | vLLM's own figures of how long KV blocks live and wait |

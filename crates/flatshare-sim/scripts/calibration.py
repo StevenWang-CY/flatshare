@@ -252,27 +252,27 @@ def report(exports: Path, corpus: Path, binary: Path, out: Path) -> str:
     lines = [
         "# The simulator against measured runs",
         "",
-        "| Sessions | Requests | First token of resumed turns, p50 / p90 / p99, ms | Prompts from GPU / CPU / computed, % |",
-        "|---|---:|---:|---:|",
+        "| Sessions | Run | Requests | First token of resumed turns,<br>p50 / p90 / p99 (ms) | Prompts from GPU / CPU /<br>computed (%) |",
+        "|---:|---|---:|---:|---:|",
     ]
     simulated = {}
     for sessions, run in POINTS:
         m = meas[run]
         lines.append(
-            f"| {sessions}, measured | {n(m['requests'])} | {' / '.join(map(n, m['resume']))} | {shares(m['shares'])} |"
+            f"| {sessions} | measured | {n(m['requests'])} | {' / '.join(map(n, m['resume']))} | {shares(m['shares'])} |"
         )
         concurrency = ("--concurrency", str(sessions))
         requests, resume, split = sim.run(f"{run}-simulated", *concurrency)
         simulated[sessions] = resume
         lines.append(
-            f"| simulated | {n(requests)} ({signed(100 * (requests / m['requests'] - 1), 1)}%) | "
+            f"| | simulated | {n(requests)} ({signed(100 * (requests / m['requests'] - 1), 1)}%) | "
             f"{' / '.join(map(n, resume))} ({errors(resume, m['resume'])}%) | {shares(split)} |"
         )
         requests, resume, split = sim.run(
             f"{run}-leave-one-out", *concurrency, "--step-costs", str(left_out[run])
         )
         lines.append(
-            f"| leave-one-out | {n(requests)} | {' / '.join(map(n, resume))} ({errors(resume, m['resume'])}%) | {shares(split)} |"
+            f"| | held out | {n(requests)} | {' / '.join(map(n, resume))} ({errors(resume, m['resume'])}%) | {shares(split)} |"
         )
     lines.append("")
 

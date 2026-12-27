@@ -59,16 +59,23 @@ than these names, and the last column gives the names of the same configuration 
 | `vllm-tuned` | vLLM with 512-token steps, the baseline | `w5-disc-frozen-s24`, `disc-frozen-s24` |
 | `vllm-tuned-2-sessions` to `-12-sessions` | The baseline beside fewer sessions | `rg-disc-frozen-s2` to `-s12` |
 | `vllm-1024-steps` | vLLM with 1,024-token steps | `disc-a4-b1024-t0-s24` |
-| `vllm-watermark`, `vllm-queue-limit` | vLLM's settings that hold requests back | `disc-a5-watermark10-s24`, `disc-a5-queued8192-s24` |
+| `vllm-watermark` | vLLM that keeps a tenth of the KV cache free | `disc-a5-watermark10-s24` |
+| `vllm-queue-limit` | vLLM with a limit on its queue | `disc-a5-queued8192-s24` |
 | `vllm-pr-54530` | vLLM #54530, which preempts at the limit of running requests | `disc-a7a-pr54530-s24` |
-| `sglang`, `sglang-hicache` | SGLang, without and with its host tier | `disc-a7b-sglang-s24`, `disc-a7b-sglang-hicache-s24` |
-| `gateway-cap-1`, `-2`, `-8` | A gateway that lets so many agents' requests in | `sweep-disc-frozen-cap1-s24`, `disc-a6-cap2-s24`, `-cap8-` |
+| `sglang` | SGLang | `disc-a7b-sglang-s24` |
+| `sglang-hicache` | SGLang with its host tier | `disc-a7b-sglang-hicache-s24` |
+| `gateway-cap-1` | A gateway that lets in one agent's request at a time | `sweep-disc-frozen-cap1-s24` |
+| `gateway-cap-2`, `-8` | Two, and eight | `disc-a6-cap2-s24`, `-cap8-s24` |
 | `gateway-reserve` | A gateway that keeps 2,048 tokens free | `disc-a6-reserve2048-s24` |
-| `gateway-flow-control`, `gateway-smg` | What llm-d's and SMG's routers do | `disc-a8a-flow-s24`, `disc-a8b-smg-s24` |
+| `gateway-flow-control` | What llm-d's router does | `disc-a8a-flow-s24` |
+| `gateway-smg` | SMG's router in front of the engine | `disc-a8b-smg-s24` |
 | `gateway-lifecycle` | Flatshare's first design, a gateway that follows each call | `disc-a9-gateway-only-s24` |
 | `gateway-resubmit` | A gateway that aborts the agents' requests and submits them again | `w5-disc-a8c-resubmit-s24`, `disc-a8c-resubmit-s24` |
-| `kv-preemption`, `held-prefill` | The first two rules, one after the other | `w5-disc-pr-a-s24`, `w5-disc-pr-ab48-s24` |
-| `short-steps`, `early-start`, `held-decodes` | Then the parts of the report's §3.3 | `sweep-disc-pr-ab48-b256-t0-s24`, `opt-disc-ret-s24`, `opt-disc-hold-s24` |
+| `kv-preemption` | The baseline with KV preemption | `w5-disc-pr-a-s24` |
+| `held-prefill` | The same with held prefill | `w5-disc-pr-ab48-s24` |
+| `short-steps` | The same with 256-token steps | `sweep-disc-pr-ab48-b256-t0-s24` |
+| `early-start` | The same with the early start | `opt-disc-ret-s24` |
+| `held-decodes` | The same with held decodes | `opt-disc-hold-s24` |
 | `flatshare` | Every part, as the service runs it | `queue-disc-s24`, with its queue's earlier bound of 120 s |
 | `flatshare-4-sessions`, `-12-`, `-40-` | The same beside fewer and more sessions | `queue-disc-s12`, and `opt-disc-hold-s4` before the queue and the faster loads |
 | `flatshare-4-callers`, `flatshare-6-callers` | The same with more callers | `opt-disc-hold-c4-s24`, `-c6-s24`, before the queue and the faster loads |

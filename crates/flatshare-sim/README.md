@@ -31,8 +31,9 @@ compares only the cache hits.
 | `--concurrency` | 16 | Sessions running at once |
 | `--queue` | `arrival` | The order of the waiting queue |
 | `--step-budget` | 512/256 | The most tokens in a step, and in one prefill beside other requests |
-| `--pool-tokens`, `--cpu-gib` | 36,400, 20 | GPU cache in tokens, CPU tier in GiB |
-| `--step-costs`, `--costs` | the RTX 5060 Ti's | [Another card's times](#calibration) |
+| `--pool-tokens` | 36,400 | The GPU's KV cache, in tokens |
+| `--cpu-gib` | 20 | The CPU tier, in GiB |
+| `--step-costs`, `--costs` | RTX 5060 Ti | [Another card's times](#calibration) |
 
 `--help` lists the rest. `queue` takes lists instead, `--sessions`, `--orders` and `--seeds`, and prints means over the
 seeds. The orders are:
@@ -99,20 +100,20 @@ late planning's `flatshare_jit.step_cost`.
 
 ## How close it is
 
-The times are fitted on three runs in arrival order, each on a freshly started engine. A leave-one-out row predicts its
-run from the other two.
+The times are fitted on three runs in arrival order, each on a freshly started engine. A held-out row predicts its run
+from the other two.
 
-| Sessions | Requests | First token of resumed turns, p50 / p90 / p99, ms | Prompts from GPU / CPU / computed, % |
-|---|---:|---:|---:|
-| 8, measured | 408 | 83 / 400 / 1,463 | 66.6 / 29.0 / 4.4 |
-| simulated | 405 (−0.7%) | 81 / 382 / 1,749 (−3 / −5 / +20%) | 66.1 / 29.5 / 4.4 |
-| leave-one-out | 405 | 83 / 400 / 1,772 (−0 / −0 / +21%) | 66.1 / 29.5 / 4.4 |
-| 16, measured | 686 | 132 / 743 / 8,102 | 57.4 / 36.0 / 6.6 |
-| simulated | 691 (+0.7%) | 127 / 685 / 7,776 (−4 / −8 / −4%) | 58.8 / 34.3 / 6.9 |
-| leave-one-out | 690 | 125 / 751 / 7,830 (−5 / +1 / −3%) | 59.1 / 33.9 / 7.0 |
-| 24, measured | 1,568 | 173 / 1,345 / 15,172 | 52.9 / 34.3 / 12.9 |
-| simulated | 1,649 (+5.2%) | 142 / 942 / 9,896 (−18 / −30 / −35%) | 55.9 / 32.4 / 11.7 |
-| leave-one-out | 1,646 | 137 / 826 / 9,931 (−21 / −39 / −35%) | 55.9 / 32.9 / 11.2 |
+| Sessions | Run | Requests | First token of resumed turns,<br>p50 / p90 / p99 (ms) | Prompts from GPU / CPU /<br>computed (%) |
+|---:|---|---:|---:|---:|
+| 8 | measured | 408 | 83 / 400 / 1,463 | 66.6 / 29.0 / 4.4 |
+| | simulated | 405 (−0.7%) | 81 / 382 / 1,749 (−3 / −5 / +20%) | 66.1 / 29.5 / 4.4 |
+| | held out | 405 | 83 / 400 / 1,772 (−0 / −0 / +21%) | 66.1 / 29.5 / 4.4 |
+| 16 | measured | 686 | 132 / 743 / 8,102 | 57.4 / 36.0 / 6.6 |
+| | simulated | 691 (+0.7%) | 127 / 685 / 7,776 (−4 / −8 / −4%) | 58.8 / 34.3 / 6.9 |
+| | held out | 690 | 125 / 751 / 7,830 (−5 / +1 / −3%) | 59.1 / 33.9 / 7.0 |
+| 24 | measured | 1,568 | 173 / 1,345 / 15,172 | 52.9 / 34.3 / 12.9 |
+| | simulated | 1,649 (+5.2%) | 142 / 942 / 9,896 (−18 / −30 / −35%) | 55.9 / 32.4 / 11.7 |
+| | held out | 1,646 | 137 / 826 / 9,931 (−21 / −39 / −35%) | 55.9 / 32.9 / 11.2 |
 
 At 8 and 16 sessions the simulator is within 10% at p50 and p90. At 24 it is 18 to 35% fast, since restores that overlap
 take longer on the card. The card varies too: three runs at 16 sessions gave 743 to 966 ms at p90.

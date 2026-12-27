@@ -17,13 +17,13 @@ commands for a single machine.
 
 1. **The KV cache.** Load the model and the speech models, and give the cache most of what is left, in bytes
    (`--kv-cache-memory`), so that it does not change with what else is loaded.
-2. **The CPU tier.** Four times the KV cache, in memory the host can pin. It has to be larger than the cache, or it only
-   mirrors it.
+2. **The CPU tier.** Four times the KV cache, in memory the host can pin. A tier no larger than the cache only mirrors
+   it.
 3. **The step cap.** `--max-num-batched-tokens` bounds how long a call can wait behind one step. Start at 256 and raise
    it while late replies stay under 5%. The RTX 5060 Ti keeps 256. On an A100, steps of 512 tokens met the objective and
    steps of 2,048 served 40% more and missed it.
-4. **The window.** `budget_cap_tokens` covers the voice agent's first sentence at its longest, 48 tokens for ours. It
-   depends on the agent and not on the card.
+4. **The window.** `budget_cap_tokens` covers the voice agent's first sentence at its longest, 48 tokens for ours, on
+   any card.
 5. **The step times.** Late planning predicts when the step in flight ends, so it needs this card's times. Leave
    `flatshare_jit.margin_ms` at 0 until you have fitted them with
    [`fit_step_cost.py`](../crates/flatshare-sim/README.md#calibration). Everything else works without it.

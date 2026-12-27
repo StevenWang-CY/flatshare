@@ -67,8 +67,7 @@ uv run --extra probes flatshare-vllm-tail "unix:$node/engine.sock" 240 pool fres
   gives the calls' first tokens and replies, the agents' waits and what they were served, and with
   `--enable-prompt-tokens-details` on the engine, how much of the prompts was computed. A failed turn counts as 30 s.
 
-[Qualify a deployment](../../deploy/portable/README.md#qualify-a-deployment) says how to compare two configurations with
-them.
+The [portable guide](../../deploy/portable/README.md#compare-two-settings) says how to compare two settings with them.
 
 ## Tests
 
