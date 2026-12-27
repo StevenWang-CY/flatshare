@@ -70,7 +70,7 @@
     "serve_modules_sha256": {
       "flatshare_copy.py": "8eaadfd2b853ef9e5e0282d1d2a5c652834cec7da32904069c28437cf97aa262",
       "flatshare_jit.py": "06ade10dd4b56b0de99afead2b908ab79db49402764b3eaaf5c71e52e195ecc3",
-      "flatshare_queue.py": "0d0eaaeab70382ac9081288b413da98e48e339dc007ebf02563013c0517b9925"
+      "flatshare_queue.py": "dc04b2921878b767cb7b9de75d6c9a21ece7145d89a5deb3708a25d6451ea1f8"
     }
   },
   "patches": {

@@ -7,6 +7,7 @@ are stand-ins (state in files, every call logged); the environments are real ven
 
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import importlib.machinery
 import importlib.util
@@ -206,6 +207,7 @@ class Host:
         monkeypatch.setattr(release, "PYTHON", PY)
         (tmp / "run" / "flatshare").mkdir(parents=True)
         self.layout = release.Layout(self.root)
+        self.spec = SPEC
 
     def upload(self, rid: str, describe: str, **changes: str) -> tuple[Path, str]:
         """The upload of a release: a commit's tree as deploy.sh stages it, with ``changes`` (path: text) over the
@@ -242,7 +244,7 @@ class Host:
         return release.prepare(
             upload,
             self.layout,
-            SPEC,
+            self.spec,
             rid=rid,
             commit=rid * 3,
             describe=describe,
@@ -255,7 +257,7 @@ class Host:
         settings = {"drain_timeout": 5.0, "force": False, "settle_s": 0.0, "keep": 3} | options
         return release.switch(
             self.layout,
-            SPEC,
+            self.spec,
             rid,
             release.Systemd(),
             action=action,
@@ -688,27 +690,12 @@ def voice_spec() -> release.HostSpec:
     )
 
 
-def switch_to(host: Host, spec: release.HostSpec, rid: str, drain_timeout: float) -> int:
-    return release.switch(
-        host.layout,
-        spec,
-        rid,
-        release.Systemd(),
-        action="switch",
-        drain_timeout=drain_timeout,
-        force=False,
-        settle_s=0,
-        keep=3,
-        units_dir=host.units,
-    )
-
-
 def test_a_drain_waits_for_the_voice_workers_calls_and_a_timeout_switches_nothing(
     host: Host,
 ) -> None:
-    spec = voice_spec()
+    host.spec = voice_spec()
     host.prepare(A, "v1.0")
-    switch_to(host, spec, A, 1)
+    host.switch(A, drain_timeout=1)
     host.start("box-b.service")
     host.prepare(B, "v1.1", **{"deploy/testhost/b.conf": "[Service]\nNice=5\n"})
     host.calls()
@@ -716,11 +703,11 @@ def test_a_drain_waits_for_the_voice_workers_calls_and_a_timeout_switches_nothin
         with pytest.raises(
             release.NotReady, match=r"still has 1 call\(s\) after 0.2 s: nothing switched"
         ):
-            switch_to(host, spec, B, 0.2)
+            host.switch(B, drain_timeout=0.2)
         assert host.current() == A and not worker.drain.exists() and host.calls() == []
         # The calls end: the drain holds new ones off until the restart, and then it is gone.
         worker.calls = 0
-        assert switch_to(host, spec, B, 1) == 0
+        assert host.switch(B, drain_timeout=1) == 0
     assert host.current() == B and not worker.drain.exists()
     assert host.calls() == ["restart box-b.service"]
     # Bench mode has no drain: its restart cuts its calls.
@@ -1096,26 +1083,8 @@ def test_the_manifest_records_the_hosts_tools_and_each_environments_interpreter(
     tool.parent.mkdir(parents=True)
     tool.write_text("#!/bin/sh\necho 'livekit-server version 1.13.10'\n")
     tool.chmod(0o755)
-    spec_ = release.HostSpec(
-        SPEC.name,
-        SPEC.node,
-        SPEC.envs,
-        SPEC.units,
-        SPEC.artifacts,
-        {"bin/livekit-server": "1.13.10"},
-    )
-    upload, tree = host.upload(A, "v1.0")
-    release.prepare(
-        upload,
-        host.layout,
-        spec_,
-        rid=A,
-        commit=A * 3,
-        describe="v1.0",
-        tree=tree,
-        gateway_from=None,
-        systemd=release.Systemd(),
-    )
+    host.spec = dataclasses.replace(SPEC, tools={"bin/livekit-server": "1.13.10"})
+    host.prepare(A, "v1.0")
     manifest = json.loads((host.root / "releases" / A / "MANIFEST.json").read_text())
     assert manifest["tools"] == {
         "bin/livekit-server": {
@@ -1123,14 +1092,42 @@ def test_the_manifest_records_the_hosts_tools_and_each_environments_interpreter(
             "version": "livekit-server version 1.13.10",
         }
     }
-    # An upgrade of the tool is a change of the unit that runs it.
-    unit = release.Unit("box-c.service", inputs=(), tools=("bin/livekit-server",))
-    spec = release.HostSpec(SPEC.name, SPEC.node, (), (unit,))
-    before, after = (
-        release.unit_digests(spec, {}, {}, {"bin/livekit-server": {"sha256": sha}}) for sha in "ab"
-    )
-    assert before != after
     assert manifest["envs"]["app"]["python"] == ".".join(map(str, sys.version_info[:3]))
+
+
+def test_an_upgraded_tool_restarts_the_unit_that_runs_it(host: Host) -> None:
+    unit = release.Unit(
+        "box-c.service", inputs=("deploy/testhost/a.conf",), tools=("bin/livekit-server",)
+    )
+
+    def pin(version: str) -> None:
+        tools = {"bin/livekit-server": version}
+        host.spec = dataclasses.replace(SPEC, units=(*SPEC.units, unit), tools=tools)
+
+    def bootstrap(version: str) -> None:
+        tool = host.root / "bin" / "livekit-server"
+        tool.parent.mkdir(exist_ok=True)
+        tool.write_text(f"#!/bin/sh\necho 'livekit-server version {version}'\n")
+        tool.chmod(0o755)
+
+    def deploy(rid: str) -> list[str]:
+        """Deploys ``rid``, and returns what it restarted."""
+        host.calls()
+        host.prepare(rid, "v1.0")
+        assert host.switch(rid) == 0
+        return " ".join(host.calls()).split()
+
+    pin("1.13.10")
+    bootstrap("1.13.10")
+    host.start(unit.name)
+    deploy(A)
+    # The release that pins the new version is prepared, and refused while the old one is installed.
+    pin("1.14.0")
+    with pytest.raises(release.ReleaseError, match="livekit-server"):
+        deploy(B)
+    bootstrap("1.14.0")
+    assert unit.name in deploy(B)
+    assert unit.name not in deploy(C)
 
 
 def test_a_release_prints_the_serving_profiles_configuration() -> None:

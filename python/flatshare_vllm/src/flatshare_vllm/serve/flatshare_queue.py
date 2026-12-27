@@ -42,7 +42,9 @@ def oldest_share(config: Any) -> float:
     """The share the engine's additional config asks for; 1, vLLM's own queue, where it asks for none."""
     table = (config.additional_config or {}).get("flatshare_queue") or {}
     if unknown := sorted(set(table) - {"oldest_share"}):
-        raise ValueError(f"flatshare_queue has no key {', '.join(unknown)}")
+        raise ValueError(
+            f"flatshare_queue has no key {', '.join(unknown)}: its one key is oldest_share"
+        )
     share = float(table.get("oldest_share", 1))
     if not 0 < share <= 1:
         raise ValueError(f"flatshare_queue.oldest_share must be above 0 and at most 1, not {share}")

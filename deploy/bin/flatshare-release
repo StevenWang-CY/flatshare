@@ -91,7 +91,8 @@ class Unit:
     """A unit, and what makes a release restart or reload it.
 
     It restarts when ``inputs`` (globs of release files, where * crosses directories), ``envs``, ``artifacts`` or
-    ``tools`` changed. The tools are the host's own binaries that it runs, whose versions a verification checks. With
+    ``tools`` changed. The tools are the host's own binaries that it runs, whose versions a verification checks, and
+    which bootstrap.sh changes outside a release: a plan compares what each release's manifest found of them. With
     ``reload_inputs``, a change of those or of the artifacts alone reloads it instead. ``restarts`` are the units bound to it,
     which restart with it. ``drain`` is what its restart would cut: "voice", the voice worker's calls, or "engine", the
     engine's requests."""
@@ -901,15 +902,14 @@ def workspace_version(tree: Path) -> str:
 
 
 def unit_digests(
-    spec: HostSpec, files: dict[str, str], envs: dict[str, str], found: dict[str, dict]
+    spec: HostSpec, files: dict[str, str], envs: dict[str, str]
 ) -> dict[str, dict[str, str]]:
     """The hashes of each unit's inputs: ``restart``, of those that take a restart, and ``reload``, of those that take
-    only a reload. ``found`` are the host's tools."""
+    only a reload."""
     out = {}
     for unit in spec.units:
         extra = {f"env:{name}": envs.get(name, "") for name in unit.envs}
         extra |= {f"artifact:{a}": files.get(a, "") for a in unit.artifacts}
-        extra |= {f"tool:{tool}": found[tool]["sha256"] or "" for tool in unit.tools}
         reload_extra = {f"artifact:{a}": files.get(a, "") for a in unit.artifacts}
         if unit.reload_inputs:
             # A reload is enough for the binary and for the scripts that it runs.
@@ -994,6 +994,8 @@ def prepare(
         if old.get("upload_tree_sha256") == tree:
             say(f"release {rid} exists with this tree: kept")
             remove_tree(upload)
+            if rid != layout.target(layout.current):
+                find_tools_again(layout, spec, rid, old)
             return rid
         raise NotReady(
             f"release {rid} exists with another tree ({old.get('tree_sha256', '?')[:16]}): it was prepared from other "
@@ -1037,7 +1039,6 @@ def prepare(
         raise ReleaseError("building the environments changed the release's files")
     serving_path = upload / "deploy" / "phastform" / "serving.json"
     serving = json.loads(serving_path.read_text()) if serving_path.is_file() else None
-    found = tools(layout.root, spec)
     manifest = {
         "schema": SCHEMA,
         "id": rid,
@@ -1073,8 +1074,8 @@ def prepare(
             "serve_modules_sha256": serving["engine"]["serve_modules_sha256"],
         },
         "serving": serving,
-        "units": unit_digests(spec, files, envs, found),
-        "tools": found,
+        "units": unit_digests(spec, files, envs),
+        "tools": tools(layout.root, spec),
         "isolation": isolation(spec, systemd, upload),
     }
     compile_packages(upload, layout, envs)
@@ -1115,6 +1116,19 @@ def tools(root: Path, spec: HostSpec) -> dict[str, dict[str, str | None]]:
         version = done.stdout.strip() if done is not None and done.returncode == 0 else None
         found[tool] = {"sha256": sha256_file(path), "version": version}
     return found
+
+
+def find_tools_again(layout: Layout, spec: HostSpec, rid: str, manifest: dict) -> None:
+    """Records the host's tools as they are now in the manifest of a release that does not run: bootstrap.sh may have
+    upgraded one since the release was prepared."""
+    found = tools(layout.root, spec)
+    if manifest.get("tools") == found:
+        return
+    path = layout.release(rid) / "MANIFEST.json"
+    mode = path.stat().st_mode
+    path.chmod(mode | stat.S_IWUSR)
+    path.write_text(json.dumps(manifest | {"tools": found}, indent=1, sort_keys=True) + "\n")
+    path.chmod(mode)
 
 
 def describe_serving(serving: dict) -> list[str]:
@@ -1351,6 +1365,11 @@ class Plan:
         return bool(self.restart or self.reload)
 
 
+def tool_sha(manifest: dict | None, tool: str) -> str | None:
+    """The SHA-256 of the host's ``tool`` that ``manifest`` found."""
+    return (((manifest or {}).get("tools") or {}).get(tool) or {}).get("sha256")
+
+
 def plan(spec: HostSpec, old: dict | None, new: dict, systemd: Systemd) -> Plan:
     """What a switch from ``old`` to ``new`` restarts and reloads: each active unit whose inputs differ, with the units
     bound to it, in the host's order. Without ``old`` it is every active unit."""
@@ -1362,7 +1381,8 @@ def plan(spec: HostSpec, old: dict | None, new: dict, systemd: Systemd) -> Plan:
         if unit.name not in active:
             continue
         before, after = old_units.get(unit.name), new_units.get(unit.name)
-        if before is None or after is None or before["restart"] != after["restart"]:
+        upgraded = any(tool_sha(old, tool) != tool_sha(new, tool) for tool in unit.tools)
+        if before is None or after is None or before["restart"] != after["restart"] or upgraded:
             for name in (unit.name, *unit.restarts):
                 if name not in result.restart and (name in active or name == unit.name):
                     result.restart.append(name)

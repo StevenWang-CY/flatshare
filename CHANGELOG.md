@@ -39,6 +39,7 @@ calibration need: `run`, `queue` and `replay-log`.
 - A gateway that is idle when it reloads no longer exits before its successor has read where the sessions are. The
   successor could place them anew, on nodes without their context.
 - A restarted gateway takes over a socket that a dead one left, and leaves a live one alone.
+- A release restarts LiveKit after its binary was upgraded.
 - The build writes the whole scheduler to one directory, so an engine needs a single entry on its `PYTHONPATH`.
 - The probes install as `flatshare-vllm-probe` and `flatshare-vllm-tail`, run against any model, and report the agents'
   waits and how much of their prompts was computed. From a checkout they are `python/flatshare_vllm/scripts/probe.py`
@@ -53,6 +54,10 @@ calibration need: `run`, `queue` and `replay-log`.
   `reproduce-e1`, `forecast-a100`, `forecast-fitted`, `reproduce-a100` and `check-a100-calibration`.
 - **Commands that are gone:** `flatshare-bench e2 report --waterfall` and `--dots`, `deploy/bin/flatshare-forward`, and
   the simulator's `regime`, `hardware`, `forecast` and `mrc`, with the cache policies of `run --arms`.
+- **Deployment.** `deploy.sh --adopt` is gone, so move a host that was deployed before v1.6 with v1.28 first. The
+  engine's variants `agents-only` and `make-room-v03` are gone, and a host that links one is refused until the link is
+  removed. The engine's scheduler is now built in `~/flatshare/cache/scheduler`, so that a rollback finds v1.28's own.
+- **To go back to v1.28**, take `allow_class_header` out of `gateway.toml` first.
 - **Experiments that are gone**, with their records kept: the reproduction of vLLM's crash with an FP8 KV cache
   (`benchmarks/fp8`), the sweep of the window (`knee.sh`), the quality gate for 4-bit models (`benchmarks/quality`) and
   the voice pipeline's comparisons (`benchmarks/voice`). All are in v1.28.

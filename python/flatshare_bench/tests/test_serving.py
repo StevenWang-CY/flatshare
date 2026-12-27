@@ -425,8 +425,8 @@ def test_the_serving_variant_runs_what_serving_json_names() -> None:
     # The directory the build writes the scheduler's modules to is the one on PYTHONPATH.
     environment = dict(line.split("=", 1) for line in exec_lines(conf, "Environment"))
     build, remove = exec_lines(conf, "ExecStartPre")
-    assert build.endswith("/build.py make-room %h/flatshare/cache/make-room")
-    assert environment["PYTHONPATH"] == "%h/flatshare/cache/make-room"
+    assert build.endswith("/build.py make-room %h/flatshare/cache/scheduler")
+    assert environment["PYTHONPATH"] == "%h/flatshare/cache/scheduler"
     assert environment["FLATSHARE_ENGINE_EFFECTIVE"] == "%t/flatshare/engine-effective.json"
     assert remove == "/usr/bin/rm -f ${FLATSHARE_ENGINE_EFFECTIVE}"
     # After the unit's own wait for /health: the check of what the engine wrote against the profile beside it.
