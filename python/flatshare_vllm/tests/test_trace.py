@@ -162,7 +162,7 @@ def record(sched, out) -> tuple:
         sorted(out.preempted_req_ids or ()),
         sorted(req.req_id for req in out.scheduled_new_reqs),
         list(cached.req_ids),
-        sorted(cached.resumed_req_ids),
+        sorted(getattr(cached, "resumed_req_ids", ())),  # vLLM 0.36 has them among the new ones
         T.free_blocks(sched),
     )
 

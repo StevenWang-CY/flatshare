@@ -1,9 +1,11 @@
 """flatshare_queue, as the serve module installs it, on vLLM's real scheduler on CPU: the least prefill left goes first, net
-of what the GPU pool and a stand-in CPU tier hold; the longest wait gets its share; the calls keep arrival order; a step
-counts little, and nothing beside a call; and the controls: a share of 1 installs nothing, and schedules as vLLM's queue."""
+of what the GPU pool and the CPU tier hold, a stand-in or vLLM's own; the longest wait gets its share; the calls keep
+arrival order; a step counts little, and nothing beside a call; and the controls: a share of 1 installs nothing, and
+schedules as vLLM's queue."""
 
 import importlib
 import sys
+import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,8 +16,11 @@ pytest.importorskip("torch")
 pytest.importorskip("vllm.v1.core.sched.scheduler")
 
 from test_make_room import module, request, scheduler, step  # noqa: F401
+from vllm.config import KVTransferConfig
+from vllm.sampling_params import SamplingParams
 from vllm.v1.core.sched.request_queue import PriorityRequestQueue
-from vllm.v1.kv_offload.base import LookupResult
+from vllm.v1.kv_offload.base import LookupResult, make_offload_key
+from vllm.v1.request import Request
 
 SERVE = Path(__file__).resolve().parents[1] / "src/flatshare_vllm/serve"
 SWITCHES = {"max_preemptions_per_step": 2, "budget_cap": True, "budget_cap_tokens": 48}
@@ -216,6 +221,44 @@ def test_what_the_tier_holds_is_counted_as_vllm_loads_it(serve, model, held, loc
     )
 
 
+@pytest.mark.parametrize(
+    "held, local",
+    [
+        (range(40), 0),
+        (range(50), 0),
+        ([*range(10), *range(20, 50)], 0),
+        (range(20, 50), 320),
+        (range(20, 50), 160),
+        (range(20, 30), 330),
+    ],
+)
+def test_the_count_is_what_vllms_own_connector_loads(serve, model, monkeypatch, held, local):
+    """The same against vLLM's CPU tier itself, its keys, its walk and, from vLLM 0.33 on, its manager's lock, given
+    only which chunks the manager holds."""
+    transfer = KVTransferConfig(
+        kv_connector="OffloadingConnector",
+        kv_role="kv_both",
+        kv_connector_extra_config={"cpu_bytes_to_use": 1 << 24, "offload_prompt_only": False},
+    )
+    sched = make(serve, model, kv_transfer=transfer)
+    loaded = request("loaded", 810, 2, 1.0, token=1)
+    sched.add_request(loaded)
+    present = {make_offload_key(loaded.block_hashes[i], 0) for i in held}
+    connector = sched.connector.connector_scheduler
+    lock = threading.Lock()
+    if locks := hasattr(connector.manager, "lock"):
+        monkeypatch.setattr(type(connector.manager), "lock", lock)
+
+    def lookup(key, context):
+        assert lock.locked() == locks
+        return LookupResult.HIT if key in present else LookupResult.MISS
+
+    monkeypatch.setattr(connector.manager, "lookup", lookup)
+    counted = serve.flatshare_queue.tier_tokens(sched, loaded, local)
+    loads, _ = connector.get_num_new_matched_tokens(loaded, local)
+    assert counted == (local + loads if loads else 0)
+
+
 def test_cached_tokens_are_the_gpu_hit_extended_by_the_tier(serve, model, monkeypatch):
     sched = make(serve, model)
     tier(sched, range(20, 30))
@@ -233,10 +276,10 @@ def test_cached_tokens_are_the_gpu_hit_extended_by_the_tier(serve, model, monkey
 def test_a_request_that_skips_the_prefix_cache_has_nothing_cached(serve, model):
     sched = make(serve, model)
     tier(sched, 50)
-    skipping = SimpleNamespace(request_id="loaded", skip_reading_prefix_cache=True)
-    assert serve.flatshare_queue.tier_tokens(sched, skipping) == 0
-    reading = SimpleNamespace(request_id="loaded", skip_reading_prefix_cache=False)
-    assert serve.flatshare_queue.tier_tokens(sched, reading) == 800  # the negative control
+    for skips, want in ((True, 0), (False, 800)):  # the second is the negative control
+        params = SamplingParams(skip_reading_prefix_cache=skips)
+        loaded = Request("loaded", [1] * 800, params, pooling_params=None)
+        assert serve.flatshare_queue.tier_tokens(sched, loaded) == want
 
 
 def test_what_the_tier_holds_is_not_left_to_compute(serve, model):
@@ -414,6 +457,29 @@ def test_at_a_share_of_one_it_schedules_as_vllms_queue(serve, model, workload):
     assert first is None, f"first divergence at step {first}: {vllms[first]} against {whole[first]}"
     if workload == "suite":  # the pressure workload's waiting agents of one priority do not compete
         assert trace(0.25) != vllms
+
+
+def test_it_reports_what_waits_to_vllms_tally(serve, model):
+    """vLLM 0.36 counts the waiting requests by what its queues report, where the engine logs its iterations' details:
+    each request that enters the queue and each that leaves it, by whatever way."""
+    sched = make(serve, model)
+    counted = {}
+    sched.queued_workload_tally = SimpleNamespace(
+        add=lambda queue, request: counted.update({request: queue}),
+        discard=lambda queue, request: counted.pop(request),
+    )
+    queue = serve.flatshare_queue.CacheAwareQueue(sched, 0.25)
+    reqs = [request(f"r{i}", 64, 2, float(i), token=i + 1) for i in range(6)]
+    queue.add_request(reqs[0])
+    queue.prepend_request(reqs[1])
+    queue.prepend_requests(reqs[2:])
+    assert counted == dict.fromkeys(reqs, queue)
+    popped = queue.pop_request()
+    assert counted.keys() == set(reqs) - {popped}
+    queue.prepend_requests([popped])  # skipped, not admitted
+    queue.remove_request(reqs[1])
+    queue.remove_requests(reqs[1:4])
+    assert counted.keys() == set(queue) == {reqs[0], reqs[4], reqs[5]}
 
 
 def test_the_effective_file_records_the_queue_installed(serve, model, tmp_path, monkeypatch):

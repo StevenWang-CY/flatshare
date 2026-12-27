@@ -22,12 +22,14 @@ The serve module installs the queue and calls ``begin_step`` before each step. P
 
 from __future__ import annotations
 
+import contextlib
 import time
 from collections.abc import Iterable, Iterator
 from typing import Any
 
 from vllm.v1.core.sched.request_queue import RequestQueue
 from vllm.v1.kv_offload.base import LookupResult
+from vllm.v1.request import Request
 
 FROM_PRIORITY = 1
 """The first priority ordered this way: the agents'. Below it are the calls."""
@@ -36,6 +38,12 @@ COUNT_S = 0.25
 COUNTS_PER_STEP = 2
 """The counts a step may take. One costs the host 1.0-2.5 ms at 20-30k tokens (count-cost.out in the envelope's record),
 so counting every waiting request would hold a call's next decode back."""
+SKIPS_TIER = (
+    "skip_reading_external_kv"
+    if hasattr(Request, "skip_reading_external_kv")
+    else "skip_reading_prefix_cache"
+)
+"""A request's flag that it loads nothing from the tier, as vLLM 0.36 names it or the releases before."""
 
 
 def oldest_share(config: Any) -> float:
@@ -58,21 +66,27 @@ def tier_tokens(scheduler: Any, request: Any, local: int = 0) -> int:
     the GPU's hit of ``local`` tokens ends in and stops at the first miss. A bisection would be wrong: an LRU tier can
     lose the middle of a prefix and keep its end. A lookup still pending counts as held, because vLLM defers the request
     until it knows."""
-    if request.skip_reading_prefix_cache:
+    if getattr(request, SKIPS_TIER):
         return 0
     connector = getattr(getattr(scheduler, "connector", None), "connector_scheduler", None)
     status = getattr(connector, "_req_status", {}).get(request.request_id) if connector else None
     if status is None:
         return 0
-    status.update_offload_keys()  # vLLM fills the keys only when it first tries the request
+    if hasattr(status, "make_req_context"):  # vLLM 0.36, whose keys follow the request's blocks
+        context = status.make_req_context()
+    else:
+        status.update_offload_keys()  # vLLM fills the keys only when it first tries the request
+        context = status.req_context
     keys = status.group_states[0].offload_keys
     chunk = connector.config.kv_group_configs[0].tokens_per_chunk
     start = (local - local % scheduler.block_size) // chunk
     hits = 0
-    for key in keys[start:]:
-        if connector.manager.lookup(key, status.req_context) is LookupResult.MISS:
-            break
-        hits += 1
+    # From vLLM 0.33 on the manager has a lock that every caller holds.
+    with getattr(connector.manager, "lock", contextlib.nullcontext()):
+        for key in keys[start:]:
+            if connector.manager.lookup(key, context) is LookupResult.MISS:
+                break
+            hits += 1
     return (start + hits) * chunk if hits else 0
 
 
@@ -103,6 +117,9 @@ class CacheAwareQueue(RequestQueue):
         self._taken: dict[str, float] = {}
         """What this step's admissions changed the credit by, for a request the scheduler puts back."""
         self._head: Any = None
+        self._tally = getattr(scheduler, "queued_workload_tally", None)
+        """vLLM 0.36's count of the waiting requests, where the engine logs its iterations' details. Its own queues
+        report to it what enters and leaves them."""
 
     def begin_step(self) -> None:
         """Fix the step's order: forget the requests that left, and count a few again."""
@@ -163,6 +180,8 @@ class CacheAwareQueue(RequestQueue):
         self._requests[request.request_id] = request
         if (taken := self._taken.pop(request.request_id, None)) is not None:
             self._credit[request.priority] -= taken  # popped this step to be skipped, not admitted
+        if self._tally is not None:
+            self._tally.add(self, request)
 
     def prepend_request(self, request: Any) -> None:
         self.add_request(request)
@@ -175,6 +194,8 @@ class CacheAwareQueue(RequestQueue):
         del self._requests[request.request_id]
         if self._head is request:
             self._head = None
+        if self._tally is not None:
+            self._tally.discard(self, request)
 
     def remove_requests(self, requests: Iterable[Any]) -> None:
         for request in requests:

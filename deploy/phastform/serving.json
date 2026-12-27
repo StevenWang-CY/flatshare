@@ -9,7 +9,7 @@
       "name": "flatshare_make_room_scheduler",
       "sha256": "ebdeef5ed5072979c70923f3c20347446b23f7ac18a982069ab328dd85c8c399"
     },
-    "serve_module_sha256": "51988fe484bd6068626bc321f413ccc4dbefe77eced3a379af7202a6fe554d18",
+    "serve_module_sha256": "52beec7da37b980a71f680ffdae784ff9f16b00f773ed4b84411db15c14b16aa",
     "model": {
       "model": "Qwen/Qwen3-4B-Instruct-2507-FP8",
       "revision": "8591804019c8b22094c3b5b4454e0edc05dffc98",
@@ -68,9 +68,9 @@
       "sm_load_programs": 4
     },
     "serve_modules_sha256": {
-      "flatshare_copy.py": "8eaadfd2b853ef9e5e0282d1d2a5c652834cec7da32904069c28437cf97aa262",
+      "flatshare_copy.py": "2e307af22fac585ea202cbfbead730a28a1b6a97c6db0190d4302c2dc15f86f0",
       "flatshare_jit.py": "06ade10dd4b56b0de99afead2b908ab79db49402764b3eaaf5c71e52e195ecc3",
-      "flatshare_queue.py": "dc04b2921878b767cb7b9de75d6c9a21ece7145d89a5deb3708a25d6451ea1f8"
+      "flatshare_queue.py": "8f39fc7997f875b2e382ff3d83df7f92fca7b0c8c7d995cd2cb76589e835012b"
     }
   },
   "patches": {

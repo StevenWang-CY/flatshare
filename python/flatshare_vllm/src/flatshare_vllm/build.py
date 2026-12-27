@@ -68,11 +68,10 @@ def patch_paths(variant: str, release: str) -> list[Path]:
 
 
 # The stock AsyncScheduler, appended after the patched Scheduler, extends it instead of importing the stock one, and
-# keeps the scheduler's logger, which its own would rebind to the module's name, outside vLLM's logging config.
-ASYNC_EDITS = (
-    ("from vllm.v1.core.sched.scheduler import Scheduler\n", ""),
-    ("logger = init_logger(__name__)\n", ""),
-)
+# keeps the scheduler's logger, which its own would rebind to the module's name, outside vLLM's logging config. vLLM
+# 0.36.0's has no logger of its own.
+ASYNC_IMPORT = "from vllm.v1.core.sched.scheduler import Scheduler\n"
+ASYNC_LOGGER = "logger = init_logger(__name__)\n"
 
 HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
 
@@ -194,12 +193,12 @@ def module_source(sched: Path, patches: Iterable[Path]) -> str:
     for patch in patches:
         source = apply_patch(source, patch.read_text(), patch.name)
     async_source = (sched / "async_scheduler.py").read_text()
-    for old, new in ASYNC_EDITS:
-        if async_source.count(old) != 1:
+    for line in (ASYNC_IMPORT, ASYNC_LOGGER) if "logger" in async_source else (ASYNC_IMPORT,):
+        if async_source.count(line) != 1:
             sys.exit(
-                f"build.py: {old.strip()!r} found {async_source.count(old)} times in async_scheduler.py"
+                f"build.py: {line.strip()!r} found {async_source.count(line)} times in async_scheduler.py"
             )
-        async_source = async_source.replace(old, new)
+        async_source = async_source.replace(line, "")
     return source + "\n\n" + async_source
 
 

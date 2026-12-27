@@ -57,6 +57,10 @@ def jit_settings(config: Any) -> dict[str, Any] | None:
     jit = (config.additional_config or {}).get("flatshare_jit")
     if not jit or not jit.get("margin_ms"):
         return None
+    if getattr(config.scheduler_config, "async_scheduling_depth", 2) > 2:  # an option of vLLM 0.36
+        raise ValueError(
+            "flatshare_jit waits for one step in flight: it needs --async-scheduling-depth 2"
+        )
     return {
         "margin_ms": int(jit["margin_ms"]),
         "step_cost": {key: float(jit["step_cost"][key]) for key in flatshare_jit.STEP_COST},

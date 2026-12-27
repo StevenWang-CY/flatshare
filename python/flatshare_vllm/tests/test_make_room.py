@@ -17,20 +17,23 @@ pytest.importorskip("torch")
 pytest.importorskip("vllm.v1.core.sched.scheduler")
 
 import torch
-from vllm.config import CacheConfig, LoRAConfig, ModelConfig, SchedulerConfig, VllmConfig
+from vllm.config import (
+    CacheConfig,
+    KVTransferConfig,
+    LoRAConfig,
+    ModelConfig,
+    SchedulerConfig,
+    VllmConfig,
+)
 from vllm.lora.request import LoRARequest
 from vllm.multimodal.inputs import MultiModalFeatureSpec, MultiModalKwargsItem, PlaceholderRange
 from vllm.sampling_params import SamplingParams
 from vllm.utils.hashing import sha256
+from vllm.v1 import kv_cache_interface
+from vllm.v1.core import single_type_kv_cache_manager
 from vllm.v1.core.encoder_cache_manager import EncoderDecoderCacheManager
 from vllm.v1.core.kv_cache_utils import get_request_block_hasher, init_none_hash
 from vllm.v1.core.sched.scheduler import Scheduler as StockScheduler
-from vllm.v1.kv_cache_interface import (
-    CrossAttentionSpec,
-    FullAttentionSpec,
-    KVCacheConfig,
-    KVCacheGroupSpec,
-)
 from vllm.v1.outputs import KVConnectorOutput, ModelRunnerOutput
 from vllm.v1.request import Request, RequestStatus
 from vllm.v1.structured_output import StructuredOutputManager
@@ -38,6 +41,7 @@ from vllm.v1.structured_output import StructuredOutputManager
 BUILD = Path(__file__).resolve().parents[1] / "src/flatshare_vllm/build.py"
 BLOCK = 16
 TOKEN = 7  # every sampled token; requests ignore EOS
+INDEXED = "req_id_to_index" in ModelRunnerOutput.__dataclass_fields__  # not in vLLM 0.36
 
 init_none_hash(sha256)
 
@@ -88,8 +92,10 @@ class Connector:
     def update_state_after_alloc(self, request, blocks, num_external_tokens):
         pass
 
-    def get_loaded_kv_cache_group_ids(self, request):
+    def get_loaded_kv_cache_group_ids(self, request, end_token=None):
         return ()
+
+    get_loaded_kv_cache_group_ids_for_prefix = get_loaded_kv_cache_group_ids  # vLLM 0.36's name
 
     def build_connector_meta(self, scheduler_output):
         return None
@@ -110,6 +116,33 @@ class Connector:
         return False, None
 
 
+def kv_cache_group(kind: str):
+    """A KV cache group of one ``kind`` layer. In vLLM 0.36 the group names its manager, where its spec's type did."""
+    shape = {"block_size": BLOCK, "num_kv_heads": 1, "head_size": 1, "dtype": torch.float32}
+    if hasattr(kv_cache_interface, "KVCacheGroupSpec"):
+        spec = getattr(kv_cache_interface, f"{kind}Spec")(**shape)
+        return kv_cache_interface.KVCacheGroupSpec([kind], spec)
+    manager = getattr(single_type_kv_cache_manager, f"{kind}Manager").config()
+    layer = kv_cache_interface.KVCacheLayerConfig(
+        manager, kv_cache_interface.AttentionSpec(**shape)
+    )
+    return kv_cache_interface.KVCacheGroup.from_layers({kind: layer})
+
+
+def kv_cache_config(num_blocks: int, kinds: list[str]):
+    """A KV pool of ``num_blocks`` blocks for a model of one layer of each of ``kinds``."""
+    groups = [kv_cache_group(kind) for kind in kinds]
+    config = kv_cache_interface.KVCacheConfig(
+        num_blocks=num_blocks, kv_cache_tensors=[], kv_cache_groups=groups
+    )
+    if hasattr(config, "pipeline_stages"):  # vLLM 0.36: the CPU tier sizes its chunks by them
+        stage = kv_cache_interface.KVCacheStage(
+            sum(group.page_size_bytes for group in groups), frozenset(kinds)
+        )
+        config.global_kv_cache_groups, config.pipeline_stages = tuple(groups), (stage,)
+    return config
+
+
 def scheduler(
     cls,
     model: str,
@@ -126,11 +159,13 @@ def scheduler(
     connector: Connector | None = None,
     encoder_decoder: bool = False,
     additional: dict | None = None,
+    kv_transfer: KVTransferConfig | None = None,
 ):
     """A scheduler over a KV pool of ``num_blocks`` blocks of 16 tokens (one of them vLLM's null block), with
-    ``additional`` in the engine's additional config beside make-room's switches. An
-    ``encoder_decoder`` one has a cross-attention group too and schedules as for such a model, patched in after
-    construction as vLLM's own tests do: a real one would need the model's multimodal processor."""
+    ``additional`` in the engine's additional config beside make-room's switches, and the stand-in ``connector`` or
+    vLLM's own that ``kv_transfer`` names. An ``encoder_decoder`` one has a cross-attention group too and schedules as
+    for such a model, patched in after construction as vLLM's own tests do: a real one would need the model's
+    multimodal processor."""
     model_config = ModelConfig(
         model=model, dtype="float16", seed=42, skip_tokenizer_init=True, max_model_len=max_model_len
     )
@@ -153,23 +188,19 @@ def scheduler(
         scheduler_config=scheduler_config,
         cache_config=cache_config,
         lora_config=lora_config,
+        kv_transfer_config=kv_transfer,
         additional_config=({"make_room": make_room} if make_room is not None else {})
         | (additional or {}),
     )
-    shape = {"block_size": BLOCK, "num_kv_heads": 1, "head_size": 1, "dtype": torch.float32}
-    groups = [KVCacheGroupSpec(["layer"], FullAttentionSpec(**shape))]
-    if encoder_decoder:
-        groups.append(KVCacheGroupSpec(["cross_layer"], CrossAttentionSpec(**shape)))
-    kv_cache_config = KVCacheConfig(
-        num_blocks=num_blocks, kv_cache_tensors=[], kv_cache_groups=groups
-    )
+    kinds = ["FullAttention"] + ["CrossAttention"] * encoder_decoder
     sched = cls(
         vllm_config=vllm_config,
-        kv_cache_config=kv_cache_config,
+        kv_cache_config=kv_cache_config(num_blocks, kinds),
         structured_output_manager=StructuredOutputManager(vllm_config),
         block_size=BLOCK,
     )
-    sched.connector = connector  # vLLM's tests attach a mock one likewise
+    if connector is not None:
+        sched.connector = connector  # vLLM's tests attach a mock one likewise
     if encoder_decoder:
         sched.is_encoder_decoder = True
         sched.max_num_encoder_input_tokens = max_num_batched_tokens
@@ -225,9 +256,10 @@ def output(sched, scheduler_output, finished_recving: set[str] | None = None) ->
     """What the model runner returns for a step: a token for each request whose prefill it finishes, and the
     connector's finished loads."""
     req_ids = list(scheduler_output.num_scheduled_tokens)
+    index = {"req_id_to_index": {req_id: i for i, req_id in enumerate(req_ids)}}
     return ModelRunnerOutput(
         req_ids=req_ids,
-        req_id_to_index={req_id: i for i, req_id in enumerate(req_ids)},
+        **(index if INDEXED else {}),
         sampled_token_ids=[
             [] if sched.requests[req_id].is_prefill_chunk else [TOKEN] for req_id in req_ids
         ],
@@ -1243,9 +1275,9 @@ def loading(module, model, make_room, max_num_seqs: int = 16):
     voice = request("voice", 300, priority=0, arrival=2)
     sched.add_request(voice)
     step(sched)
-    assert (
-        voice.status == RequestStatus.WAITING_FOR_REMOTE_KVS and voice in sched._inflight_prefills
-    )
+    # vLLM 0.36 keeps the reservations of the loads in flight apart from the other prefills'.
+    loads = getattr(sched, "_parked_reservations", sched._inflight_prefills)
+    assert voice.status == RequestStatus.WAITING_FOR_REMOTE_KVS and voice in loads
     return sched, voice
 
 

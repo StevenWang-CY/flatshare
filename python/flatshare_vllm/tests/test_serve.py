@@ -2,16 +2,21 @@
 make-room's AsyncScheduler, step for step, and writes the configuration it was built with to the file
 FLATSHARE_ENGINE_EFFECTIVE names, in the format deploy/bin/serving-check reads: every setting the box's serving.json
 names is in it, a profile of the scheduler's own values passes the check, and one that differs fails it (the
-negative control). Like tests/test_make_room.py, it needs vLLM with torch and skips without them."""
+negative control). The late planning it installs runs on vLLM's own engine core. Like tests/test_make_room.py, it needs
+vLLM with torch and skips without them."""
 
 import copy
 import hashlib
 import json
 import os
+import queue
 import re
 import subprocess
 import sys
+import time
+from concurrent.futures import Future
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -21,6 +26,8 @@ pytest.importorskip("vllm.v1.core.sched.scheduler")
 import test_make_room as T
 import test_trace as TR
 from vllm.config import KVTransferConfig
+from vllm.v1.engine import core
+from vllm.v1.executor.uniproc_executor import AsyncOutputFuture
 
 REPO = Path(__file__).resolve().parents[3]
 SERVE = REPO / "python/flatshare_vllm/src/flatshare_vllm/serve/flatshare_make_room_serve.py"
@@ -241,8 +248,6 @@ def test_serving_check_passes_the_schedulers_configuration_and_fails_one_that_di
 def test_it_installs_the_profiles_just_in_time_scheduling(modules, model, installed):
     """With the profile's flatshare_jit, the constructor installs it on vLLM's engine core with the margin in seconds
     and the step-time model; with a margin of 0, the negative control, it installs nothing and records it off."""
-    from vllm.v1.engine import core
-
     serve = modules[1]
     scheduler(serve.AsyncScheduler, model)
     cost = serve.flatshare_jit.StepCost(**JIT["step_cost"])
@@ -252,3 +257,78 @@ def test_it_installs_the_profiles_just_in_time_scheduling(modules, model, instal
     )
     assert len(installed) == 1
     assert serve.effective(off)["jit"] == {"margin_ms": 0, "step_cost": None}
+
+
+def test_late_planning_refuses_to_schedule_further_ahead(modules, model):
+    """It waits for the one step in flight. With more of them, vLLM 0.36's ``--async-scheduling-depth`` above 2, it would
+    never wait, so the engine does not start."""
+    serve = modules[1]
+    config = scheduler(serve.AsyncScheduler, model).vllm_config
+    config.scheduler_config.async_scheduling_depth = 3
+    with pytest.raises(ValueError, match="async-scheduling-depth"):
+        serve.jit_settings(config)
+    config.scheduler_config.async_scheduling_depth = 2  # the negative control: vLLM's default
+    assert serve.jit_settings(config) == JIT
+    config.scheduler_config.async_scheduling_depth = 3  # and without late planning, any depth
+    config.additional_config["flatshare_jit"] = JIT | {"margin_ms": 0}
+    assert serve.jit_settings(config) is None
+
+
+STEP_S = 0.2
+"""How long a step of the stand-in model takes."""
+
+
+class Model:
+    """The engine core's executor without a model: a step ends STEP_S after the one before it."""
+
+    end = 0.0
+
+    def __init__(self, vllm_config) -> None:
+        pass
+
+    def __getattr__(self, name):
+        return lambda *args, **kwargs: None
+
+    def execute_model(self, scheduler_output, non_block):
+        self.scheduled = scheduler_output
+        future = Future()
+        future.set_result(None)  # the output comes from sample_tokens
+        return future
+
+    def sample_tokens(self, grammar_output, non_block):
+        self.end = end = max(self.end, time.monotonic()) + STEP_S
+        output = T.output(self.scheduler, self.scheduled)
+
+        def get_output():
+            time.sleep(max(0.0, end - time.monotonic()))
+            return output
+
+        return AsyncOutputFuture(SimpleNamespace(get_output=get_output), single_value=True)
+
+
+@pytest.mark.parametrize("margin_ms", [30, 0])
+def test_a_call_that_arrives_during_a_step_is_in_the_next(modules, model, monkeypatch, margin_ms):
+    """On vLLM's own engine core, which builds the serve scheduler, which installs late planning on it. With a margin
+    of 0, the negative control, vLLM has planned the next step before it looks for the call."""
+    monkeypatch.undo()  # of ``installed``: here the scheduler installs it
+    for name in ("enable_envs_cache", "freeze_gc_heap"):  # these would last as long as the process
+        monkeypatch.setattr(core, name, lambda: None)
+    parts = {
+        "_initialize_kv_caches": lambda self, config: T.kv_cache_config(64, ["FullAttention"]),
+        "_handle_client_request": lambda self, kind, request: self.add_request(request),
+    }
+    monkeypatch.setattr(core, "EngineCore", type("EngineCore", (core.EngineCore,), parts))
+    cost = dict.fromkeys(JIT["step_cost"], 0.0) | {"step_ms": STEP_S * 1e3}
+    jit = {"margin_ms": margin_ms, "step_cost": cost}
+    config = scheduler(modules[1].AsyncScheduler, model, num_blocks=64, jit=jit).vllm_config
+    config.scheduler_config.async_scheduling = True
+    config.scheduler_config.scheduler_cls = modules[1].AsyncScheduler
+    engine = core.EngineCore(config, Model, False)
+    engine.model_executor.scheduler = engine.scheduler
+    engine.input_queue = queue.Queue()
+    engine.add_request(T.request("agent", 320, priority=1, arrival=1, token=1))
+    engine.step_fn()
+    engine.input_queue.put(("ADD", T.request("call", 48, priority=0, arrival=2, token=2)))
+    engine.step_fn()
+    [(_, planned, _)] = engine.batch_queue
+    assert ("call" in planned.num_scheduled_tokens) == (margin_ms > 0)
