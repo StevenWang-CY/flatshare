@@ -1,19 +1,14 @@
-"""flatshare_copy: the CPU tier's loads through vLLM's SM copy kernel instead of the copy engine.
+"""flatshare_copy: loads from the CPU tier go through vLLM's compute kernel for small pages, not the copy engine.
 
-On the box (an RTX 5060 Ti on PCIe 3.0 x8, 6.8 GB/s) vLLM 0.32.0 loads a request's prefix from the CPU tier with one
-cuMemcpyBatchAsync over its pages, and a step that runs meanwhile waits for that copy to end before its own inputs reach
-the card: the slowest sampled step took 192-209 ms beside a 1.46 GB load of 32 KiB or 2 MiB pages, and 136-152 ms with
-the load cut into chained jobs. Beside flatshare_queue's loads that was the calls' slow first tokens. vLLM's own Triton
-kernel for small pages copies through the SMs instead: with 4 programs it moved the same 1.46 GB at 6.1 GB/s while the
-step beside it took 6.1 ms against 5.7 alone (benchmarks/results/2026-11-08-envelope).
+The GPU's copy engine runs one copy after another, so the few kilobytes a step needs wait behind a load of a gigabyte.
+On the reference card (PCIe 3.0 x8) a step beside a load of 1.46 GB took up to 209 ms. vLLM 0.32 also has a Triton
+kernel that copies with the GPU's compute units (SMs) and uses it for pages under 28 KiB. With 4 programs it moves the
+same load at 6.1 GB/s, and the step beside it takes 6.1 ms, against 5.7 alone (benchmarks/results/2026-11-08-envelope).
 
-The serve module (flatshare_make_room_serve) installs it at the scheduler's construction where the engine's additional
-config gives ``flatshare_copy.sm_load_programs`` above 0 (the serving profile's sm_load_programs); on the uni executor
-the scheduler shares the process with the worker. The load handler's copy function becomes the one vLLM's own
-selection returns with its size threshold lifted (vLLM 0.32.0 sends pages of 28 KiB or more, the box's 64 KiB among
-them, to the copy engine), so that its other conditions stand: pinned host memory, Triton, the platform, pages of whole
-8-byte words. The kernel is compiled and checked before the first load. Stores keep the copy engine, as vLLM chooses
-for them.
+The serve module installs it where ``flatshare_copy.sm_load_programs`` is above 0. The load handler gets the function
+that vLLM's own selection returns with its size threshold lifted, so its other conditions stand: pinned host memory,
+Triton, the platform, pages of whole 8-byte words. The kernel is compiled and checked before the first load. Copies to
+the CPU tier keep the copy engine.
 """
 
 from __future__ import annotations

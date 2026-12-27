@@ -71,6 +71,20 @@ def test_a_share_that_starves_or_exceeds_the_whole_is_refused(serve, model, shar
         make(serve, model, share=share)
 
 
+def test_a_key_the_queue_does_not_have_is_refused(serve, model):
+    """A profile that still sets v1's ``max_wait_s`` fails at the start instead of serving in arrival order."""
+    additional = {"flatshare_queue": {"max_wait_s": 120}}
+    with pytest.raises(ValueError, match="no key max_wait_s"):
+        scheduler(
+            serve.AsyncScheduler,
+            model,
+            512,
+            dict(SWITCHES),
+            max_model_len=4096,
+            additional=additional,
+        )
+
+
 def test_the_least_left_goes_first_and_priorities_stay_strict(serve, model):
     sched = make(serve, model)
     assert type(sched.waiting) is serve.flatshare_queue.CacheAwareQueue

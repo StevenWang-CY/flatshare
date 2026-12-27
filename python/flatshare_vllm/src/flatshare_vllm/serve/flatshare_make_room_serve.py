@@ -6,7 +6,7 @@ for it:
 
 - ``flatshare_jit.margin_ms`` above 0: the next batch is scheduled just before the step in flight ends (flatshare_jit).
 - ``flatshare_queue.oldest_share`` below 1: the agents wait in the cache-aware order (flatshare_queue).
-- ``flatshare_copy.sm_load_programs`` above 0: loads from the CPU tier go through vLLM's SM copy kernel (flatshare_copy).
+- ``flatshare_copy.sm_load_programs`` above 0: loads from the CPU tier use vLLM's SM copy kernel (flatshare_copy).
 
 Where FLATSHARE_ENGINE_EFFECTIVE names a file, the scheduler writes there the configuration it was built with, from
 inside the engine core's process, and deploy/bin/serving-check holds it to the profile's serving.json. A write that

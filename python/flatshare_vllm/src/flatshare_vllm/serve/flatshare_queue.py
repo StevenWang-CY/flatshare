@@ -12,9 +12,9 @@ Two rules, applied within each priority below the calls':
   gets in. Each admission credits that share of its tokens to an account. While the account is not in debt the oldest
   request goes next, and pays with its own tokens.
 
-A share bounds what fairness costs. A deadline does not: past it every waiting request is overdue, the queue is back in
-arrival order, and throughput falls to half when the agents need more than the card has (crates/flatshare-sim,
-``--queue``). A share of 1 is arrival order, vLLM's own queue, which is then left in place.
+A share bounds what fairness costs. A deadline does not: the more sessions wait, the more of the prefill goes to overdue
+ones, until the queue is close to arrival order (benchmarks/results/2026-12-26-queue). A share of 1 is arrival order,
+vLLM's own queue, which is then left in place.
 
 The serve module installs the queue and calls ``begin_step`` before each step. Priorities stay strict, and the calls
 (priority 0) keep their arrival order.
@@ -34,8 +34,8 @@ FROM_PRIORITY = 1
 COUNT_S = 0.25
 """How long a count of cached tokens stands."""
 COUNTS_PER_STEP = 2
-"""The counts a step may take. One costs the host 1.0-2.5 ms at 20-30k tokens (count-cost.out in the same record), so
-counting every waiting request would hold a call's next decode back."""
+"""The counts a step may take. One costs the host 1.0-2.5 ms at 20-30k tokens (count-cost.out in the envelope's record),
+so counting every waiting request would hold a call's next decode back."""
 
 
 def oldest_share(config: Any) -> float:

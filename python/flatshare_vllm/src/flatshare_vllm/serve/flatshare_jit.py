@@ -1,18 +1,17 @@
-"""Just-in-time scheduling of the next batch, which the serve module installs on the engine core when the serving
-profile asks for it.
+"""flatshare_jit: plan the next step just before the one in flight ends.
 
-Under async scheduling vLLM 0.32's ``EngineCore.step_with_batch_queue`` schedules batch k+1 as soon as batch k is
-launched, so a request that arrives while k runs is added only after k's output, scheduled into k+2, and waits for the
-whole of k+1, which was committed before it arrived. On the box k+1 is often an agent's long-context prefill chunk
-(65 ms at the median, 108 at p95, beside the calls), most of a call's first token past the step it arrived in.
-Installed, the core waits to schedule k+1 until k is due to finish less a margin, handling its input queue meanwhile,
-so that a request arriving during k joins k+1. It schedules at once when k finishes early, and never waits on a step
-the model gives less than the margin (a decode-only step on the box). A step's duration is the profile's step-time
-model over what the step carries (``StepCost``, crates/flatshare-core/src/step.rs fits it on the box); the margin
-covers a schedule and a launch, the box's piecewise launch of a mixed step (25-26 ms) included.
+With asynchronous scheduling vLLM plans step k+1 as soon as step k is launched. A request that arrives while k runs is
+then planned into k+2 and waits for the whole of k+1, on the reference card often a chunk of an agent's long prompt: 65
+ms at the median and 108 at the 95th percentile, most of a call's wait for its first token.
 
-A batch launched while another is in flight starts on the GPU when that one finishes: the time its output reaches the
-scheduler, which ``install`` has the scheduler record.
+Installed, the engine core plans k+1 when k is due to end less a margin and takes in requests meanwhile, so one that
+arrives during k joins k+1. The margin covers the planning and the launch of a step. When k ends early the next is
+planned at once, and a step shorter than the margin is never waited for. How long a step takes is computed from what it
+carries and the profile's step times (``StepCost``), which crates/flatshare-sim/scripts/fit_step_cost.py fits for a
+card.
+
+A step launched while another runs starts on the GPU when that one ends, which is when its output reaches the
+scheduler. ``install`` has the scheduler note that time.
 """
 
 from __future__ import annotations
@@ -28,15 +27,13 @@ logger = logging.getLogger("vllm.flatshare_jit")
 POLL_S = 0.002
 """How long the wait blocks on the input queue at a time, between looks at the step in flight."""
 STEP_COST = ("step_ms", "us_per_token", "ns_per_pair", "ns_per_context", "mixed_ms")
-"""StepCost's coefficients, by name, as the serving profile gives them (jit_ and each) and the engine's additional
-config carries them (flatshare_jit.step_cost)."""
+"""The step times, by name, as ``flatshare_jit.step_cost`` gives them."""
 
 
 @dataclass(frozen=True)
 class StepCost:
-    """The step-time model (crates/flatshare-core/src/step.rs, ``StepCost``): a step's fixed ms, the µs of each token
-    it computes, the ns of each attention pair and of each token of context it reads, and the ms a step with both a
-    prefill chunk and a decode adds."""
+    """A step's fixed ms, the µs of each token it computes, the ns of each attention pair and of each token of context
+    it reads, and the ms that a step with both prefill and decodes adds (crates/flatshare-core/src/step.rs)."""
 
     step_ms: float
     us_per_token: float
@@ -45,8 +42,7 @@ class StepCost:
     mixed_ms: float
 
     def seconds(self, scheduler_output: Any) -> float:
-        """The model's duration of the step ``scheduler_output`` schedules, in seconds: each request's tokens after
-        those it had computed, as step.rs's ``StepLoad`` counts them."""
+        """How long the step that ``scheduler_output`` schedules takes, in seconds."""
         computed = {r.req_id: r.num_computed_tokens for r in scheduler_output.scheduled_new_reqs}
         cached = scheduler_output.scheduled_cached_reqs
         # Parallel lists in vLLM 0.32; a mismatch must not raise inside the engine core's loop.
@@ -73,15 +69,12 @@ class StepCost:
 
 
 def finished(future: Any) -> bool:
-    """Whether the step behind ``future`` is done, without waiting for it: the in-process executor's future completes
-    only when read, so its output's copy-ready CUDA event is queried.
+    """Whether the step behind ``future`` is done, without waiting for it. The in-process executor completes a future
+    only when it is read, so the CUDA event of its output's copy is asked instead.
 
-    That event is Model Runner V1's (``async_copy_ready_event``). The box runs Model Runner V2, whose output names its
-    event ``copy_event``, so there this returns False until the future is read and the core waits for the step model's
-    deadline, as every measurement of the serving profile ran. Reading V2's event as well, the early finish, measured
-    no gain beside 24 agent sessions, where the steps are prefill-bound and the deadline sits near the real step time:
-    the agents' token rate +3.5%, the calls' V2V p95 -4 ms, their first sentence's p95 +38 ms, each within one run's
-    noise (benchmarks/results/2026-11-08-envelope, the pair in the trial's round on Gray, opt2-env-r2). So it stays as measured."""
+    Model Runner V2 has another name for that event, ``copy_event``. It is not read, so with that runner the core waits
+    for the deadline, as in every measurement of the serving profile. Reading it changed nothing beside 24 agents, where
+    the deadline is close to the step's real end (benchmarks/results/2026-11-08-envelope)."""
     if future.done():
         return True
     output = getattr(future, "async_output", None)
@@ -90,8 +83,8 @@ def finished(future: Any) -> bool:
 
 
 def install(core_cls: type, margin_s: float, cost: StepCost) -> None:
-    """Make ``core_cls.step_with_batch_queue`` schedule just in time, with ``margin_s`` and ``cost``; installing again
-    replaces the settings, not the wrapper."""
+    """Have ``core_cls.step_with_batch_queue`` plan just in time. Installing again replaces the settings, not the
+    wrapper."""
     original = getattr(core_cls.step_with_batch_queue, "flatshare_jit_original", None)
     original = original or core_cls.step_with_batch_queue
 

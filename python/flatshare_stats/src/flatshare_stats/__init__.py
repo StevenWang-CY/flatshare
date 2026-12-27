@@ -21,7 +21,7 @@ from collections.abc import Collection, Iterable, Iterator, Mapping
 from typing import Any
 
 PERCENTILES = (10, 50, 90, 95, 99)
-"""Reported by :func:`summarize`; the SLOs are set at p95 (docs/SLO.md)."""
+"""Reported by :func:`summarize`; the latency objectives are set at p95."""
 
 
 def quantiles(samples: Iterable[float], n: int = 100) -> list[float]:
@@ -74,8 +74,8 @@ def v2v_samples(turns: Iterable[Mapping[str, Any]], timeout_ms: float) -> tuple[
 
 
 LONG_PAUSE_MS = 500.0
-"""A pause inside a reply longer than this is one a caller hears as the agent stopping (docs/SLO.md, pauses inside a
-reply): :func:`replies` counts the replies with one."""
+"""A pause inside a reply longer than this is one a caller hears as the agent stopping: :func:`replies` counts the
+replies with one."""
 QUIET_MS = 1000.0
 """The quiet that ended a reply when the callers read no agent state (``flatshare-voice bots``' QUIET_S): a pause of
 this length or more ended such a reply early, and :func:`replies` counts the replies with one."""

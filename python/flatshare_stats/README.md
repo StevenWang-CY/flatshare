@@ -1,26 +1,12 @@
 # flatshare-stats
 
-The statistics Flatshare's measurements publish, each defined once and with the standard library only, for a reader
-who checks how a published number was computed:
+The statistics that Flatshare publishes, each defined once, with the standard library only.
 
 | Function | What it gives |
 |---|---|
-| `quantiles(samples, n=100)` | The cut points by the inclusive method, linear between the closest ranks, as numpy's `percentile` and flatshare-sim's: every percentile the repository publishes |
-| `summarize(values)` | Count, mean, p10, p50, p90, p95 and p99, to a hundredth: the bench's probes and E2's records |
-| `percentiles(samples, censored=0)` | Count, p50, p95 and p99 of voice-to-voice samples, to a tenth of a millisecond, with the censored samples' count: the callers' summary and E2's report |
-| `v2v_samples(turns, timeout_ms)` | The voice-to-voice samples of the callers' turn lines: each reply and the reply to an interruption, one that never came censored at the reply timeout |
-| `replies(turns, quiet_ms=1000)` | The replies the callers heard to their end, from the same lines (note 1): the callers' summary and the soak's |
-| `metric_samples(exposition, names=None)` | Every sample of a Prometheus text exposition, as `(name, labels, value)`, or with `names` only those metrics' samples, parsing no other line |
-
-1. `replies` gives how many ended by the agent's state, their audio's length, those with a pause, one over 500 ms and
-   one of `quiet_ms` or more, the longest pause's percentiles and the concealed share.
-
-The benchmark tools, voice worker and scheduler probes import this package. The simulator's calibration script
-loads it from the source checkout. [Python package guide](../README.md)
-
-## Tests
-
-`tests/test_stats.py`, which `make test-python` runs, checks the percentiles against linear interpolation between
-ranks over random samples, and that they differ from the exclusive method's. It also covers a single sample and none,
-the summaries' rounding and censored counts, and the V2V samples of barge-ins and of replies that never came. The
-replies' pauses and receiver counts, and the samples of an exposition or of the metrics a reader names, complete it.
+| `quantiles(samples, n=100)` | Percentiles by linear interpolation between the closest ranks, as numpy's default |
+| `summarize(values)` | Count, mean, p10, p50, p90, p95 and p99 |
+| `percentiles(samples, censored=0)` | Count, p50, p95 and p99 of voice-to-voice samples, with how many are censored |
+| `v2v_samples(turns, timeout_ms)` | The voice-to-voice samples of the callers' turns, a reply that never came counted at the timeout |
+| `replies(turns, quiet_ms=1000)` | How the replies ended, how long they were, and their pauses |
+| `metric_samples(exposition, names=None)` | The samples of a Prometheus exposition |
