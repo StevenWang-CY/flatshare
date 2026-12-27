@@ -1,0 +1,14 @@
+# A gateway that lets one agents' request in at a time.
+label = "Gateway, one agents' request"
+
+[voice]
+warmup_turns = 1
+
+[agents]
+sessions = 24
+data = "weka-x32-long"
+
+[gateway.admission]
+policy = "static-cap"
+background_max_in_flight = 1
+queue_timeout_s = 240

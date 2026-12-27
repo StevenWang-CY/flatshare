@@ -1,16 +1,11 @@
-"""The A100 run's probe results (benchmarks/a100/probes.sh): what probe.py and tail.py print, read back.
+"""Read back what the probes of benchmarks/a100/probes.sh printed.
 
-    python3 probe_results.py table [RUNS]           every probe run as a Markdown table
-    python3 probe_results.py pick-stock [RUNS] [--cap TOKENS]
+    python3 probe_results.py table [RUNS]                        every run as a Markdown table
+    python3 probe_results.py pick-stock [RUNS] [--cap TOKENS]    vLLM's best step cap on this card
 
-RUNS is the probe blocks' directory (default ~/flatshare/runs/a100: block1, block2, block3 with one NAME.txt a run).
-`pick-stock` picks the A100's best stock step cap by P-1's rule (tuned vLLM's, run.sh, the optional arms): of the stock
-step-cap settings blocks 1 and 2 ran, 512/256 (frozen), 2,048/0 and the time-equivalent cap, the one whose tail runs
-gave the calls the lowest first-token p95, the median of its runs; it prints the setting's name and its engine flags on
-one line, and the table on stderr. A percentile set by a turn that failed (printed with ≥) counts at its value, as
-E2's report censors one.
-
-Standard library only.
+RUNS is the directory of block1, block2 and block3, ~/flatshare/runs/a100 by default. `pick-stock` compares the step caps
+that vLLM ran without the rules (512/256, 2,048/0 and --cap) by the calls' first-token p95 in the tail runs, the median of
+each cap's runs, and prints the best one with its engine flags. A failed turn counts at its timeout, printed with ≥.
 """
 
 from __future__ import annotations
@@ -49,7 +44,7 @@ STOCK = (
         ("--max-num-batched-tokens", "2048", "--long-prefill-token-threshold", "0"),
     ),
 )
-"""The stock settings blocks 1 and 2 ran before the time-equivalent cap: name, block, run prefix, engine flags."""
+"""The step caps blocks 1 and 2 ran before --cap: name, block, run prefix, engine flags."""
 
 
 def spread(text: str) -> dict[str, tuple[int, bool]]:
@@ -224,10 +219,10 @@ def main(argv: list[str] | None = None) -> int:
     default = Path.home() / "flatshare" / "runs" / "a100"
     p = commands.add_parser("table", help="every probe run as a Markdown table")
     p.add_argument("runs", type=Path, nargs="?", default=default)
-    p = commands.add_parser("pick-stock", help="the best stock step cap by P-1's rule")
+    p = commands.add_parser("pick-stock", help="vLLM's best step cap")
     p.add_argument("runs", type=Path, nargs="?", default=default)
     p.add_argument(
-        "--cap", type=int, default=1536, help="block 2's time-equivalent cap (default %(default)s)"
+        "--cap", type=int, default=1536, help="block 2's second step cap (default %(default)s)"
     )
     args = parser.parse_args(argv)
     try:

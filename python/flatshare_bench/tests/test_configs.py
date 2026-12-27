@@ -1,3 +1,5 @@
+"""AIPerf's configuration of the agents, as AIPerf reads it."""
+
 from __future__ import annotations
 
 from pathlib import Path
@@ -32,16 +34,12 @@ def test_agentic_replay_template_overrides(tmp_path, monkeypatch):
     monkeypatch.setenv("FLATSHARE_BENCH_URL", "http://127.0.0.1:18000/v1/chat/completions")
     monkeypatch.setenv("FLATSHARE_BENCH_SESSIONS", "8")
     monkeypatch.setenv("FLATSHARE_BENCH_DURATION", "60")
-    monkeypatch.setenv("FLATSHARE_BENCH_RAW", "true")
-    monkeypatch.setenv("FLATSHARE_BENCH_BURST_STARTS", "false")
     monkeypatch.setenv("FLATSHARE_BENCH_GRACE", "15")
     benchmark = load_config(CONFIGS / "agentic_replay.yaml").benchmark
 
     assert benchmark.endpoint.urls == ["http://127.0.0.1:18000/v1/chat/completions"]
     phase = benchmark.phases[0]
     assert (phase.concurrency, phase.duration, phase.grace_period) == (8, 60, 15)
-    assert phase.burst_phase_starts is False
-    assert benchmark.artifacts.raw is True
 
 
 def test_env_file_enables_the_dataset_cache():

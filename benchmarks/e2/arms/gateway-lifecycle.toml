@@ -1,0 +1,15 @@
+# Flatshare's first design: a gateway that follows each call and holds the agents' requests back before a turn.
+label = "Gateway, by the course of the call"
+
+[voice]
+warmup_turns = 1
+
+[agents]
+sessions = 24
+data = "weka-x32-long"
+
+[gateway.admission]
+policy = "lifecycle"
+headroom_tokens = 1024
+critical_prefill_budget_ms = 150
+degrade_max_tokens = 16

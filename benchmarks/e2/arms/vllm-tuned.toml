@@ -1,0 +1,9 @@
+# The baseline: vLLM as deploy/phastform/engine.yaml sets it, with the step cap that served the calls best.
+label = "vLLM (tuned)"
+
+[voice]
+warmup_turns = 1
+
+[agents]
+sessions = 24
+data = "weka-x32-long"

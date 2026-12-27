@@ -1,0 +1,9 @@
+# The baseline beside two agent sessions, the most that keep the late replies under 5%.
+label = "vLLM (tuned), 2 sessions"
+
+[voice]
+warmup_turns = 1
+
+[agents]
+sessions = 2
+data = "weka-x32-long"

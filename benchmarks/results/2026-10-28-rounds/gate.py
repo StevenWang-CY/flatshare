@@ -1,5 +1,4 @@
-"""The two-card comparison's verdict (benchmarks/quality/RESOURCE-GATE.md) and the sweep's confirmation, from the
-rounds' records (rg-r1 to rg-r5).
+"""The two-card comparison's verdict and the sweep's confirmation, from the rounds' records (rg-r1 to rg-r5).
 
 The gate, as fixed before the rounds ran:
 

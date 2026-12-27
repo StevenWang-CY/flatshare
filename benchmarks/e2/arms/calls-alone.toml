@@ -1,0 +1,5 @@
+# The calls with the GPU to themselves. Their p95 plus 250 ms is the latency objective.
+label = "Calls alone"
+
+[voice]
+warmup_turns = 1

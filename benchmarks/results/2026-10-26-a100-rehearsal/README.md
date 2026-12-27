@@ -1,8 +1,7 @@
 # The release's A100 kit, rehearsed on the box (2026-10-26)
 
-The records of a second rehearsal, of the release's kit on Phastform,
-the box's RTX 5060 Ti host, standing in for the A100's: every step from `deploy/a100/push.sh` to `make reproduce-a100`
-in one pass, under flatshare-svc in a home of its own beside the box's deployment, which the rehearsal left as it found
+The records of a second rehearsal, of the release's kit on Phastform, the box's RTX 5060 Ti host, standing in for the
+A100's: every step from `deploy/a100/push.sh` to `make reproduce-a100` (a target of v1) in one pass, under flatshare-svc in a home of its own beside the box's deployment, which the rehearsal left as it found
 it (`cleanup`: 253,381 lines of units and files alike). The home was new, so every cache the kit fills started empty:
 the venvs, the compile and JIT caches, the gateway's build. The models were read from the box's hub cache, offline,
 where the A100's first stage downloads them. The node was rendered from the A100's profile (`a100-40gb`) with

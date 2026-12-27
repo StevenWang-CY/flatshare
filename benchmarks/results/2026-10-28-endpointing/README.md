@@ -5,14 +5,14 @@ Most of a voice turn's floor on this box is endpointing: the voice agent ends a 
 0.55 s and 0.5 s by default. A shorter setting answers sooner, and takes a pause inside a line for its end more often.
 These records measure both, for the synthetic callers every E2 point uses.
 
-<!-- summary.py -->
+<!-- table.py -->
 | VAD silence, s | Endpointing delay, s | Turns (failed) | V2V p50 / p95, ms | Endpointing p50 / p95, ms | Lines answered before they ended |
 |---:|---:|---:|---:|---:|---|
 | 0.55 | 0.5 | 40 (0) | 1,612 / 1,764 | 747 / 765 | 0 |
 | 0.55 | 0.2 | 40 (0) | 1,644 / 1,825 | 753 / 774 | 0 |
 | 0.4 | 0.3 | 40 (0) | 1,446 / 1,558 | 587 / 605 | 1: turn-22 |
 | 0.3 | 0.2 | 40 (0) | 1,346 / 1,502 | 492 / 510 | 1: turn-22 |
-<!-- /summary.py -->
+<!-- /table.py -->
 
 The endpointing column is the worker's own time from the end of speech to its end-of-turn decision (its turn lines'
 `end_of_turn_ms`); the last column names the lines whose answer began before they had ended (the caller's
@@ -38,7 +38,7 @@ The endpointing column is the worker's own time from the end of speech to its en
 
 | | |
 |---|---|
-| The sweep | [`benchmarks/voice/endpointing_sweep.sh`](../../voice/endpointing_sweep.sh), four settings on 2026-10-28 from 13:29 to 14:04 UTC, with cyan and Phastform at v1.6-15-ga31eab2 (each `setting.json` names the release, a31eab26ca5d) |
+| The sweep | [`benchmarks/voice/endpointing_sweep.sh`](https://github.com/StevenWang-CY/flatshare/blob/v1.28/benchmarks/voice/endpointing_sweep.sh) of v1.28, four settings on 2026-10-28 from 13:29 to 14:04 UTC, with cyan and Phastform at v1.6-15-ga31eab2 (each `setting.json` names the release, a31eab26ca5d) |
 | Each setting | The voice worker restarted with `FLATSHARE_VAD_MIN_SILENCE` and `FLATSHARE_ENDPOINTING_MIN_DELAY` set, in bench mode with E2's fixed endpointing; one caller then played every line of the caller corpus once, in order: 40 lines after a warm-up turn, with no interruptions, voice alone on Phastform's serving profile |
 
 ## Files
@@ -50,7 +50,5 @@ The endpointing column is the worker's own time from the end of speech to its en
 | `silence-S-delay-D/voice-worker.log` | The worker's journal while the caller ran |
 | `sweep.log` | The sweep's own log |
 
-[`endpointing_summary.py`](../../voice/endpointing_summary.py) gives the table from these records (`cd python/flatshare_bench && uv run
-python ../../benchmarks/voice/endpointing_summary.py ../../benchmarks/results/2026-10-28-endpointing`), and
-`python/flatshare_bench/tests/test_endpointing_record.py` fails while this README's table is not what it gives. Home
-directories are written as `~`.
+[`table.py`](table.py) gives the table from these records (`cd python/flatshare_bench && uv run python
+../../benchmarks/results/2026-10-28-endpointing/table.py`). Home directories are written as `~`.

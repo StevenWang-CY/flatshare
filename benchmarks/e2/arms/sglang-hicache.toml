@@ -1,0 +1,20 @@
+# SGLang with its host tier as well, four times the KV cache and written through.
+label = "SGLang with HiCache"
+
+[voice]
+warmup_turns = 1
+
+[agents]
+sessions = 24
+data = "weka-x32-long"
+
+[gateway]
+upstream_priority = ["body"]
+
+[engine]
+variant = "sglang"
+flags = [
+  "--enable-hierarchical-cache",
+  "--hicache-ratio", "4",
+  "--hicache-write-policy", "write_through",
+]

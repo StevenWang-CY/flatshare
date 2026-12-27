@@ -1,0 +1,12 @@
+# vLLM's pull request #54530, which preempts for a waiting request when the number of running ones is the limit.
+label = "vLLM #54530, at most 12 running requests"
+
+[voice]
+warmup_turns = 1
+
+[agents]
+sessions = 24
+data = "weka-x32-long"
+
+[engine]
+variant = "pr54530"

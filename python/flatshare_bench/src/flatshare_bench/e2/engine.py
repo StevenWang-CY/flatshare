@@ -1,9 +1,9 @@
-"""The engine a point runs on, checked before anything starts (:mod:`.run`): its own account of
-itself, from its ``/server_info`` (:func:`describe_engine`; on vLLM a development route, which the
-measurement drop-in serves), held against the command line that ``variant.sh use`` gives it
-(:func:`check_engine`): the GPU node's engine.yaml by its hardware profile (:func:`profile_flags`),
-then the variant's flags (:func:`variant_flags`) and the arm's. A point empties the engine's prefix
-cache before it starts (:func:`reset_prefix_cache`).
+"""The engine a run measures: what it says of itself (:func:`describe_engine`), and the check that it is the one the
+file asks for (:func:`check_engine`).
+
+vLLM answers ``/server_info`` with its whole configuration. The check builds the command line that the GPU node's
+engine.yaml, the engine variant and the file make together, and compares each of its flags with that answer, so that a
+run never measures an engine an earlier run left behind.
 """
 
 from __future__ import annotations
@@ -20,51 +20,21 @@ import httpx
 
 from flatshare_bench.e2.arm import E2Error, Engine, flag_values
 from flatshare_bench.e2.record import model_id
-from flatshare_bench.e2.wait import until
-from flatshare_bench.kv_metrics import fetch
+from flatshare_bench.e2.tools import until
 from flatshare_bench.tiers import pool_tokens
-from flatshare_bench.transport import client
+from flatshare_bench.transport import client, fetch
 
-VARIANTS = Path(__file__).resolve().parents[5] / "deploy" / "phastform" / "variants"
-"""The GPU node's engine variants, from the package's source tree (``uv sync`` installs it editable):
-what each adds to the engine's command line, which the engine check expects."""
-PROFILES = Path(__file__).resolve().parents[5] / "deploy" / "profiles"
-"""The GPU nodes' hardware profiles (deploy/profile.py renders a node's deployment from one), from the
-same source tree: the model and the scheduler settings a node's engine.yaml gives its engine, which
-the engine check expects."""
-
+DEPLOY = Path(__file__).resolve().parents[5] / "deploy"
+"""The deployment's files, in the source tree that the package is installed from as editable."""
+VARIANTS = DEPLOY / "phastform" / "variants"
+PROFILES = DEPLOY / "profiles"
 SGLANG = "sglang"
-"""The one engine variant that serves SGLang; every other variant serves vLLM."""
-
-
-@dataclass(frozen=True)
-class EngineInfo:
-    """The engine's own account of itself, from its ``/server_info``."""
-
-    server: str
-    """``vllm`` or ``sglang``."""
-    version: str | None
-    pool_tokens: int | None
-    """The GPU KV pool in tokens."""
-    settings: Mapping[str, Any]
-    """Settings by option name: vLLM's scheduler and cache configuration, SGLang's server arguments."""
-    config: Mapping[str, Any]
-    """The whole configuration, for engine.json."""
-
-
+"""The one variant that serves SGLang; every other one serves vLLM."""
 SETTING_NAMES = {"--scheduling-policy": "policy", "--kv-cache-memory": "kv_cache_memory_bytes"}
-"""vLLM flags whose setting has another name; any other ``--a-flag`` sets ``a_flag``."""
-
-FROZEN = (
-    "--scheduling-policy", "priority",
-    "--max-num-batched-tokens", "512",
-    "--long-prefill-token-threshold", "256",
-)  # fmt: skip
-"""The scheduler settings of deploy/phastform/engine.yaml that E2's arms change (a test keeps the two
-equal). A vLLM point expects them wherever its flags say nothing else, so it cannot run on what an
-earlier point left on the box."""
-
-
+"""vLLM's flags whose setting has another name; any other ``--a-flag`` sets ``a_flag``."""
+SCHEDULER = "--scheduler-cls"
+ADDITIONAL = "--additional-config."
+"""vLLM's flags that set one key of ``additional_config``, where the rules for voice take their settings."""
 MEASURE = (
     "vLLM serves /server_info and the cache resets only in its development mode, which the measurement "
     "drop-in sets (deploy/phastform/variant.sh measure on) beside any variant but the serving one, "
@@ -72,9 +42,49 @@ MEASURE = (
 )
 
 
+@dataclass(frozen=True)
+class EngineInfo:
+    """An engine's own account of itself."""
+
+    server: str
+    """``vllm`` or ``sglang``."""
+    version: str | None
+    pool_tokens: int | None
+    """The GPU KV pool in tokens."""
+    settings: Mapping[str, Any]
+    """Its settings by name: vLLM's of the cache, the scheduler, the kernels and the model, SGLang's arguments."""
+    config: Mapping[str, Any]
+    """Its whole configuration, for engine.json."""
+
+
+def describe_engine(engine: str) -> EngineInfo:
+    """What the engine at the address ``engine`` says of itself."""
+    info = _get_json(engine, "/server_info", params={"config_format": "json"}, missing=MEASURE)
+    if "vllm_config" in info:
+        config = info["vllm_config"]
+        model = config.get("model_config") or {}
+        name, revision = model_id(model.get("model"), model.get("revision"))
+        settings = {
+            **config.get("cache_config", {}),
+            **config.get("scheduler_config", {}),
+            **(config.get("kernel_config") or {}),
+        }
+        named = {"model": name, "revision": revision, "max_model_len": model.get("max_model_len")}
+        settings |= {key: value for key, value in named.items() if value is not None}
+        version = _get_json(engine, "/version").get("version")
+        return EngineInfo("vllm", version, pool_tokens(fetch(engine)), settings, config)
+    if "internal_states" in info:
+        config = {k: v for k, v in info.items() if k != "internal_states"}
+        pool = info.get("max_total_num_tokens")
+        return EngineInfo(SGLANG, info.get("version"), pool, config, config)
+    raise E2Error(f"{engine}: /server_info is neither vLLM's nor SGLang's")
+
+
+# The command line that a run expects
+
+
 def load_profile(name: str, profiles: Path = PROFILES) -> dict[str, Any]:
-    """A hardware profile, its base's values under its own where its [profile] table names a base, as
-    deploy/profile.py loads it."""
+    """A GPU node's hardware profile, over the one it names as its base, as deploy/profile.py loads it."""
     path = profiles / f"{name}.toml"
     if not path.is_file():
         raise E2Error(f"no hardware profile {name} in {profiles}")
@@ -89,13 +99,12 @@ def load_profile(name: str, profiles: Path = PROFILES) -> dict[str, Any]:
 
 
 def profile_flags(name: str, profiles: Path = PROFILES) -> tuple[str, ...]:
-    """The flags a GPU node's engine.yaml amounts to, by its hardware profile, among those the engine
-    reports: FROZEN's scheduler settings as the profile sets them, and its model, revision and context.
-    A vLLM point expects them wherever its flags say nothing else."""
+    """The flags that a GPU node's engine.yaml amounts to, by its hardware profile: the scheduler's settings and the
+    model."""
     profile = load_profile(name, profiles)
     model, engine = profile["model"], profile["engine"]
     return (
-        "--scheduling-policy", "priority",  # engine.yaml's for every profile (deploy/templates)
+        "--scheduling-policy", "priority",
         "--max-num-batched-tokens", str(engine["max_num_batched_tokens"]),
         "--long-prefill-token-threshold", str(engine["long_prefill_token_threshold"]),
         "--model", model["name"],
@@ -104,58 +113,17 @@ def profile_flags(name: str, profiles: Path = PROFILES) -> tuple[str, ...]:
     )  # fmt: skip
 
 
-def describe_engine(engine: str) -> EngineInfo:
-    """The engine at the address ``engine``: vLLM (whose ``/server_info`` needs its development mode, from
-    the measurement drop-in) or SGLang. A vLLM engine's settings are its cache, scheduler and kernel
-    configuration's, and its model, revision and context."""
-    info = _get_json(engine, "/server_info", params={"config_format": "json"}, missing=MEASURE)
-    if "vllm_config" in info:
-        config = info["vllm_config"]
-        model = config.get("model_config") or {}
-        name, revision = model_id(model)
-        settings = {
-            **config.get("cache_config", {}),
-            **config.get("scheduler_config", {}),
-            **(config.get("kernel_config") or {}),
-            **{
-                key: value
-                for key, value in (
-                    ("model", name),
-                    ("revision", revision),
-                    ("max_model_len", model.get("max_model_len")),
-                )
-                if value is not None
-            },
-        }
-        version = _get_json(engine, "/version").get("version")
-        return EngineInfo("vllm", version, pool_tokens(fetch(engine)), settings, config)
-    if "internal_states" in info:
-        config = {k: v for k, v in info.items() if k != "internal_states"}
-        return EngineInfo(
-            SGLANG, info.get("version"), info.get("max_total_num_tokens"), config, config
-        )
-    raise E2Error(f"{engine}: /server_info is neither vLLM's nor SGLang's")
-
-
-SCHEDULER = "--scheduler-cls"
-ADDITIONAL = "--additional-config."
-"""vLLM's flags that name the scheduler class and set one key of ``additional_config`` (make-room's
-switches, ``--additional-config.make_room.reserve_tokens 0``)."""
-
-
 def variant_flags(variant: str, variants: Path = VARIANTS) -> tuple[str, ...]:
-    """The engine flags a variant gives its engine (frozen: none): those of the command its
-    flatshare-engine.conf starts (the last ``ExecStart=``), from its first flag on, without ``--config`` (the
-    frozen box's engine.yaml, whose settings FROZEN has), ``--uds`` (the engine's socket: its transport,
-    not one of its settings) and ``$FLATSHARE_ENGINE_FLAGS``, where ``variant.sh use`` puts the arm's flags,
-    after the variant's."""
+    """The flags of a variant's command, the last ``ExecStart=`` of its drop-in; none for ``frozen``. ``--config``
+    names engine.yaml and ``--uds`` the engine's socket, which are no settings, and ``variant.sh use`` puts the
+    file's flags in place of ``$FLATSHARE_ENGINE_FLAGS``."""
     if variant == "frozen":
         return ()
     if not (variants / variant).is_dir():
         raise E2Error(f"no engine variant {variant} in {variants}")
     conf = variants / variant / "flatshare-engine.conf"
     if not conf.exists():
-        return ()  # a variant that leaves the engine's command line alone (mps)
+        return ()  # a variant that leaves the engine's command line alone
     # systemd joins a line that ends in a backslash with the next one.
     lines = conf.read_text().replace("\\\n", " ").splitlines()
     starts = [line.partition("=")[2] for line in lines if line.startswith("ExecStart=")]
@@ -170,65 +138,71 @@ def variant_flags(variant: str, variants: Path = VARIANTS) -> tuple[str, ...]:
     return tuple(flags)
 
 
+# The check
+
+
 def check_engine(
-    engine: Engine, info: EngineInfo, variants: Path = VARIANTS, base: Sequence[str] = FROZEN
+    engine: Engine, info: EngineInfo, base: Sequence[str], variants: Path = VARIANTS
 ) -> dict[str, list[str]]:
-    """Check the arm's engine against what the engine reports. The point expects the engine's command
-    line as ``variant.sh use`` makes it: on vLLM ``base``, the node's engine.yaml (the frozen box's
-    scheduler settings, or :func:`profile_flags`), then the variant's flags (:func:`variant_flags`),
-    then the arm's, the last of a repeated flag winning. Each flag's setting must match; on vLLM the
-    scheduler class (``scheduler_cls``) must be the one
-    ``--scheduler-cls`` names, vLLM's own without it, and ``additional_config`` must be exactly what the
-    ``--additional-config.KEY`` flags build, so that frozen, make-room and pr54530 engines, and
-    make-room with another switch, cannot pass for one another. A flag whose setting the engine does
-    not report is listed as unchecked."""
-    expected = SGLANG if engine.variant == SGLANG else "vllm"
+    """Check that the engine runs the command line of ``base``, the node's own flags, then the variant's, then the
+    file's, where the last of a repeated flag wins. Returns the flags checked, and those unchecked because the engine
+    does not report their setting."""
+    vllm = engine.variant != SGLANG
+    expected = "vllm" if vllm else SGLANG
     switch = f"switch it with deploy/phastform/variant.sh use {engine}"
     if info.server != expected:
         raise E2Error(f"the engine is {info.server}, the arm file needs {expected}: {switch}")
     wanted = flag_values(variant_flags(engine.variant, variants)) | flag_values(engine.flags)
-    if expected == "vllm":
+    if vllm:
         wanted = flag_values(base) | wanted
     checked, unchecked = [], []
     for flag, value in wanted.items():
-        if expected == "vllm" and (flag == SCHEDULER or flag.startswith(ADDITIONAL)):
-            continue  # checked as a whole below
+        if vllm and (flag == SCHEDULER or flag.startswith(ADDITIONAL)):
+            continue
         key = SETTING_NAMES.get(flag, flag.removeprefix("--").replace("-", "_"))
         if key not in info.settings:
             unchecked.append(flag)
         elif _same(info.settings[key], value):
             checked.append(flag)
         else:
-            reported = info.settings[key]
             raise E2Error(
-                f"the engine runs {key} = {reported!r}, the point needs {flag} {value}: {switch}"
+                f"the engine runs {key} = {info.settings[key]!r}, the point needs {flag} {value}: {switch}"
             )
-    if expected == "vllm":
-        scheduler = [SCHEDULER] if SCHEDULER in wanted else []
-        if "scheduler_cls" not in info.settings:
-            unchecked += scheduler
-        elif info.settings["scheduler_cls"] != wanted.get(SCHEDULER):
-            needs = f"{SCHEDULER} {wanted[SCHEDULER]}" if scheduler else "vLLM's own scheduler"
-            raise E2Error(
-                f"the engine runs scheduler_cls = {info.settings['scheduler_cls']!r}, the point "
-                f"needs {needs}: {switch}"
-            )
-        else:
-            checked += scheduler
-        additional = [flag for flag in wanted if flag.startswith(ADDITIONAL)]
-        if not isinstance(info.config.get("additional_config"), Mapping):
-            unchecked += additional
-        else:
-            built = _additional_config({flag: wanted[flag] for flag in additional})
-            if problem := _differs(info.config["additional_config"], built, ()):
+    if vllm:
+        # Each as a whole, so that an engine with a scheduler or a setting too many does not pass either.
+        for part in (_scheduler, _additional):
+            flags, reported, problem = part(info, wanted)
+            if problem:
                 raise E2Error(f"{problem}: {switch}")
-            checked += additional
+            (checked if reported else unchecked).extend(flags)
     return {"checked": checked, "unchecked": unchecked}
 
 
+def _scheduler(info: EngineInfo, wanted: Mapping[str, str]) -> tuple[list[str], bool, str]:
+    """The flag that names the scheduler class, whether the engine reports its own, and what is wrong with it."""
+    flags = [SCHEDULER] if SCHEDULER in wanted else []
+    if "scheduler_cls" not in info.settings:
+        return flags, False, ""
+    runs = info.settings["scheduler_cls"]
+    if runs == wanted.get(SCHEDULER):
+        return flags, True, ""
+    needs = f"{SCHEDULER} {wanted[SCHEDULER]}" if flags else "vLLM's own scheduler"
+    return flags, True, f"the engine runs scheduler_cls = {runs!r}, the point needs {needs}"
+
+
+def _additional(info: EngineInfo, wanted: Mapping[str, str]) -> tuple[list[str], bool, str]:
+    """The same of the flags that build ``additional_config``."""
+    flags = [flag for flag in wanted if flag.startswith(ADDITIONAL)]
+    reported = info.config.get("additional_config")
+    if not isinstance(reported, Mapping):
+        return flags, False, ""
+    built = _additional_config({flag: wanted[flag] for flag in flags})
+    return flags, True, _differs(reported, built, ())
+
+
 def _additional_config(flags: Mapping[str, str]) -> dict[str, Any]:
-    """The ``additional_config`` that ``--additional-config.KEY`` flags build: KEY's dots nest tables,
-    and each value stays the flag's text."""
+    """The ``additional_config`` that ``--additional-config.KEY VALUE`` flags build: KEY's dots nest tables, and each
+    value stays text."""
     config: dict[str, Any] = {}
     for flag, value in flags.items():
         *tables, key = flag.removeprefix(ADDITIONAL).split(".")
@@ -244,8 +218,7 @@ def _additional_config(flags: Mapping[str, str]) -> dict[str, Any]:
 
 
 def _differs(reported: Mapping[str, Any], built: Mapping[str, Any], path: tuple[str, ...]) -> str:
-    """Where the engine's ``additional_config`` (``reported``) is not the one the point's flags build,
-    said for ``e2 run``'s error; empty when it is."""
+    """Where the engine's ``additional_config`` is not the one the flags build, in words; empty when it is."""
     for key in [*built, *(key for key in reported if key not in built)]:
         name, flag = ".".join((*path, key)), ADDITIONAL + ".".join((*path, key))
         if key not in reported:
@@ -263,13 +236,14 @@ def _differs(reported: Mapping[str, Any], built: Mapping[str, Any], path: tuple[
 
 
 def _flag_line(flag: str, value: Any) -> str:
-    """A built ``additional_config`` value as the flags that set it."""
+    """The flags that set a value of ``additional_config``."""
     if not isinstance(value, dict):
         return f"{flag} {value}"
     return " ".join(_flag_line(f"{flag}.{key}", item) for key, item in value.items())
 
 
 def _same(reported: Any, text: str) -> bool:
+    """Whether a setting is what the flag's text says."""
     if isinstance(reported, bool):
         return text.lower() == str(reported).lower()
     if isinstance(reported, int | float):
@@ -280,9 +254,12 @@ def _same(reported: Any, text: str) -> bool:
     return str(reported) == text
 
 
+# The requests
+
+
 def reset_prefix_cache(engine: str, server: str, timeout: float = 120.0) -> None:
-    """Empty the prefix cache (and vLLM's CPU tier) of the engine at ``engine``. Both engines refuse
-    while requests run or KV transfers are in flight, so this retries."""
+    """Empty the engine's prefix cache, and vLLM's CPU tier. Both engines refuse while requests run or KV moves, so
+    this asks again until they do it."""
     path = "/reset_prefix_cache?reset_external=true" if server == "vllm" else "/flush_cache"
 
     def done() -> bool:
@@ -298,7 +275,7 @@ def reset_prefix_cache(engine: str, server: str, timeout: float = 120.0) -> None
 
 
 def _get_json(address: str, path: str, missing: str | None = None, **kwargs: Any) -> dict[str, Any]:
-    """The JSON of ``GET path`` from the server at ``address``; ``missing`` says why a 404 may come."""
+    """The JSON of ``GET path`` from the server at ``address``; ``missing`` says why it may be a 404."""
     try:
         with client(address, timeout=30) as http:
             response = http.get(path, **kwargs)

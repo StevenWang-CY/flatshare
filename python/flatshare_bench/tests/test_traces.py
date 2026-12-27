@@ -1,3 +1,5 @@
+"""Recorded sessions scaled to a small context, which keep every shared prefix."""
+
 from __future__ import annotations
 
 import copy
@@ -110,17 +112,6 @@ def test_corpus_from_jsonl_matches_corpus_from_directory(tmp_path):
     for name in ("trace-a.json", "trace-b.json"):
         assert (tmp_path / "a" / name).read_bytes() == (tmp_path / "b" / name).read_bytes()
     assert [t["id"] for t in iter_traces(tmp_path / "a")] == ["trace-a", "trace-b"]
-
-
-def test_corpus_subset_by_ids_and_limit(tmp_path):
-    jsonl = tmp_path / "traces.jsonl"
-    rows = [copy.deepcopy(RAW) | {"id": f"trace-{i}"} for i in range(5)]
-    jsonl.write_bytes(b"".join(orjson.dumps(r) + b"\n" for r in rows))
-
-    picked = scale_corpus(jsonl, tmp_path / "ids", 32, ids={"trace-1", "trace-3"})
-    assert picked.traces == 2
-    assert sorted(p.name for p in (tmp_path / "ids").iterdir()) == ["trace-1.json", "trace-3.json"]
-    assert scale_corpus(jsonl, tmp_path / "limit", 32, limit=3).traces == 3
 
 
 def test_rejects_trace_id_that_is_not_a_file_name(tmp_path):

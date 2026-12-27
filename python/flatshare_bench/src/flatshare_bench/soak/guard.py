@@ -1,24 +1,12 @@
-"""The soak's guard (:class:`Guard`): its load stops while another's process holds the GPU of a node it loads.
+"""The guard of the GPUs that a soak loads (:class:`Guard`): the load stops while another's process holds one.
 
-Each GPU node a soak loads is checked every minute by ``deploy/bin/node-report`` (:class:`NodeGuard`): the GPU's
-compute processes, each the box's own (a unit's cgroup, or flatshare-svc's mark) or another's (``gpu-guard --list``),
-and the user manager's journal lines about the node's flatshare units since the check before, which the soak keeps
-with cyan's. By the node's method:
+Each GPU node is checked by ``deploy/bin/node-report``, which lists the GPU's processes, each as the service's own or
+another's, and gives the journal's new lines about the node's units (:class:`NodeGuard`). It runs on this host for its
+own GPU (``local``), or over SSH at the target of the node's tunnel (``ssh``) or at ``ssh:TARGET``, with a key that may
+run nothing else there (``deploy/authorize-guard.sh``).
 
-- ``ssh``, a GPU node of its own as cyan's are: over SSH with the guard key, ``~/.ssh/flatshare_guard_ed25519``, which
-  ``deploy/authorize-guard.sh`` lets run node-report and nothing else, at the target the node's tunnel names
-  (``FLATSHARE_TUNNEL_TARGET`` in ``~/.config/flatshare/tunnel-NODE.env``), or at ``ssh:TARGET``;
-- ``local``: this host's own GPU (a single host), with the deployed node-report;
-- ``off``: not checked, which the record says.
-
-A check is ``clear``, ``taken`` (another's process holds the GPU: its pid, whose it is, its memory and name) or
-``blind`` (the check did not run to its end, or nvidia-smi could not list the processes). A soak starts only with
-every node clear. It pauses its load when a node is taken, or blind for ``blind_after`` checks in a row, as gpu-guard
-refuses to start a unit when it cannot tell, and resumes once every node has been clear for ``clear_s``. The gateway
-places the calls and the agents' sessions, so a soak cannot keep its load off one node: a pause stops all of it.
-
-A process's owner is recorded as ``self`` (the soak's own user) or ``another``, never by name, and an SSH error names
-the node in place of its target, so that a record says whose work it met and nothing of who or where.
+The gateway places the calls and the sessions, so a soak cannot keep its load off one node: a pause stops all of it.
+What is kept says whether a process is this user's or another's, never whose, and names a node in place of its target.
 """
 
 from __future__ import annotations
@@ -33,16 +21,15 @@ from pathlib import Path
 from typing import Any
 
 from flatshare_bench.e2.arm import E2Error
-from flatshare_bench.e2.cyan import Host, read_env
+from flatshare_bench.e2.host import Host, read_env
 
 METHODS = ("ssh", "local", "off")
 CHECK_TIMEOUT_S = 30.0
-"""The longest a check may take: an SSH connection (10 s at most to connect), nvidia-smi and the journal."""
+"""The longest a check may take: the SSH connection, nvidia-smi and the journal."""
 OVERLAP_S = 5.0
-"""How far back of the last check a check asks the node's journal from, against the hosts' clocks differing: a line
-read twice is kept once (:class:`~flatshare_bench.soak.run.Soak`)."""
+"""How far back of the last check a check asks the node's journal from, since the hosts' clocks may differ."""
 GUARD_KEY = Path(".ssh") / "flatshare_guard_ed25519"
-"""The guard key under the home directory, which deploy/authorize-guard.sh makes and authorizes on each node."""
+"""The guard's SSH key under the home directory (deploy/authorize-guard.sh)."""
 SSH_OPTIONS = (
     "-T",
     "-o", "BatchMode=yes",
@@ -51,32 +38,28 @@ SSH_OPTIONS = (
     "-o", "StrictHostKeyChecking=accept-new",
     "-o", "LogLevel=ERROR",
 )  # fmt: skip
-"""As the tunnel's (deploy/bin/flatshare-tunnel): no prompt, the guard key alone, a bounded connect."""
 CLEAR_S = 300.0
-"""How long every node must stay clear before a paused soak loads them again."""
+"""How long every GPU must stay clear before a paused load resumes."""
 BLIND_AFTER = 3
-"""Checks in a row that cannot tell before the soak pauses, as gpu-guard refuses when it cannot tell."""
+"""How many checks in a row may fail to tell before the load pauses."""
 
 
 @dataclass(frozen=True)
 class Check:
-    """One check of a node's GPU."""
+    """One check of a node's GPU: ``clear``, ``taken`` by another's process, or ``blind`` when it could not tell."""
 
     node: str
     verdict: str
-    """``clear``, ``taken`` or ``blind``."""
     at: float
     processes: tuple[Mapping[str, Any], ...] = ()
-    """Each compute process: ``whose`` (ours or other), ``pid``, ``owner`` (self or another), ``memory_mib``, ``name``."""
+    """The GPU's processes: ``whose`` (ours or other), ``pid``, ``owner`` (self or another), ``memory_mib``, ``name``."""
     error: str | None = None
     journal: tuple[Mapping[str, Any], ...] = ()
-    """The user manager's lines about the node's flatshare units since the check before: ``at``, ``unit``,
-    ``message``, and a failure's ``own_lines``."""
-
-    def others(self) -> list[Mapping[str, Any]]:
-        return [p for p in self.processes if p.get("whose") == "other"]
+    """The journal's lines about the node's units since the check before: ``at``, ``unit``, ``message``, and for a
+    failure the unit's ``own_lines``."""
 
     def record(self) -> dict[str, Any]:
+        """The check's line of guard.jsonl."""
         found: dict[str, Any] = {
             "node": self.node,
             "verdict": self.verdict,
@@ -88,33 +71,29 @@ class Check:
             found["error"] = self.error
         return found
 
-    def describe(self) -> str:
-        if self.verdict == "taken":
-            return ", ".join(
-                f"pid {p['pid']} ({p['owner']}'s {p['name']}, {p['memory_mib']} MiB)"
-                for p in self.others()
-            )
-        return self.error or self.verdict
+    def others(self) -> str:
+        """The other processes on the GPU, as text."""
+        return ", ".join(
+            f"pid {p['pid']} ({p['owner']}'s {p['name']}, {p['memory_mib']} MiB)"
+            for p in self.processes
+            if p["whose"] == "other"
+        )
 
 
 def parse_list(text: str, me: str) -> tuple[dict[str, Any], ...]:
-    """The processes of ``gpu-guard --list``'s output, a tab-separated line each, the owner as ``self`` when it is
-    ``me`` and ``another`` otherwise; lines of any other shape are left out."""
+    """The processes that ``gpu-guard --list`` printed, one a line, tab-separated; ``me`` is this user's name."""
+
+    def number(cell: str) -> int | str:
+        return int(cell) if cell.isdigit() else cell
+
     found = []
     for line in text.splitlines():
         fields = line.split("\t")
-        if len(fields) != 5 or fields[0] not in ("ours", "other"):
-            continue
-        whose, pid, owner, memory, name = fields
-        found.append(
-            {
-                "whose": whose,
-                "pid": int(pid) if pid.isdigit() else pid,
-                "owner": "self" if owner == me else "another",
-                "memory_mib": int(memory) if memory.isdigit() else memory,
-                "name": name,
-            }
-        )
+        if len(fields) == 5 and fields[0] in ("ours", "other"):
+            whose, pid, owner, memory, name = fields
+            process = {"whose": whose, "pid": number(pid)}
+            process["owner"] = "self" if owner == me else "another"
+            found.append(process | {"memory_mib": number(memory), "name": name})
     return tuple(found)
 
 
@@ -123,28 +102,29 @@ Runner = Callable[..., subprocess.CompletedProcess[str]]
 
 @dataclass
 class NodeGuard:
-    """How one node's GPU is checked: ``command`` runs node-report there (None: ``off``). ``hidden`` are strings
-    a check's error must not carry (the SSH target), each written as the node's name."""
+    """How one node's GPU is checked. ``command`` runs node-report there, or is None where the guard is off."""
 
     node: str
     method: str
     command: Sequence[str] | None
     hidden: tuple[str, ...] = ()
+    """What nothing kept may carry, the SSH target: the node's name takes its place."""
     run: Runner = field(default=subprocess.run, repr=False)
     me: str = field(default_factory=getpass.getuser, repr=False)
     since: float | None = None
-    """Where the next check asks the node's journal from; None asks for none."""
+    """Where the next check reads the node's journal from; None reads nothing of it."""
+    read: set[tuple[Any, ...]] = field(default_factory=set, repr=False)
+    """The lines that the last check read, some of which the next one reads again."""
 
     def check(self, now: float | None = None) -> Check | None:
-        """Check the node's GPU now, and read its units' journal from ``since``; None for a node whose guard is
-        off."""
+        """Check the GPU, and read the journal since the last check; None where the guard is off."""
         if self.command is None:
             return None
         at = time.time() if now is None else now
-        command = [*self.command, *([f"since={self.since:.3f}"] if self.since is not None else [])]
+        since = [f"since={self.since:.3f}"] if self.since is not None else []
         try:
             done = self.run(
-                command,
+                [*self.command, *since],
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 text=True,
@@ -152,57 +132,54 @@ class NodeGuard:
             )
         except (OSError, subprocess.TimeoutExpired) as exc:
             return Check(self.node, "blind", at, error=self._hide(f"{type(exc).__name__}: {exc}"))
+
+        def blind(said: str) -> str:
+            last = (said.strip().splitlines() or [""])[-1]
+            return self._hide(f"exit status {done.returncode}" + (f": {last}" if last else ""))
+
         try:
             report = json.loads(done.stdout)
-            guard = report["gpu_guard"]
-            listed, said = str(guard["stdout"]), str(guard["stderr"])
-        except (ValueError, KeyError, TypeError):
-            # No report: SSH failed (255), or the node runs no node-report.
-            said = (done.stderr.strip().splitlines() or [""])[-1]
-            error = f"exit status {done.returncode}" + (f": {said}" if said else "")
-            return Check(self.node, "blind", at, error=self._hide(error))
-        journal = tuple(self._journal(report.get("journal")))
-        if "journal" in report:
-            self.since = at - OVERLAP_S
+            listed, said = str(report["gpu_guard"]["stdout"]), str(report["gpu_guard"]["stderr"])
+        except (ValueError, KeyError, TypeError):  # SSH failed, or there is no node-report
+            return Check(self.node, "blind", at, error=blind(done.stderr))
+        journal = self._new_lines(report["journal"], at) if "journal" in report else ()
         processes = parse_list(listed, self.me)
         if done.returncode == 0:
             return Check(self.node, "clear", at, processes, journal=journal)
         if done.returncode == 1 and any(p["whose"] == "other" for p in processes):
             return Check(self.node, "taken", at, processes, journal=journal)
-        last = (said.strip().splitlines() or [""])[-1]
-        error = f"exit status {done.returncode}" + (f": {last}" if last else "")
-        return Check(self.node, "blind", at, processes, self._hide(error), journal)
+        return Check(self.node, "blind", at, processes, blind(said), journal)
 
-    def _journal(self, lines: Any) -> Iterable[dict[str, Any]]:
-        """The report's journal lines, each of the shape node-report writes, with the hidden strings hidden."""
+    def _new_lines(self, lines: Any, at: float) -> tuple[dict[str, Any], ...]:
+        """The report's journal lines that no check has read before; the next check starts a little before ``at``."""
+        found = {}
         for line in lines if isinstance(lines, list) else []:
             if isinstance(line, dict) and isinstance(line.get("message"), str) and "at" in line:
-                kept = {
-                    "at": line["at"],
-                    "unit": str(line.get("unit")),
-                    "message": self._hide(line["message"]),
-                }
+                message = self._hide(line["message"])
+                kept = {"at": line["at"], "unit": str(line.get("unit")), "message": message}
+                key = tuple(kept.values())
                 if isinstance(line.get("own_lines"), list):
                     kept["own_lines"] = [self._hide(str(text)) for text in line["own_lines"]]
-                yield kept
+                found[key] = kept
+        new = tuple(line for key, line in found.items() if key not in self.read)
+        self.read, self.since = set(found), at - OVERLAP_S
+        return new
 
     def _hide(self, text: str) -> str:
-        for secret in self.hidden:
-            if secret:
-                text = text.replace(secret, f"{self.node}'s target")
+        for secret in filter(None, self.hidden):
+            text = text.replace(secret, f"{self.node}'s target")
         return text
 
     def record(self) -> dict[str, Any]:
-        """What the soak's record keeps of the guard: the node and its method, never its target."""
         return {"node": self.node, "method": self.method}
 
 
 def parse_guards(values: Iterable[str]) -> dict[str, str]:
-    """``--guard NODE=METHOD`` values by node: ``ssh``, ``ssh:TARGET``, ``local`` or ``off``."""
+    """The ``--guard NODE=METHOD`` values by node."""
     found: dict[str, str] = {}
     for value in values:
-        node, sep, method = value.partition("=")
-        if not sep or not node or not (method in METHODS or method.startswith("ssh:")):
+        node, _, method = value.partition("=")
+        if not node or not (method in METHODS or method.startswith("ssh:")):
             raise E2Error(
                 f"--guard {value!r} is not NODE=ssh, NODE=ssh:TARGET, NODE=local or NODE=off"
             )
@@ -213,13 +190,13 @@ def parse_guards(values: Iterable[str]) -> dict[str, str]:
 
 
 def node_guard(node: str, method: str, host: Host, run: Runner = subprocess.run) -> NodeGuard:
-    """The guard of ``node`` by ``method`` (:func:`parse_guards`), as this host reaches it."""
+    """The guard of ``node`` by ``method``, as this host reaches it."""
     if method == "off":
         return NodeGuard(node, "off", None, run=run)
     if method == "local":
         report = host.root / "src" / "deploy" / "bin" / "node-report"
         return NodeGuard(node, "local", ["python3", str(report)], run=run)
-    target = method.removeprefix("ssh:") if method.startswith("ssh:") else None
+    target: str | None = method.removeprefix("ssh:") if method.startswith("ssh:") else None
     if target is None:
         env_file = host.config / f"tunnel-{node}.env"
         target = read_env(env_file).get("FLATSHARE_TUNNEL_TARGET") if env_file.exists() else None
@@ -234,28 +211,30 @@ def node_guard(node: str, method: str, host: Host, run: Runner = subprocess.run)
             f"no guard key {key}: deploy/authorize-guard.sh cyan {node}, from a workstation, makes it and lets it "
             f"run {node}'s node-report alone (or pass --guard {node}=off)"
         )
-    host_part = target.rpartition("@")[2]
-    hidden = tuple(sorted({target, host_part}, key=len, reverse=True))
-    command = ["ssh", "-i", str(key), *SSH_OPTIONS, target]
-    return NodeGuard(node, "ssh", command, hidden=hidden, run=run)
+    hidden = (target, target.rpartition("@")[2])  # the longer first, since it holds the other
+    return NodeGuard(node, "ssh", ["ssh", "-i", str(key), *SSH_OPTIONS, target], hidden, run)
 
 
 class Guard:
-    """Whether the soak's load may run, over the nodes' checks: paused while a node is taken, or blind for
-    ``blind_after`` checks in a row, until every node has been clear for ``clear_s``."""
+    """Whether the load may run: not while a node's GPU is taken, nor once ``blind_after`` checks of it in a row could
+    not tell, until it has been clear for ``clear_s``. Every check goes to guard.jsonl in ``out``, and the journal
+    lines it read to units.jsonl."""
 
     def __init__(
         self,
         guards: Mapping[str, NodeGuard],
+        out: Path,
         clear_s: float = CLEAR_S,
         blind_after: int = BLIND_AFTER,
     ) -> None:
         self.guards = dict(guards)
+        self.out = out
         self.clear_s = clear_s
         self.blind_after = blind_after
         self.tripped: dict[str, str] = {}
-        """Each node that holds the load back, with why."""
+        """Each node that holds the load back, and why."""
         self._blind = dict.fromkeys(self.guards, 0)
+        """How many checks in a row could not tell."""
         self._clear_since: dict[str, float | None] = dict.fromkeys(self.guards)
 
     @property
@@ -267,43 +246,46 @@ class Guard:
 
     def check(self, now: float | None = None) -> list[Check]:
         """Check every node whose guard is on."""
-        return [c for g in self.guards.values() if (c := g.check(now)) is not None]
+        checks = [c for g in self.guards.values() if (c := g.check(now)) is not None]
+        for check in checks:
+            with (self.out / "guard.jsonl").open("a") as file:
+                file.write(json.dumps(check.record()) + "\n")
+            if check.journal:
+                with (self.out / "units.jsonl").open("a") as file:
+                    for line in check.journal:
+                        unit = f"{check.node}:{line['unit']}"
+                        file.write(json.dumps({**line, "unit": unit}) + "\n")
+        return checks
 
     def observe(self, checks: Iterable[Check]) -> list[dict[str, Any]]:
-        """Take the checks in, and return the events they make: a node ``guard_taken`` or ``guard_blind`` as it holds
-        the load back, ``guard_failed`` for each first check in a row that could not tell, and ``guard_clear`` as a
-        node that held it back has been clear for ``clear_s``."""
+        """Take the checks in, and return the events they make: ``guard_taken`` or ``guard_blind`` when a node starts
+        to hold the load back, ``guard_clear`` when it no longer does, and ``guard_failed`` for the first of several
+        checks in a row that could not tell."""
         events: list[dict[str, Any]] = []
         for check in checks:
-            node = check.node
-            if check.verdict == "taken":
-                self._blind[node], self._clear_since[node] = 0, None
-                if node not in self.tripped:
-                    events.append({"event": "guard_taken"} | check.record())
-                self.tripped[node] = f"its GPU is in use by {check.describe()}"
-            elif check.verdict == "blind":
-                self._blind[node] = self._blind.get(node, 0) + 1
-                self._clear_since[node] = None
-                if self._blind[node] == 1:
-                    events.append({"event": "guard_failed"} | check.record())
-                if self._blind[node] >= self.blind_after and node not in self.tripped:
-                    events.append(
-                        {"event": "guard_blind", "checks": self._blind[node]} | check.record()
-                    )
-                    self.tripped[node] = (
-                        f"its GPU could not be read {self._blind[node]} times in a row"
-                    )
-            else:
+            node, held = check.node, check.node in self.tripped
+            if check.verdict != "blind":
                 self._blind[node] = 0
-                if node in self.tripped:
-                    since = self._clear_since.get(node)
-                    if since is None:
-                        since = self._clear_since[node] = check.at
-                    if check.at - since >= self.clear_s:
-                        del self.tripped[node]
-                        self._clear_since[node] = None
-                        events.append(
-                            {"event": "guard_clear", "clear_s": round(check.at - since, 1)}
-                            | check.record()
-                        )
+            if check.verdict != "clear":
+                self._clear_since[node] = None
+            if check.verdict == "taken":
+                if not held:
+                    events.append({"event": "guard_taken"} | check.record())
+                self.tripped[node] = f"its GPU is in use by {check.others()}"
+            elif check.verdict == "blind":
+                self._blind[node] = blind = self._blind[node] + 1
+                if blind == 1:
+                    events.append({"event": "guard_failed"} | check.record())
+                if blind >= self.blind_after and not held:
+                    events.append({"event": "guard_blind", "checks": blind} | check.record())
+                    self.tripped[node] = f"its GPU could not be read {blind} times in a row"
+            elif held:
+                since = self._clear_since[node]
+                if since is None:
+                    since = self._clear_since[node] = check.at
+                if (clear_s := check.at - since) >= self.clear_s:
+                    del self.tripped[node]
+                    events.append(
+                        {"event": "guard_clear", "clear_s": round(clear_s, 1)} | check.record()
+                    )
         return events

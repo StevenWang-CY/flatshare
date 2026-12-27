@@ -1,0 +1,6 @@
+# The main comparison on the rented card (Table 3): the first two rules, the calls alone, tuned vLLM.
+# As even rounds run backwards, the engine changes once a round and never between two rounds.
+
+../../e2/arms/held-prefill.toml
+../../e2/arms/calls-alone.toml
+../../e2/arms/vllm-tuned.toml

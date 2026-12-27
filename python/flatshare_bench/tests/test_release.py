@@ -897,13 +897,13 @@ def test_an_e2_points_drop_ins_hold_a_switch_off(host: Host) -> None:
     host.prepare(A, "v1.0")
     host.switch(A)
     host.prepare(B, "v1.1")
-    # An E2 point's gateway drop-in left linked (a campaign that lost its host, a point run by hand without reset).
+    # A measurement's gateway drop-in left linked (a campaign that lost its host, a point run by hand without reset).
     drop_in = host.units / "flatshare-gateway.service.d" / "variant-e2-gateway.conf"
     drop_in.parent.mkdir()
     drop_in.write_text("[Service]\n")
     with pytest.raises(
         release.NotReady,
-        match=r"E2 point's drop-ins \(flatshare-gateway.service.d/variant-e2-gateway.conf\)",
+        match=r"a measurement's drop-ins \(flatshare-gateway.service.d/variant-e2-gateway.conf\)",
     ):
         host.switch(B)
     assert host.current() == A
@@ -911,9 +911,9 @@ def test_an_e2_points_drop_ins_hold_a_switch_off(host: Host) -> None:
 
 
 def test_a_release_and_a_soak_refuse_the_same_e2_drop_ins() -> None:
-    from flatshare_bench.soak import run as soak
+    from flatshare_bench.e2.configure import DROP_INS
 
-    assert release.E2_DROP_INS == soak.E2_DROP_INS
+    assert release.E2_DROP_INS == DROP_INS
 
 
 def test_an_e2_point_on_the_host_holds_a_switch_off(host: Host) -> None:
@@ -924,7 +924,7 @@ def test_an_e2_point_on_the_host_holds_a_switch_off(host: Host) -> None:
     lock = host.root / "runs" / ".flatshare-bench-e2.lock"
     lock.parent.mkdir()
     lock.write_text(f"{os.getpid()}\n")
-    with pytest.raises(release.NotReady, match=f"an E2 point \\(pid {os.getpid()}\\) measures"):
+    with pytest.raises(release.NotReady, match=f"a measurement \\(pid {os.getpid()}\\) runs"):
         host.switch(B)
     assert host.switch(B, force=True) == 0
 
@@ -954,79 +954,6 @@ def test_pruning_keeps_the_newest_current_previous_and_what_processes_run(
         for rid in (A, B, E)
         for name in ("deps", "app")
     }
-
-
-def test_a_host_deployed_before_releases_is_adopted_in_place(host: Host) -> None:
-    # The old layout: the tree synced into src, the venvs and the gateway's binary built in place, a unit running.
-    src = host.root / "src"
-    (src / "deploy" / "testhost").mkdir(parents=True)
-    (src / "DEPLOYED").write_text("v0.9\n")
-    (src / "deploy" / "testhost" / "install.sh").write_text(INSTALL)
-    (src / "deploy" / "bin").mkdir()
-    (src / "deploy" / "bin" / "audit-listeners").write_text(AUDIT)
-    (src / "Cargo.toml").write_text('[workspace.package]\nversion = "9.8.0"\n')
-    for env in ("deps", "app"):
-        subprocess.run(
-            [sys.executable, "-m", "venv", "--without-pip", str(host.root / "venvs" / env)],
-            check=True,
-        )
-    (host.root / "venvs" / "app" / "marker").write_text("built in place\n")
-    (host.root / "bin").mkdir()
-    (host.root / "bin" / "gw").write_text("#!/bin/sh\necho 'flatshare-gateway 9.8.0'\n")
-    (host.root / "bin" / "gw").chmod(0o755)
-    (host.root / "bin" / "livekit-server").write_text("a host tool\n")
-    inode = (host.root / "venvs" / "app" / "marker").stat().st_ino
-    rid = release.adopt(host.layout, SPEC)
-    assert rid == "legacy-v0.9" and host.current() == rid
-    # The old paths lead to the same files, by links into current.
-    assert os.readlink(src) == "current" and (src / "DEPLOYED").read_text() == "v0.9\n"
-    assert (host.root / "venvs" / "app" / "marker").stat().st_ino == inode
-    assert os.readlink(host.root / "venvs" / "app") == "../current/venvs/app"
-    assert (host.root / "envs" / "app-legacy" / "marker").is_file()
-    assert (host.root / "bin" / "gw").resolve() == (
-        host.root / "releases" / rid / "bin" / "gw"
-    ).resolve()
-    assert (
-        host.root / "bin" / "livekit-server"
-    ).read_text() == "a host tool\n"  # a host tool stays
-    manifest = json.loads((host.root / "releases" / rid / "MANIFEST.json").read_text())
-    assert manifest["adopted"] and manifest["units"] is None and manifest["commit"] is None
-    # The first release from it restarts every active unit (the adopted one has no unit hashes), and rolls back to it.
-    host.start("box-a.service", "box-b.service")
-    host.prepare(A, "v1.0")
-    assert host.switch(A) == 0
-    assert host.calls() == ["restart box-a.service box-b.service"]
-    assert host.switch(rid, action="rollback") == 0
-    assert host.current() == rid and (host.root / "venvs" / "app" / "marker").is_file()
-
-
-def test_the_old_layout_is_refused_without_adopt(host: Host) -> None:
-    (host.root / "src").mkdir()
-    done = subprocess.run(
-        [
-            sys.executable,
-            str(TOOL),
-            "--root",
-            str(host.root),
-            "deploy",
-            str(host.root / "x"),
-            "--host",
-            "cyan",
-            "--id",
-            A,
-            "--commit",
-            A * 3,
-            "--describe",
-            "v1",
-            "--tree",
-            "0",
-        ],
-        capture_output=True,
-        text=True,
-    )
-    assert done.returncode == 2
-    assert "is a deployment from before releases: deploy with --adopt" in done.stdout
-    assert (host.root / "src").is_dir() and not (host.root / "src").is_symlink()
 
 
 def test_one_operation_at_a_time(host: Host) -> None:
@@ -1196,6 +1123,13 @@ def test_the_manifest_records_the_hosts_tools_and_each_environments_interpreter(
             "version": "livekit-server version 1.13.10",
         }
     }
+    # An upgrade of the tool is a change of the unit that runs it.
+    unit = release.Unit("box-c.service", inputs=(), tools=("bin/livekit-server",))
+    spec = release.HostSpec(SPEC.name, SPEC.node, (), (unit,))
+    before, after = (
+        release.unit_digests(spec, {}, {}, {"bin/livekit-server": {"sha256": sha}}) for sha in "ab"
+    )
+    assert before != after
     assert manifest["envs"]["app"]["python"] == ".".join(map(str, sys.version_info[:3]))
 
 
@@ -1210,7 +1144,7 @@ def test_a_release_prints_the_serving_profiles_configuration() -> None:
         "take_reservations true, decode_hold_tokens 48, retain_tokens 3584, retain_s 30, hint_hold_ms 400",
         "  just in time: the next batch 30 ms before the step in flight is due (step model step_ms 11.56, "
         "us_per_token 47.99, ns_per_pair 14.17, ns_per_context 429.3, mixed_ms 7.6)",
-        "  waiting queue: the agents by the prefill each has left net of the cache, any first after 120 s; "
+        "  waiting queue: the agents by the prefill each has left net of the cache, 25% of it for the longest wait; "
         "CPU tier's loads: SM copy kernel, 4 programs",
         "  scheduler flatshare_make_room_serve.AsyncScheduler over flatshare_make_room_scheduler ebdeef5ed5072979",
         "  voice: serve mode, 2 calls at once, microphone audio, each turn announced when the user stops speaking",

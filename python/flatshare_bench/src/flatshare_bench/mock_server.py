@@ -1,13 +1,9 @@
-"""Recording OpenAI-compatible mock for CPU-only dry runs (``flatshare-bench mock-server``).
+"""A stand-in for an engine, for trying a replay without a GPU (``flatshare-bench mock-server``).
 
-It binds 127.0.0.1 only and streams chat completions with a fixed time to first token and
-inter-token gap. Each request appends one JSON line to the log: arrival and end times, every
-header, every body field except ``messages``, a role/size digest of the messages, and
-``cached_tokens``: the longest word-level prefix the prompt shares with one of the session's recent
-prompts, a stand-in for a per-session prefix cache. It is also returned as
-``usage.prompt_tokens_details.cached_tokens``.
-
-Sessions are keyed by the ``X-Session-ID`` header. Token counts are whitespace words.
+It listens on 127.0.0.1 and streams chat completions with a fixed time to the first token and between tokens. Each
+request is a JSON line of the log: its times, its headers, its body without the messages' text, and ``cached_tokens``,
+the longest prefix its prompt shares with a recent one of its session, as a prefix cache would find it. Tokens are
+words.
 """
 
 from __future__ import annotations
@@ -25,8 +21,6 @@ from aiohttp import web
 
 from flatshare_bench.protocol import SESSION_HEADER
 from flatshare_bench.traces import common_prefix_len
-
-HOST = "127.0.0.1"
 
 
 def _text(content: Any) -> str:
@@ -46,7 +40,7 @@ class Exchange:
 
 
 class Recorder:
-    """Builds replies and request records; keeps a bounded per-session history."""
+    """Builds the replies and the requests' records, and remembers each session's latest prompts."""
 
     def __init__(self, max_tokens: int = 64, history: int = 4, max_sessions: int = 1024) -> None:
         self.max_tokens = max_tokens
@@ -114,12 +108,7 @@ def sse_chunks(
 
 
 def build_app(
-    recorder: Recorder,
-    log: IO[bytes] | None = None,
-    *,
-    model: str = "mock",
-    ttft_ms: float = 20.0,
-    itl_ms: float = 2.0,
+    recorder: Recorder, log: IO[bytes] | None, *, model: str, ttft_ms: float, itl_ms: float
 ) -> web.Application:
     async def chat(request: web.Request) -> web.StreamResponse:
         arrival = time.time()
@@ -170,11 +159,11 @@ def serve(
     port: int,
     log: IO[bytes] | None,
     *,
-    model: str = "mock",
-    ttft_ms: float = 20.0,
-    itl_ms: float = 2.0,
-    max_tokens: int = 64,
+    model: str,
+    ttft_ms: float,
+    itl_ms: float,
+    max_tokens: int,
 ) -> None:
-    """Run the mock on 127.0.0.1:``port`` until interrupted."""
+    """Answer on 127.0.0.1:``port`` until interrupted."""
     app = build_app(Recorder(max_tokens), log, model=model, ttft_ms=ttft_ms, itl_ms=itl_ms)
-    web.run_app(app, host=HOST, port=port)
+    web.run_app(app, host="127.0.0.1", port=port)

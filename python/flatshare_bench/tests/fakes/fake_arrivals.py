@@ -1,10 +1,8 @@
-"""A stand-in for ``flatshare-voice arrivals`` in the soak tests: it takes the soak's options and, every
-``FAKE_ARRIVALS_GAP`` seconds (0.2) until ``--duration`` has passed, makes an attempt: in turn accepted (its
-``--warmup-turns`` and ``--turns`` turns, ``FAKE_ARRIVALS_TURN`` s each, 0.02), refused by capacity, accepted, and
-failed to connect. Each accepted call's turns answer in 1500 + 10 k ms for its k-th turn, the last with a pause of
-600 ms. SIGINT ends it: no more attempts, the call in progress cut after its turn. It writes attempts.jsonl and
-turns.jsonl as it goes and summary.json at its end, its argv to args.json and its pid to arrivals.pid in its run
-directory. ``FAKE_ARRIVALS=crash`` on its run 0 exits 1 at once, as a run that cannot start would."""
+"""A stand-in for ``flatshare-voice arrivals`` in the soak tests. Every 0.2 s until ``--duration`` has passed it makes
+an attempt: in turn accepted, refused by capacity, accepted, and failed to connect. The k-th turn of a call takes 20 ms
+and answers after 1500 + 10 k ms, and the last has a pause of 600 ms. SIGINT cuts the call in progress after its turn
+and ends it. It writes attempts.jsonl and turns.jsonl as it goes, summary.json at its end, its arguments to args.json
+and its pid to arrivals.pid. With ``FAKE_ARRIVALS=crash`` its run 0 exits 1 at once."""
 
 import argparse
 import json
@@ -42,8 +40,7 @@ if os.environ.get("FAKE_ARRIVALS") == "crash" and run == 0:
     sys.exit(1)
 stopping = []
 signal.signal(signal.SIGINT, lambda *_: stopping.append(time.time()))
-gap = float(os.environ.get("FAKE_ARRIVALS_GAP", "0.2"))
-turn_s = float(os.environ.get("FAKE_ARRIVALS_TURN", "0.02"))
+gap, turn_s = 0.2, 0.02
 turns_per_call = int(args.warmup_turns) + int(args.turns)
 start, duration = time.time(), float(args.duration)
 counts = {"accepted": 0, "refused": 0, "failed": 0}

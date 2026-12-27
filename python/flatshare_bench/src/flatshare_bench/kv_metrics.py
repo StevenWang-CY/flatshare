@@ -1,57 +1,20 @@
-"""KV block lifecycle histograms from vLLM's ``/metrics``, compared across a run (``flatshare-bench kv-metrics``).
+"""How long KV blocks live and wait, from vLLM's own histograms across a run (``flatshare-bench kv-metrics``).
 
-With ``--kv-cache-metrics``, vLLM 0.32 samples GPU KV blocks and exports:
-- ``vllm:kv_block_reuse_gap_seconds``: time between consecutive accesses of a block;
-- ``vllm:kv_block_idle_before_evict_seconds``: how long an evicted block sat unused before eviction;
-- ``vllm:kv_block_lifetime_seconds``: allocation to eviction.
-
-The comparison is a cheap first signal of retention headroom. If evicted blocks were idle for less
-time than blocks typically wait between reuses, LRU is evicting KV that would have been reused.
+With ``--kv-cache-metrics`` vLLM samples the blocks of its GPU pool: the time between two uses of a block, how long an
+evicted block had been idle, and its whole life. Evicted blocks that were idle for less time than blocks usually wait
+between two uses are KV that would have been used again.
 """
 
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
 from dataclasses import dataclass
 
-from flatshare_bench.transport import client
 from flatshare_stats import metric_samples
 
 REUSE_GAP = "vllm:kv_block_reuse_gap_seconds"
 IDLE_BEFORE_EVICT = "vllm:kv_block_idle_before_evict_seconds"
 LIFETIME = "vllm:kv_block_lifetime_seconds"
-HISTOGRAMS = (REUSE_GAP, IDLE_BEFORE_EVICT, LIFETIME)
-
-
-def fetch(address: str, timeout: float = 10.0) -> str:
-    """The ``/metrics`` exposition of the server at ``address`` (:mod:`flatshare_bench.transport`): an engine's,
-    or the gateway's on its socket."""
-    with client(address, timeout=timeout) as http:
-        response = http.get("/metrics")
-        response.raise_for_status()
-        return response.text
-
-
-Labels = tuple[tuple[str, str], ...]
-"""A sample's labels as sorted ``(name, value)`` pairs."""
-
-
-def samples(exposition: str, name: str) -> dict[Labels, float]:
-    """The samples of metric ``name``, by label set; empty when the exposition has none."""
-    return {
-        tuple(sorted(labels.items())): value
-        for _, labels, value in metric_samples(exposition, (name,))
-    }
-
-
-def metric_series(exposition: str) -> dict[str, dict[Labels, float]]:
-    """Every metric's samples, by name and then label set, in one pass over the exposition: for each
-    name, what :func:`samples` gives for it."""
-    by_name: dict[str, dict[Labels, float]] = {}
-    for sample, labels, value in metric_samples(exposition):
-        by_name.setdefault(sample, {})[tuple(sorted(labels.items()))] = value
-    return by_name
 
 
 @dataclass(frozen=True)
@@ -62,13 +25,11 @@ class Histogram:
     counts: tuple[float, ...]
 
     @classmethod
-    def parse(cls, text: str, name: str, match: Mapping[str, str] | None = None) -> Histogram:
-        """Read one histogram from an exposition, summing its label sets (those that carry every
-        label in ``match``)."""
+    def parse(cls, text: str, name: str) -> Histogram:
+        """One histogram of a ``/metrics`` exposition, its label sets added up."""
         totals: dict[float, float] = {}
-        wanted = (match or {}).items()
         for _, labels, value in metric_samples(text, (f"{name}_bucket",)):
-            if "le" in labels and labels.items() >= wanted:
+            if "le" in labels:
                 bound = float(labels["le"])  # "+Inf" parses as math.inf
                 totals[bound] = totals.get(bound, 0.0) + value
         bounds = tuple(sorted(totals))
@@ -86,7 +47,7 @@ class Histogram:
         return self.counts[-1] if self.counts else 0.0
 
     def quantile(self, q: float) -> float | None:
-        """Linear interpolation inside the bucket that crosses quantile ``q``."""
+        """Quantile ``q``, linear inside its bucket; past the largest finite bound, that bound."""
         if self.total <= 0:
             return None
         target = q * self.total
@@ -94,13 +55,13 @@ class Histogram:
         for bound, count in zip(self.bounds, self.counts, strict=True):
             if count >= target:
                 if math.isinf(bound):
-                    return lower  # beyond the largest finite bucket: report its bound
+                    return lower
                 return lower + (bound - lower) * (target - below) / max(count - below, 1e-12)
             lower, below = bound, count
         return lower
 
     def share_at_most(self, x: float) -> float | None:
-        """The share of observations at or below ``x``, interpolated inside its bucket."""
+        """The share of observations at or below ``x``, linear inside its bucket."""
         if self.total <= 0:
             return None
         lower, below = 0.0, 0.0
@@ -115,9 +76,10 @@ class Histogram:
 
 
 def compare(before: str, after: str) -> str:
-    """A short report of the three histograms over the interval between two expositions."""
+    """The three histograms over the interval between two expositions, as text."""
     hists = {
-        name: Histogram.parse(after, name) - Histogram.parse(before, name) for name in HISTOGRAMS
+        name: Histogram.parse(after, name) - Histogram.parse(before, name)
+        for name in (REUSE_GAP, IDLE_BEFORE_EVICT, LIFETIME)
     }
     lines = []
     for name, hist in hists.items():

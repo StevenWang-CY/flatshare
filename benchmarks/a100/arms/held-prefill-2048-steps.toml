@@ -1,0 +1,18 @@
+# KV preemption and held prefill, with vLLM's own steps of 2,048 tokens.
+label = "KV preemption and held prefill, 2,048-token steps"
+
+[voice]
+warmup_turns = 1
+
+[agents]
+sessions = 24
+data = "weka-x32-long"
+
+[engine]
+variant = "make-room"
+flags = [
+  "--max-num-batched-tokens", "2048",
+  "--long-prefill-token-threshold", "0",
+  "--additional-config.make_room.reserve_tokens", "0",
+  "--additional-config.make_room.budget_cap_tokens", "48",
+]

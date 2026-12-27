@@ -1,20 +1,15 @@
-"""Block scaling of Weka-format agent traces (``flatshare-bench scale-traces``).
+"""Recorded coding-agent sessions, scaled to a small context (``flatshare-bench scale-traces``).
 
-The SemiAnalysis Claude Code corpus (``semianalysisai/cc-traces-weka-062126``) records every
-request as a list of 64-token prefix hash blocks. Unscaled it cannot run against a small context:
-the median main-agent prompt is 254k tokens. Shrinking the tokens per block by a factor shrinks
-every request by that factor and leaves the hash ids, and with them the prefix structure, the
-subagent forks and the cache hit rate, exactly as recorded:
+A session of the corpus (Weka's format) lists each request as the hashes of its 64-token blocks, and its median prompt
+is 254,000 tokens. Dividing the tokens of a block by ``factor`` divides every request by it and leaves the hashes, and
+with them which requests share a prefix, exactly as recorded:
 
     block_size  ->  block_size / factor
-    in          ->  len(hash_ids) * new block_size
+    in          ->  len(hash_ids) * the new block_size
     out         ->  ceil(out / factor)
 
-Outputs shrink by the same factor, so a cache miss keeps its cost relative to decode work, and
-because ceil(ceil(out / f) / (b / f)) == ceil(out / b), AIPerf's split of each new turn into
-assistant and user blocks is unchanged. There is no length cap: at 32x every request of the corpus
-fits a 32k context, at 64x a 16k one. Sessions, subagent entries and timing (``t``, ``api_time``,
-``think_time``) are copied unchanged.
+AIPerf splits each new turn into the assistant's blocks and the user's by ``ceil(out / block_size)``, which this leaves
+unchanged. Sessions, subagents and times are copied as they are.
 """
 
 from __future__ import annotations
@@ -33,10 +28,8 @@ _TRACE_ID = re.compile(r"[A-Za-z0-9._-]+")
 
 
 def common_prefix_len(a: Sequence[Any], b: Sequence[Any]) -> int:
-    """Length of the longest common prefix of two lists or strings.
-
-    Binary search over slice comparisons, so the element loop runs in C even for long prompts.
-    """
+    """The length of the longest common prefix of two lists or strings, by a binary search over slices, which Python
+    compares much faster than elements one by one."""
     n = min(len(a), len(b))
     if a[:n] == b[:n]:
         return n
@@ -51,7 +44,7 @@ def common_prefix_len(a: Sequence[Any], b: Sequence[Any]) -> int:
 
 
 def iter_traces(src: Path) -> Iterator[Trace]:
-    """Yield traces from a Weka JSONL file (one trace per line) or a directory of ``*.json``."""
+    """The traces of a JSONL file, one a line, or of a directory of ``*.json``."""
     if src.is_dir():
         for path in sorted(src.glob("*.json")):
             yield orjson.loads(path.read_bytes())
@@ -63,7 +56,7 @@ def iter_traces(src: Path) -> Iterator[Trace]:
 
 
 def model_requests(trace: Trace) -> Iterator[dict[str, Any]]:
-    """Every model request of a trace: main-agent turns and subagent inner requests."""
+    """Every request of a trace, its subagents' among them."""
     for entry in trace["requests"]:
         if entry["type"] == "subagent":
             yield from entry["requests"]
@@ -93,8 +86,7 @@ def scale_trace(trace: Trace, factor: int) -> Trace:
         else:
             raise ValueError(f"trace {trace['id']}: unknown request type {kind!r}")
     _scale_prefix_tokens(trace, factor)
-    # An optional summary that AIPerf treats as opaque; its token counts would be stale.
-    trace.pop("totals", None)
+    trace.pop("totals", None)  # an optional summary, whose token counts would be stale
     return trace
 
 
@@ -122,41 +114,20 @@ class ScaleSummary:
     traces: int = 0
     requests: int = 0
     peak_tokens: int = 0
-    """Largest ``in + out`` of any request: the context length the scaled corpus needs."""
+    """The largest ``in + out`` of a request: the context the scaled corpus needs."""
 
 
-def scale_corpus(
-    src: Path,
-    out_dir: Path,
-    factor: int,
-    *,
-    ids: set[str] | None = None,
-    limit: int | None = None,
-) -> ScaleSummary:
-    """Scale every trace in ``src`` and write one ``<trace id>.json`` per trace to ``out_dir``.
-
-    ``ids`` keeps only the listed traces and ``limit`` stops after that many; both are meant for
-    small iteration subsets.
-    """
+def scale_corpus(src: Path, out_dir: Path, factor: int) -> ScaleSummary:
+    """Scale every trace of ``src`` into ``out_dir``, a ``<trace id>.json`` each."""
     out_dir.mkdir(parents=True, exist_ok=True)
-    remaining = set(ids) if ids is not None else None
     summary = ScaleSummary()
     for trace in iter_traces(src):
-        trace_id = trace["id"]
-        if remaining is not None and trace_id not in remaining:
-            continue
-        if not _TRACE_ID.fullmatch(trace_id):
-            raise ValueError(f"trace id {trace_id!r} is not usable as a file name")
+        if not _TRACE_ID.fullmatch(trace["id"]):
+            raise ValueError(f"trace id {trace['id']!r} is not usable as a file name")
         scale_trace(trace, factor)
         sizes = [r["in"] + r["out"] for r in model_requests(trace)]
         summary.traces += 1
         summary.requests += len(sizes)
         summary.peak_tokens = max(summary.peak_tokens, *sizes, 0)
-        (out_dir / f"{trace_id}.json").write_bytes(orjson.dumps(trace))
-        if remaining is not None:
-            remaining.discard(trace_id)
-            if not remaining:
-                break
-        if limit is not None and summary.traces >= limit:
-            break
+        (out_dir / f"{trace['id']}.json").write_bytes(orjson.dumps(trace))
     return summary

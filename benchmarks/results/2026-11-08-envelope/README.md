@@ -2,7 +2,7 @@
 
 What the serving profile gains from ordering the agents' waiting queue by what each request has left to compute, and from
 loading the CPU tier through the SM copy kernel: three rounds of the card's envelope beside the two calls, by the
-resource gate's rule ([RESOURCE-GATE.md](../../quality/RESOURCE-GATE.md)), and the Gray windows before them that found
+resource gate's rule ([RESOURCE-GATE.md](https://github.com/StevenWang-CY/flatshare/blob/v1.28/benchmarks/quality/RESOURCE-GATE.md)), and the Gray windows before them that found
 the queue's gain and the cause of its voice tail. Version 1.24 serves both (`queue_max_wait_s = 120`,
 `sm_load_programs = 4` in [the serving profile](../../../deploy/profiles/rtx-5060-ti-serve.toml)).
 
@@ -121,7 +121,7 @@ deadline sits near the real step's end. The profile keeps the behaviour it was m
 
 ## Files
 
-- `env-r1`, `env-r2`, `env-r3`: version 1.24's rounds ([env-r1.campaign](../../e2/campaigns/env-r1.campaign) and the next two).
+- `env-r1`, `env-r2`, `env-r3`: version 1.24's rounds ([env-r1.campaign](https://github.com/StevenWang-CY/flatshare/blob/v1.28/benchmarks/e2/campaigns/env-r1.campaign) and the next two).
   `env-r1` and `env-r2` ran the release candidate at c445329. `env-r3` ran a working commit of the release's branch,
   254bc89 in its `run.json` (`versions.source`), since a release of c445329 built from another worktree would not deploy
   over the one already on the hosts. Its serve module and the three it installs from are c445329's code with only their
@@ -132,8 +132,9 @@ deadline sits near the real step's end. The profile keeps the behaviour it was m
 - `probes/`: the copy probes on Gray's bare card, each script with its output (`opt2_dma_probe4.py` checked the SM
   kernel's bytes against the copy engine's on 1.46 GB before window 2).
 - `count-cost.out`: what one count of a waiting request's cached tokens costs the host, and every one of 24 at once
-  (`python/flatshare_vllm/tests/bench_queue_count.py`, four runs on peacock): 1.0–2.5 ms and 24–60 ms at 20–30k tokens
-  held on the GPU, which is why a step refreshes at most two.
+  ([`bench_queue_count.py`](https://github.com/StevenWang-CY/flatshare/blob/v1.28/python/flatshare_vllm/tests/bench_queue_count.py)
+  at v1.28, four runs on peacock): 1.0–2.5 ms and 24–60 ms at 20–30k tokens held on the GPU, which is why a step
+  refreshes at most two.
 - Each point's compact record (`flatshare-bench e2 export`): `run.json`, `arm.toml`, the callers' `bots/`, `summary.json`
   and the engine's `engine.json`. The trial's points name the trial's scheduler class (`opt2_srpf.AsyncScheduler`) and
   its keys (`opt2.srpf_max_wait_s`, `opt2.sm_load_programs`) in place of the serve module's.

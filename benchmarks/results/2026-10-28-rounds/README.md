@@ -1,8 +1,8 @@
 # The two-card comparison and the sweep's confirmation (2026-10-28)
 
-[RESOURCE-GATE.md](../../quality/RESOURCE-GATE.md) asks, before any two-card arrangement was measured, which
-arrangement of the box's two RTX 5060 Ti cards does the most background work at the same foreground service, and
-whether sharing a card is worth its complexity. [The sweep's screens](../2026-10-27-sweep/README.md) picked the
+[RESOURCE-GATE.md](https://github.com/StevenWang-CY/flatshare/blob/v1.28/benchmarks/quality/RESOURCE-GATE.md) asks,
+before any two-card arrangement was measured, which arrangement of the box's two RTX 5060 Ti cards does the most
+background work at the same foreground service, and whether sharing a card is worth its complexity. [The sweep's screens](../2026-10-27-sweep/README.md) picked the
 change at a step cap of 256 and found no setting that kept 24 session trees within the foreground requirement. These
 records answer both: three rounds of each card's part of every arrangement (`rg-r1` to `rg-r3`), and two more rounds
 of the sweep's configurations at 24 session trees (`rg-r4`, `rg-r5`), which with the first three confirm the step cap
@@ -216,6 +216,6 @@ the requirement of at most 5% over; the change's consolidated card meets it at f
 | `rg-rN/POINT/` | Each point as [W5's records](../2026-10-24-e2-w5/README.md) keep it, as `flatshare-bench e2 export` writes it: `run.json`, `arm.toml`, `engine.json`, `summary.json`, the callers' `bots/summary.json` and `bots/turns.jsonl` |
 | `rg-rN/campaign.log`, `rg-rN/report/` | Each campaign's log and report |
 | `rg-r1/w5-a1-voice.incomplete-20261028T020909Z/` | The one point that did not complete, kept beside the one that did (`run.json` names its status): round 1's first voice alone, stopped at its first turns on v1.6-5-gaabb3c6, whose callers waited out every reply to 60 s, misreading the agent's state; the release the rounds ran fixed it |
-| [`gate.py`](gate.py) | The gate's verdict and the README's tables from these records (`cd python/flatshare_bench && uv run python ../../benchmarks/results/2026-10-28-rounds/gate.py`); `python/flatshare_bench/tests/test_rounds_record.py` fails while this README's tables are not what it gives |
+| [`gate.py`](gate.py) | The gate's verdict and the README's tables from these records (`cd python/flatshare_bench && uv run python ../../benchmarks/results/2026-10-28-rounds/gate.py`); `python/flatshare_bench/tests/test_records.py` fails while this README's tables are not what it gives |
 
 Home directories are written as `~`.

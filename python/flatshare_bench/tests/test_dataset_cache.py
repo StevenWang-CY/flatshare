@@ -1,11 +1,7 @@
-"""AIPerf's dataset cache keeps ``weka_trace_scaled`` datasets, in a directory named by the plugin.
+"""AIPerf's cache keeps the datasets of ``weka_trace_scaled``, in a directory named by the plugin.
 
-Each build runs AIPerf 0.13.0's own dataset manager offline, as ``aiperf profile`` builds an E2 point's
-dataset: ``configs/agentic_replay.yaml`` as AIPerf's resolver chain resolves it, on four of the
-committed 32x traces, with a tokenizer that AIPerf loads from a directory.
-
-This module builds an E2 point's dataset with AIPerf's own dataset manager on four committed traces: a hit replays a
-miss's dataset and an uncached build's byte for byte, and a changed plugin misses."""
+Each build runs AIPerf's own dataset manager on ``configs/agentic_replay.yaml``, as a replay does, with four of the
+committed traces and a tokenizer from a directory."""
 
 from __future__ import annotations
 
@@ -62,7 +58,7 @@ print(json.dumps({
 
 @dataclass(frozen=True)
 class Built:
-    """A point's dataset as the replay reads it, and how the dataset manager came by it."""
+    """A dataset as the replay reads it, and how the dataset manager came by it."""
 
     hit: bool
     key: str | None
@@ -77,9 +73,8 @@ class Built:
 
 @pytest.fixture(scope="module")
 def tokenizer(tmp_path_factory) -> Path:
-    """A word-level tokenizer of the README's words, saved as Hugging Face saves one: AIPerf loads it
-    as it loads a model's, and it tokenizes the prompt corpora AIPerf builds for every dataset (5 MB
-    of Shakespeare among them) in about a second."""
+    """A word-level tokenizer of the README's words, saved as Hugging Face saves a model's. It takes AIPerf's prompt
+    corpora, 5 MB of Shakespeare among them, in about a second."""
     from tokenizers import Tokenizer, models, pre_tokenizers, trainers
     from transformers import PreTrainedTokenizerFast
 
@@ -94,7 +89,7 @@ def tokenizer(tmp_path_factory) -> Path:
 
 @pytest.fixture
 def point(tmp_path, monkeypatch, tokenizer) -> Path:
-    """A point that replays the four smallest traces of the subset; returns the cache's base."""
+    """The settings of a replay of the four smallest traces; returns the cache's base."""
     corpus = tmp_path / "weka-x32-sub4"
     corpus.mkdir()
     for trace in sorted(TRACES.glob("*.json"), key=lambda path: path.stat().st_size)[:4]:
@@ -104,8 +99,7 @@ def point(tmp_path, monkeypatch, tokenizer) -> Path:
     monkeypatch.setenv("FLATSHARE_BENCH_ARTIFACTS", str(tmp_path / "aiperf"))
     monkeypatch.setattr(Environment.DATASET, "MMAP_BASE_PATH", tmp_path / "mmap")
     monkeypatch.setattr(Environment.DATASET, "WEKA_PARALLEL_WORKERS", 1)
-    # AIPerf makes a directory for its IPC sockets, tempfile.mkdtemp(), for each configuration it
-    # resolves and each service it builds, and removes none: the test's go under its own directory.
+    # AIPerf leaves a temporary directory of sockets behind for each configuration and each service.
     monkeypatch.setattr(tempfile, "tempdir", str(tmp_path))
     return tmp_path / "dataset_mmap"
 
@@ -123,7 +117,7 @@ def package(tmp_path: Path, changed: str | None = None) -> Path:
 
 
 def build(monkeypatch, *, cache: Path | None) -> Built:
-    """Configure one point's dataset, with AIPerf's cache in ``cache`` (None: the cache off)."""
+    """Build the dataset, with AIPerf's cache in ``cache``, or off for None."""
     monkeypatch.setattr(Environment.DATASET, "MMAP_CACHE_ENABLED", cache is not None)
     monkeypatch.setattr(Environment.DATASET, "MMAP_CACHE_DIR", cache)
     plan = build_benchmark_plan(load_config(CONFIGS / "agentic_replay.yaml"))
@@ -199,8 +193,7 @@ def test_a_hit_replays_what_a_miss_and_an_uncached_build_replay(point, monkeypat
     cache = point / cache_namespace()
     miss = build(monkeypatch, cache=cache)
     hit = build(monkeypatch, cache=cache)
-    # Uncached as before the plugin made its datasets cacheable, when configs/aiperf.env turned the
-    # cache off.
+    # As AIPerf builds it without the plugin's change, and with its cache off.
     monkeypatch.setattr(mmap_cache, "TRACE_VERBATIM_DATASET_TYPES", STOCK)
     uncached = build(monkeypatch, cache=None)
 
@@ -227,15 +220,13 @@ def test_a_changed_plugin_does_not_reuse_a_dataset(point, monkeypatch, tmp_path)
 
 
 def test_aiperf_profile_imports_the_plugin_before_it_forks_its_services(tmp_path):
-    # The dataset manager is a service forked from the process that resolved the configuration: it
-    # caches the plugin's datasets, in the plugin's directory, only if resolving imported the plugin.
+    # Its services are forked from the process that resolved the configuration, so only an import before then reaches
+    # the dataset manager.
     env = os.environ | {
         "FLATSHARE_BENCH_DATA": str(TRACES),
         "AIPERF_DATASET_MMAP_CACHE_DIR": str(tmp_path),
-        # Resolving makes the artifact directory, by default runs/agentic-replay in the working directory: the
-        # source tree's, under pytest.
         "FLATSHARE_BENCH_ARTIFACTS": str(tmp_path / "aiperf"),
-        "TMPDIR": str(tmp_path),  # where AIPerf makes its IPC sockets' directory (point())
+        "TMPDIR": str(tmp_path),
     }
     result = subprocess.run(
         [sys.executable, "-c", RESOLVE, str(CONFIGS / "agentic_replay.yaml")],

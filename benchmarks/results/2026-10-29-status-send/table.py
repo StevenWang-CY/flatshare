@@ -1,4 +1,4 @@
-"""The two back-to-back runs' table, which README.md gives and python/flatshare_bench/tests/test_status_send_record.py
+"""The two back-to-back runs' table, which README.md gives and python/flatshare_bench/tests/test_records.py
 holds to the records: each run's calls as the soak tool counts them (its summary.json), and its refusals by what
 LiveKit knew of the worker (worker-events-RUN.tsv, the voice worker's journal as the soak record keeps it): with both
 lines busy, or with a line free, LiveKit holding the worker full by the last status it had been sent while a call's

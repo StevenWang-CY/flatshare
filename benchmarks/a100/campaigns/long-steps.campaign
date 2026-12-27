@@ -1,0 +1,4 @@
+# The same with vLLM's own steps of 2,048 tokens (Table 3), on the samples of rounds 1 and 2.
+
+../arms/vllm-2048-steps.toml
+../arms/held-prefill-2048-steps.toml

@@ -1,3 +1,5 @@
+"""The AIPerf plugins, and what the requests of a replay carry on the wire."""
+
 from __future__ import annotations
 
 import pytest
@@ -75,16 +77,6 @@ def test_wire_headers_keep_the_session_tree_root(parent_and_child, monkeypatch):
     # Why aiperf.env keeps this AIPerf setting off: it replaces the root with the agent's own id.
     monkeypatch.setattr(Environment.HTTP, "X_SESSION_ID_FROM_CORRELATION_ID", True)
     assert transport.build_headers(child)["X-Session-ID"] == "child-1"
-
-
-def test_class_and_priority_come_from_the_environment(monkeypatch):
-    monkeypatch.setenv("FLATSHARE_BENCH_CLASS", "interactive")
-    monkeypatch.setenv("FLATSHARE_BENCH_SEND_PRIORITY", "false")
-    me = model_endpoint()
-    endpoint = FlatshareChatEndpoint(model_endpoint=me)
-    info = request_info(me, "root-2", "root-2", "trace-a")
-    assert endpoint.get_endpoint_headers(info)["X-Flatshare-Class"] == "interactive"
-    assert "priority" not in endpoint.format_payload(info)
 
 
 def test_static_headers_and_api_key_are_kept():

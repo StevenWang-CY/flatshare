@@ -106,7 +106,7 @@ def test_the_rules_name_their_records_and_alerts_as_the_docs_do() -> None:
             assert rule["labels"]["severity"] in {"page", "ticket"}, rule["alert"]
             assert rule["annotations"]["summary"], rule["alert"]
     alerts = {rule["alert"] for rule in rules() if "alert" in rule}
-    # docs/SLO.md's two objectives, each with a fast and a slow burn.
+    # docs/PRODUCTION.md's two objectives, each with a fast and a slow burn.
     for objective in ("FlatshareRealtimeFirstByte", "FlatshareOverhead"):
         assert {f"{objective}BudgetBurn", f"{objective}BudgetSlowBurn"} <= alerts
     sli = {rule["record"]: rule["expr"] for rule in rules() if "record" in rule}
@@ -150,28 +150,16 @@ def test_every_alert_opens_its_row_in_the_runbook() -> None:
 
 
 def test_the_runbooks_alert_table_gives_each_rules_severity_and_duration() -> None:
-    # The table that opens Failures: a row per alert, with its rule's severity and `for` as the rules give them, and a
-    # link to the alert's own row.
     runbook = (OPS / "RUNBOOK.md").read_text()
-    table = runbook.split("\n### The alerts\n\n", 1)[1].split("\n\n", 1)[0].splitlines()
-    assert table[:2] == ["| Alert | Severity | First check | Row |", "|---|---|---|---|"]
-    rows = {}
-    for line in table[2:]:
-        alert, severity, _, row = (cell.strip() for cell in line.strip().strip("|").split(" | "))
-        rows[alert.strip("`")] = (severity, row)
-    alerts = [rule for rule in rules() if "alert" in rule]
-    assert sorted(rows) == sorted(rule["alert"] for rule in alerts)
-    for rule in alerts:
-        severity, row = rows[rule["alert"]]
-        want = rule["labels"]["severity"].capitalize()
-        if "for" in rule:
-            minutes = re.fullmatch(r"(\d+)m", rule["for"])
-            assert minutes, (
-                f"{rule['alert']}: the table gives a rule's `for` in minutes, not {rule['for']}"
-            )
-            want += f" after {minutes[1]} min"
-        assert severity == want, rule["alert"]
-        assert row.endswith(f"](#{rule['alert'].lower()})"), rule["alert"]
+    table = runbook.split("\n### Alerts\n", 1)[1].split("\n### ", 1)[0]
+    rows = dict(re.findall(r"^\| <a id=.*</a>`(\w+)` \| ([^|]+) \|", table, re.M))
+    wanted = {}
+    for rule in rules():
+        if "alert" in rule:
+            minutes = re.fullmatch(r"(\d+)m", rule.get("for", "0m"))[1]
+            after = f" after {minutes} min" if minutes != "0" else ""
+            wanted[rule["alert"]] = rule["labels"]["severity"].capitalize() + after
+    assert rows == wanted
 
 
 def test_the_rule_tests_feed_exported_series_and_test_the_objectives_alerts() -> None:

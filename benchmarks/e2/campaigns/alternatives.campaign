@@ -1,0 +1,18 @@
+# What else an operator can deploy (Figure 5): vLLM's other settings, SGLang, and gateways in front of vLLM.
+
+../arms/calls-alone.toml
+../arms/vllm-tuned.toml
+../arms/gateway-cap-1.toml
+../arms/gateway-cap-2.toml
+../arms/gateway-cap-8.toml
+../arms/gateway-reserve.toml
+../arms/gateway-flow-control.toml
+../arms/gateway-smg.toml
+../arms/gateway-lifecycle.toml
+../arms/gateway-resubmit.toml
+../arms/vllm-1024-steps.toml
+../arms/vllm-watermark.toml
+../arms/vllm-queue-limit.toml
+../arms/vllm-pr-54530.toml
+../arms/sglang.toml
+../arms/sglang-hicache.toml

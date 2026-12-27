@@ -81,4 +81,4 @@ python/flatshare_vllm/scripts/make-room-patches.sh` wrote
 | `commands.sh` | The commands as run |
 | `environment.txt` | The box, the versions, the tree, and each engine's settings and KV pool as it logged them |
 | `commits.txt` | The port's commits against their sources, by the patch ID of their change to `scheduler.py` |
-| `table.py` | The table above (`python3 table.py`); `python/flatshare_bench/tests/test_port_record.py` holds this README to it |
+| `table.py` | The table above (`python3 table.py`); `python/flatshare_bench/tests/test_records.py` holds this README to it |

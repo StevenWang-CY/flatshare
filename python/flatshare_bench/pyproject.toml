@@ -4,13 +4,12 @@ build-backend = "hatchling.build"
 
 [project]
 name = "flatshare-bench"
-version = "1.28.0"
-description = "Flatshare's benchmark toolchain: block-scaled agent traces, AIPerf plugins, latency probes, E2's harness and report, and the failure drills' client"
+version = "2.0.0"
+description = "Flatshare's evaluation: a replay of coding-agent sessions beside scripted calls, its records, figures and tables"
 readme = "README.md"
-# The figures' STIX Two fonts (src/flatshare_bench/fonts) are under the SIL Open Font License 1.1, the rest under
-# Apache-2.0: the repository's LICENSE, copied here, as a wheel built from the sdist cannot reach the root.
-license = "Apache-2.0 AND OFL-1.1"
-license-files = ["LICENSE", "src/flatshare_bench/fonts/OFL.txt"]
+# The figures' Latin Modern fonts are under the GUST Font License, the rest under the repository's Apache-2.0.
+license = "Apache-2.0 AND LicenseRef-GUST-Font-License"
+license-files = ["LICENSE", "src/flatshare_bench/figures/fonts/GUST-FONT-LICENSE.TXT"]
 authors = [{ name = "Chuyue Wang" }]
 requires-python = ">=3.12,<3.14"
 classifiers = [
@@ -44,11 +43,7 @@ Issues = "https://github.com/StevenWang-CY/flatshare/issues"
 # AIPerf runs a point's agents (flatshare-bench e2 run) and loads the plugins; a report needs none of its
 # packages.
 aiperf = ["aiperf==0.13.0"]
-# resvg renders the repository's social preview (python -m flatshare_bench.brand, make brand).
-brand = ["resvg-py==0.5.0"]
-# matplotlib (with numpy and Pillow): the demo video's frames, which tests/test_demo.py draws with demo.py; the
-# script itself brings its own (benchmarks/e2/demo.py), and nothing in the package imports them.
-test = ["pytest>=8,<10", "flatshare-bench[aiperf]", "matplotlib==3.11.2", "markdown-it-py>=4,<5"]
+test = ["pytest>=8,<10", "flatshare-bench[aiperf]", "markdown-it-py>=4,<5"]
 
 [project.scripts]
 flatshare-bench = "flatshare_bench.cli:main"
@@ -59,9 +54,6 @@ flatshare = "flatshare_bench:plugins.yaml"
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-p no:cacheprovider"
-markers = [
-    "integration: needs more than this venv (the demo video's encoding runs the script with uv)",
-]
 
 [tool.uv]
 # AIPerf 0.13.0 pins pillow~=12.3.0, and pillow 13.0.0 fixes 39 advisories against 12.3.0. AIPerf's image paths, which

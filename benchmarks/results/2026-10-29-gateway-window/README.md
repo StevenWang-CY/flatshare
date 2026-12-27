@@ -53,4 +53,4 @@ it changes no unit, configuration or release.
 |---|---|
 | `results.json` | The run's output as written |
 | `window.py` | The script as run. It was written for version 1.7's window, as `rv3_window.py`; the run used version 1.8 |
-| `table.py` | The tables above, from `results.json` (`python3 table.py`); `python/flatshare_bench/tests/test_gateway_window_record.py` holds this README to it |
+| `table.py` | The tables above, from `results.json` (`python3 table.py`); `python/flatshare_bench/tests/test_records.py` holds this README to it |

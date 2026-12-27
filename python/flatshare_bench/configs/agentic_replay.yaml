@@ -1,18 +1,14 @@
-# AIPerf 0.13.0 agentic_replay of block-scaled Claude Code traces through the flatshare_chat
-# endpoint, which adds the X-Session-ID and X-Flatshare-Class headers and the prompt_cache_key and
-# priority body fields to every request.
+# The agents of a run: AIPerf 0.13.0's agentic_replay of recorded Claude Code sessions, scaled to a small context, through
+# the endpoint flatshare_chat (python/flatshare_bench/src/flatshare_bench/plugins.yaml).
 #
-# agentic_replay keeps `concurrency` session trees live. Each lane starts at a random point of a
-# trace, replays it with its recorded think times and subagents, then recycles a trace with a fresh
-# cache-bust marker. AIPerf 0.13.0 selects this timing mode only from YAML; there is no CLI flag.
+# It keeps `concurrency` session trees live. Each lane starts at a random point of a session, plays it with its recorded
+# pauses and subagents, then takes another. AIPerf offers this timing mode only from YAML.
 #
-# AIPerf substitutes ${VAR:default} when it loads the file. Source aiperf.env first: AIPerf takes the
-# settings it holds (the session-id override, the dataset cache and timeouts) only from the environment.
+# AIPerf fills in ${VAR:default}. By hand, with the settings of aiperf.env in the environment:
 #
 #   . configs/aiperf.env
 #   FLATSHARE_BENCH_URL=http://127.0.0.1:18080/v1/chat/completions FLATSHARE_BENCH_API_KEY=<the agents key> \
 #     FLATSHARE_BENCH_DATA=~/flatshare/data/weka-x32 aiperf profile --config configs/agentic_replay.yaml
-# On cyan the gateway is the only way to the engine over TCP: the engine serves its tunnel's socket.
 schemaVersion: "2.0"
 randomSeed: "${FLATSHARE_BENCH_SEED:11}"
 benchmark:
@@ -27,8 +23,7 @@ benchmark:
     streaming: true
     timeout: 300.0
     useServerTokenCount: true  # trust the server's usage counts instead of tokenizing on the client
-    # Decode each turn's recorded output length. Without it the model stops at its own EOS after a few
-    # tokens and the replay carries a fraction of the trace's decode work (measured 2026-10-22).
+    # Decode each turn to its recorded length, where the model would stop after a few tokens.
     extra:
       ignore_eos: true
   dataset:
@@ -44,17 +39,14 @@ benchmark:
       type: concurrency
       concurrency: "${FLATSHARE_BENCH_SESSIONS:16}"  # live session trees
       duration: "${FLATSHARE_BENCH_DURATION:1800}"  # seconds
-      # Seconds to wait after `duration`. AIPerf waits this long whenever session trees are
-      # still open, which in agentic_replay is nearly always.
+      # Seconds to wait after `duration` for the sessions still open, nearly always some.
       gracePeriod: "${FLATSHARE_BENCH_GRACE:120}"
       timingMode: agentic_replay
       trajectoryStartMinRatio: 0.0
       trajectoryStartMaxRatio: 1.0
-      # Start every lane's first warmup and profiling request together. With spread starts
-      # (false) each lane first waits out its recorded gap after its random start point, which
-      # interTurnDelayCapSeconds does not cap; on these traces most lanes then idle for minutes
-      # (a 60 s check reached 2 of 8 session trees). Use false for a faithful arrival replay.
-      burstPhaseStarts: "${FLATSHARE_BENCH_BURST_STARTS:true}"
+      # Start every lane at once. Otherwise each first waits out the recorded pause at its starting point,
+      # which interTurnDelayCapSeconds does not cap, and most lanes idle for minutes.
+      burstPhaseStarts: true
       systemIdleGapCapSeconds: 10
   runtime:
     workers: 4
@@ -62,4 +54,4 @@ benchmark:
     ui: simple
   artifacts:
     dir: "${FLATSHARE_BENCH_ARTIFACTS:runs/agentic-replay}"
-    raw: "${FLATSHARE_BENCH_RAW:false}"  # true also writes each request with its headers and payload
+    raw: false  # true also writes each request with its headers and payload

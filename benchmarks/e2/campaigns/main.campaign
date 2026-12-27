@@ -1,0 +1,6 @@
+# The report's main comparison (Table 1, Figures 2 and 3): the calls alone, tuned vLLM, the best alternative, Flatshare.
+
+../arms/calls-alone.toml
+../arms/vllm-tuned.toml
+../arms/gateway-resubmit.toml
+../arms/flatshare.toml

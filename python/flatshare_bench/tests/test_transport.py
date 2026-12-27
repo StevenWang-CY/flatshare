@@ -1,15 +1,15 @@
-"""Addresses: a server over TCP, or on its Unix socket, as the gateway's ``upstream`` names one."""
+"""The addresses of servers, over TCP or on a Unix socket, and the clients of each."""
 
 from __future__ import annotations
 
-from http.server import BaseHTTPRequestHandler
+import asyncio
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from servers import UnixServer, serve, socket_file, stop
 
 from flatshare_bench.cli import main
-from flatshare_bench.kv_metrics import fetch
-from flatshare_bench.transport import client, runtime_socket, socket_path
+from flatshare_bench.transport import async_client, client, fetch, runtime_socket, socket_path
 
 
 class _Metrics(BaseHTTPRequestHandler):
@@ -51,7 +51,6 @@ def test_an_address_is_http_or_a_unix_socket() -> None:
 def test_a_command_refuses_an_address_that_is_none_before_it_runs(
     command: list[str], capsys: pytest.CaptureFixture[str]
 ) -> None:
-    # Taken as it was given, such an address failed once the command made its client, with a traceback.
     with pytest.raises(SystemExit) as refused:
         main([word.format("unix:flatshare/engine.sock") for word in command])
     assert refused.value.code == 2
@@ -82,12 +81,9 @@ def test_the_deployments_sockets_live_in_the_users_runtime_directory(
     assert runtime_socket("engine.sock").endswith("/flatshare/engine.sock")
 
 
-def test_loopback_bypasses_the_system_proxy_and_remote_hosts_keep_it(monkeypatch):
-    import asyncio
-    from http.server import ThreadingHTTPServer
-
-    from flatshare_bench.transport import async_client
-
+def test_loopback_bypasses_the_system_proxy_and_remote_hosts_keep_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     target = serve(ThreadingHTTPServer(("127.0.0.1", 0), _Metrics))
     proxy = serve(ThreadingHTTPServer(("127.0.0.1", 0), _Metrics))
     address = f"http://127.0.0.1:{target.server_port}"

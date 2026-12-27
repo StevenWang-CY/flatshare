@@ -41,4 +41,4 @@ process had exited since: LiveKit dispatches no call to a worker it holds full, 
 |---|---|
 | `before/`, `after/` | Each a compact soak record (`flatshare-bench soak export`; [the runbook's Soaks](../../../ops/RUNBOOK.md#soaks) says what each file holds) |
 | `worker-events-before.tsv`, `worker-events-after.tsv` | The voice worker's events over its run, as [the soak record](../2026-10-28-soak/README.md) keeps them: each status it sent LiveKit when it changed, `full` or `available` with the load, and each exit of a call's job process (`exit`) |
-| [`table.py`](table.py) | The table above, which `python/flatshare_bench/tests/test_status_send_record.py` holds to the records |
+| [`table.py`](table.py) | The table above, which `python/flatshare_bench/tests/test_records.py` holds to the records |

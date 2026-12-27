@@ -3,7 +3,7 @@
 The records of the A100 run: the release's kit
 ([`benchmarks/a100`](../../a100), `deploy/a100`) on one A100 SXM4 80 GB, a Colab runtime with high RAM, from its
 creation at 04:07Z to its stop at 09:12Z. The analysis is [`a100.md`](a100.md),
-and [the report](../../../docs/REPORT.md#55-other-settings) says what it means.
+and [the report](../../../docs/REPORT.md#56-other-settings) says what it means.
 
 ## How it ran
 
@@ -11,7 +11,7 @@ and [the report](../../../docs/REPORT.md#55-other-settings) says what it means.
 |---|---|
 | The host | 12 vCPUs of a 2.20 GHz Xeon (Cascade Lake, PCIe 3.0 root ports), 167 GiB of RAM, driver 580.82.07; the node rendered from the A100 profile (`a100-40gb`, which keeps the box's pool on either A100) under flatshare-svc |
 | The tree | The core ran the v1.0 release's tree (`src/DEPLOYED`: v1.0); the arms after it ran this repository's `run.sh`, `batch.sh` and `probes.sh` |
-| The arms | [`a100-tuned-s24.toml`](../../a100/arms/a100-tuned-s24.toml), [`a100-pr-ab48-2048-s24.toml`](../../a100/arms/a100-pr-ab48-2048-s24.toml) (written during the run), `a100-aprime-frozen-s32.toml` and `a100-aprime-pr-ab48-s32.toml` |
+| The arms | [`a100-tuned-s24.toml`](https://github.com/StevenWang-CY/flatshare/blob/v1.28/benchmarks/a100/arms/a100-tuned-s24.toml), [`a100-pr-ab48-2048-s24.toml`](https://github.com/StevenWang-CY/flatshare/blob/v1.28/benchmarks/a100/arms/a100-pr-ab48-2048-s24.toml) (written during the run), `a100-aprime-frozen-s32.toml` and `a100-aprime-pr-ab48-s32.toml` |
 | Compute units | 34.35 of Colab's (37.38 at the runtime's creation, 3.03 at its stop), at 6.77 an hour |
 
 | Step | UTC | Minutes | What it did |

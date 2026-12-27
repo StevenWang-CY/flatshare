@@ -11,11 +11,13 @@ import pytest
 REPO = Path(__file__).resolve().parents[3]
 PACKAGES = sorted(path.parent for path in (REPO / "python").glob("*/pyproject.toml"))
 LICENSES = {
-    # The figures' STIX Two fonts, under the SIL Open Font License 1.1, beside its text.
-    "flatshare_bench": ("Apache-2.0 AND OFL-1.1", ["LICENSE", "src/flatshare_bench/fonts/OFL.txt"]),
+    # The figures' Latin Modern fonts.
+    "flatshare_bench": (
+        "Apache-2.0 AND LicenseRef-GUST-Font-License",
+        ["LICENSE", "src/flatshare_bench/figures/fonts/GUST-FONT-LICENSE.TXT"],
+    ),
 }
 """Each package's license expression and license files where they are not the repository's alone."""
-FONTS = {".ttf", ".otf", ".woff", ".woff2"}
 
 
 def project(package: Path) -> dict:
@@ -36,15 +38,3 @@ def test_each_package_carries_its_licenses(package: Path) -> None:
     wanted = LICENSES.get(package.name, ("Apache-2.0", ["LICENSE"]))
     assert (meta["license"], meta["license-files"]) == wanted
     assert all((package / path).is_file() for path in meta["license-files"])
-
-
-@pytest.mark.parametrize("package", PACKAGES, ids=lambda package: package.name)
-def test_a_package_that_ships_fonts_ships_their_license(package: Path) -> None:
-    # The fonts are under the SIL Open Font License, which travels with them: its text beside them, named in
-    # license-files, and OFL-1.1 in the package's license expression.
-    meta = project(package)
-    for font in (path for path in (package / "src").rglob("*") if path.suffix in FONTS):
-        ofl = font.parent / "OFL.txt"
-        assert ofl.is_file(), font
-        assert ofl.relative_to(package).as_posix() in meta["license-files"], font
-        assert "OFL-1.1" in meta["license"].split(" AND "), font

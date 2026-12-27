@@ -1,0 +1,10 @@
+# Flatshare as its parts are added, each against the one before it (Table 2, and the line in Figure 5).
+
+../arms/calls-alone.toml
+../arms/vllm-tuned.toml
+../arms/kv-preemption.toml
+../arms/held-prefill.toml
+../arms/short-steps.toml
+../arms/early-start.toml
+../arms/held-decodes.toml
+../arms/flatshare.toml

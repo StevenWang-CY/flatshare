@@ -1,9 +1,9 @@
 # The A100 kit, rehearsed on the box (2026-10-25)
 
-The records of a rehearsal of the A100 run on Phastform, the box's RTX 5060 Ti
-host, standing in for the A100's: every step of the kit from `deploy/a100/push.sh` to `make reproduce-a100`, under
-flatshare-svc in a home of its own beside the box's deployment, which the rehearsal left as it found it (`cleanup`:
-253,192 lines of units and files alike). The node was rendered from the A100's profile (`a100-40gb`) with Phastform's
+The records of a rehearsal of the A100 run on Phastform, the box's RTX 5060 Ti host, standing in for the A100's: every
+step of the kit from `deploy/a100/push.sh` to `make reproduce-a100` (a target of v1), under flatshare-svc in a home of
+its own beside the box's deployment, which the rehearsal left as it found it (`cleanup`: 253,192 lines of units and
+files alike). The node was rendered from the A100's profile (`a100-40gb`) with Phastform's
 facts, so these are the box's numbers through the A100's kit: they check its mechanics, as its own preflight says of a
 host with 16 CPUs ("this host checks the mechanics, not the numbers").
 

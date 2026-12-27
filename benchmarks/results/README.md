@@ -14,7 +14,7 @@ gives the numbers by the question they answer.
 | [`2026-10-26-e2-rs`](2026-10-26-e2-rs/README.md) | How often two calls find too little KV cache, five rounds |
 | [`2026-10-27-sweep`](2026-10-27-sweep/README.md) | The step cap and the window, one run each |
 | [`2026-10-28-rounds`](2026-10-28-rounds/README.md) | Short steps, and the arrangements of two cards |
-| [`2026-11-02-opt-rounds`](2026-11-02-opt-rounds/README.md) | The first steps and the held decodes |
+| [`2026-11-02-opt-rounds`](2026-11-02-opt-rounds/README.md) | The early start and the held decodes |
 | [`2026-11-08-envelope`](2026-11-08-envelope/README.md) | The agents' queue and the copy, and how many sessions one card carries |
 | [`2026-12-26-queue`](2026-12-26-queue/README.md) | The queue's share against a bound on the wait, in simulation and on an M5 Max |
 

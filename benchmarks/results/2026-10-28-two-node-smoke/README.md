@@ -40,4 +40,4 @@ What they show:
 | File | What it holds |
 |---|---|
 | `idle-300/`, `idle-150/` | Each a compact soak record (`flatshare-bench soak export`; [the runbook's Soaks](../../../ops/RUNBOOK.md#soaks) says what each file holds), with its summary (`summary.md`, `flatshare-bench soak report DIR`) |
-| [`table.py`](table.py) | The table above, which `python/flatshare_bench/tests/test_two_node_smoke_record.py` holds to the records |
+| [`table.py`](table.py) | The table above, which `python/flatshare_bench/tests/test_records.py` holds to the records |

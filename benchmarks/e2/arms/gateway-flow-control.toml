@@ -1,0 +1,14 @@
+# Flow control as llm-d's router does it: a ceiling on the requests in flight of each class.
+label = "Gateway, llm-d's flow control"
+
+[voice]
+warmup_turns = 1
+
+[agents]
+sessions = 24
+data = "weka-x32-long"
+
+[gateway.admission]
+policy = "flow-control"
+ceilings = { realtime = 6, interactive = 6, background = 6 }
+queue_timeout_s = 240

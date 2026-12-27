@@ -73,7 +73,7 @@ def test_arrivals_makes_calls_as_its_options_say(calls, monkeypatch) -> None:
     assert cli.main(ARRIVALS) == 0  # a soak judges its turns itself
     monkeypatch.setenv("FLATSHARE_VOICE_STATUS", "/run/status.json")
     cli.main(ARRIVALS)
-    # All that a soak passes (flatshare_bench's soak/run.py).
+    # All that a soak passes (flatshare_bench's soak/load.py).
     cli.main(
         [*ARRIVALS, "--turns", "8", "--warmup-turns", "2", "--barge-in", "0.5", "--seed", "3",
          "--run", "1", "--first-call", "37", "--dispatch-timeout", "20", "--max-open", "4",

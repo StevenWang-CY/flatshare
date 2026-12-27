@@ -1,0 +1,14 @@
+# vLLM that refuses requests once 8,192 tokens wait. It refuses the calls' turns too.
+label = "vLLM, at most 8,192 tokens waiting"
+
+[voice]
+warmup_turns = 1
+
+[agents]
+sessions = 24
+data = "weka-x32-long"
+
+[engine]
+flags = [
+  "--max-num-queued-tokens", "8192",
+]

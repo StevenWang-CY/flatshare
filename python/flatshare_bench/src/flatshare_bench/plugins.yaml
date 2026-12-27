@@ -4,10 +4,9 @@ endpoint:
   flatshare_chat:
     class: flatshare_bench.aiperf_plugin:FlatshareChatEndpoint
     description: |
-      OpenAI chat completions plus Flatshare's per-session metadata: the X-Session-ID
-      header (the session-tree root, shared by a parent and its subagents), the X-Flatshare-Class
-      header, and the prompt_cache_key and vLLM priority body fields.
-      Configured by FLATSHARE_BENCH_CLASS and FLATSHARE_BENCH_SEND_PRIORITY.
+      OpenAI chat completions, each request marked as an agent's: the X-Session-ID header (the root of
+      the session tree, shared by a parent and its subagents), X-Flatshare-Class: background, and the
+      prompt_cache_key and priority body fields.
     metadata:
       endpoint_path: /v1/chat/completions
       supports_streaming: true
@@ -21,8 +20,8 @@ custom_dataset_loader:
   weka_trace_scaled:
     class: flatshare_bench.aiperf_plugin:WekaTraceScaledLoader
     description: |
-      weka_trace that honours each trace file's own block_size, for traces scaled by
-      `flatshare-bench scale-traces`. The stock entry forces 64 tokens per block.
+      weka_trace that reads each trace at its own block_size, for the traces that
+      `flatshare-bench scale-traces` writes. The stock entry forces 64 tokens a block.
       Usage: --custom-dataset-type weka_trace_scaled --input-file DIR
     metadata:
       is_trace: true

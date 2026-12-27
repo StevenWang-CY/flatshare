@@ -1,11 +1,9 @@
-"""Single-host mode's machinery (docs/HARDWARE.md): deploy/bin/flatshare-svc with its systemctl and journalctl shims,
-which run the repository's user units where there is no systemd user manager, against stand-in services and the box's
-own variant.sh, and deploy/bin/flatshare-forward, which relays a loopback port to the engine's socket for AIPerf, which
-speaks TCP only."""
+"""A single host as GPU node and control host (deploy/a100/README.md): deploy/bin/flatshare-svc with its systemctl and
+journalctl shims, which run the repository's user units where there is no systemd user manager, against stand-in
+services and the box's own variant.sh."""
 
 from __future__ import annotations
 
-import asyncio
 import contextlib
 import importlib.machinery
 import importlib.util
@@ -15,7 +13,6 @@ import re
 import shlex
 import shutil
 import signal
-import socket
 import stat
 import subprocess
 import sys
@@ -27,7 +24,8 @@ from pathlib import Path
 import pytest
 
 from flatshare_bench.e2.arm import load_arm
-from flatshare_bench.e2.cyan import Host, Systemd, configure_cyan
+from flatshare_bench.e2.configure import configure
+from flatshare_bench.e2.host import Host, Systemd
 
 REPO = Path(__file__).resolve().parents[3]
 BIN = REPO / "deploy" / "bin"
@@ -466,7 +464,6 @@ def test_the_host_python_runs_the_hosts_scripts(host: dict) -> None:
             done.stderr,
         )
         for script, status, usage in (
-            ("flatshare-forward", 2, "flatshare-forward LISTEN=TARGET"),
             ("flatshare-tunnel", 2, "usage: flatshare-tunnel NODE"),
             ("flatshare-gateway-stop", 2, "usage: flatshare-gateway-stop"),
             ("audit-listeners", 0, "usage: audit-listeners"),
@@ -1294,7 +1291,7 @@ def test_variant_sh_on_a_single_host_switches_only_the_gpu_units(
     host: dict, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # On one host the box's variant.sh shares ~/.config/systemd/user with the control plane's drop-ins: the
-    # worker's vad-turns, which every E2 point's check needs, and e2 run's own for an arm (the gateway's overlay,
+    # worker's vad-turns, which every measurement's check needs, and e2 run's own for an arm (the gateway's overlay,
     # the worker's no-events). A switch, as campaign.sh makes one before every point, must leave them alone.
     node = single_host_node(host, tmp_path)
     units, home = host["units"], host["home"]
@@ -1317,7 +1314,7 @@ def test_variant_sh_on_a_single_host_switches_only_the_gpu_units(
     overlay, plain = load_arm(arms / "overlay.toml"), load_arm(arms / "voice.toml")
     e2_host = Host(home=home)
     systemd = ShimSystemd()
-    first = configure_cyan(overlay, e2_host, systemd)  # links e2-gateway and no-events
+    first = configure(overlay, e2_host, systemd)  # links e2-gateway and no-events
     assert first["gateway"]["restarted"] and first["worker"]["restarted"]
     control = sorted(
         str(p.relative_to(units))
@@ -1352,7 +1349,7 @@ def test_variant_sh_on_a_single_host_switches_only_the_gpu_units(
                     ("flatshare-engine.", "flatshare-stt.", "flatshare-tts.")
                 )
             ), switch
-            again = configure_cyan(overlay, e2_host, systemd)
+            again = configure(overlay, e2_host, systemd)
             assert not again["gateway"]["restarted"] and not again["worker"]["restarted"], switch
         engine = ctl(host, "-u", "flatshare-engine", "-o", "cat", tool="journalctl").stdout
         assert "argv ['make-room', '--additional-config.make_room.reserve_tokens', '0']" in engine
@@ -1369,7 +1366,7 @@ def test_variant_sh_on_a_single_host_switches_only_the_gpu_units(
         ctl(host, "--user", "stop", "flatshare.target")
     # An arm without a gateway table or events off takes its settings away, as on cyan: the worker's drop-in goes,
     # and the gateway's stays for the canary that every point switches off.
-    last = configure_cyan(plain, e2_host, systemd)
+    last = configure(plain, e2_host, systemd)
     assert last["gateway"]["restarted"] and last["worker"]["restarted"]
     assert last["gateway"]["config"]["canary"] == {"enabled": False}
     assert (units / "flatshare-gateway.service.d" / "variant-e2-gateway.conf").is_symlink()
@@ -1392,178 +1389,6 @@ def test_the_box_variants_change_only_the_units_variant_sh_switches() -> None:
     assert box and templates and cyan
     assert box | templates <= switched == {"flatshare-engine", "flatshare-stt", "flatshare-tts"}
     assert not cyan & switched
-
-
-def echo_server() -> tuple[socket.socket, int]:
-    server = socket.create_server(("127.0.0.1", 0))
-
-    def serve() -> None:
-        while True:
-            try:
-                connection, _ = server.accept()
-            except OSError:
-                return
-            with connection:
-                while data := connection.recv(65536):
-                    connection.sendall(data.upper())
-
-    threading.Thread(target=serve, daemon=True).start()
-    return server, server.getsockname()[1]
-
-
-def test_flatshare_forward_relays_a_socket_to_a_port(short_dir: Path) -> None:
-    server, port = echo_server()
-    path = short_dir / "flatshare" / "phastform-stt.sock"
-    path.parent.mkdir()
-    stale = socket.socket(socket.AF_UNIX)  # a socket left by an earlier run is replaced
-    stale.bind(str(path))
-    stale.close()
-    forward = subprocess.Popen(
-        [sys.executable, str(BIN / "flatshare-forward"), f"{path}=127.0.0.1:{port}"],
-        stdout=subprocess.PIPE,
-        text=True,
-    )
-    try:
-        assert "flatshare-forward:" in forward.stdout.readline()
-        assert stat.S_IMODE(path.stat().st_mode) == 0o600
-        with socket.socket(socket.AF_UNIX) as client:
-            client.connect(str(path))
-            client.sendall(b"what is the capital of france")
-            client.shutdown(socket.SHUT_WR)
-            reply = b""
-            while data := client.recv(65536):
-                reply += data
-        assert reply == b"WHAT IS THE CAPITAL OF FRANCE"
-    finally:
-        forward.send_signal(signal.SIGTERM)
-        assert forward.wait(timeout=10) == 0
-        server.close()
-    assert not path.exists()  # removed when stopped
-    path.write_text("not a socket")
-    refused = subprocess.run(
-        [sys.executable, str(BIN / "flatshare-forward"), f"{path}=127.0.0.1:{port}"],
-        capture_output=True,
-        text=True,
-    )
-    assert refused.returncode != 0 and "is not a socket" in refused.stderr
-    bad = subprocess.run(
-        [sys.executable, str(BIN / "flatshare-forward"), "nowhere"], capture_output=True
-    )
-    assert bad.returncode == 2
-
-
-def test_flatshare_forward_takes_ipv6_hosts_in_brackets() -> None:
-    # "[::1]:8000" was host "[::1]", brackets and all, which no connection resolves; an unbracketed IPv6 host was
-    # split at its last colon, its port a guess.
-    forward = _module("flatshare_forward", BIN / "flatshare-forward")
-    assert forward.address("[::1]:18000") == ("::1", 18000)
-    assert forward.address("127.0.0.1:18000") == ("127.0.0.1", 18000)
-    assert forward.target("[fe80::1]:8000") == ("fe80::1", 8000)
-    assert forward.describe(("::1", 8000)) == "[::1]:8000"
-    assert forward.describe(("127.0.0.1", 8000)) == "127.0.0.1:8000"
-    for wrong in ("::1:8000", "[127.0.0.1]:80", "[]:80", "[::1]", "localhost", "localhost:http"):
-        with pytest.raises(ValueError, match=r"is not HOST:PORT \(an IPv6 HOST in brackets"):
-            forward.address(wrong)
-
-
-@pytest.mark.skipif(not socket.has_ipv6, reason="needs IPv6")
-def test_flatshare_forward_relays_a_socket_to_an_ipv6_port(short_dir: Path) -> None:
-    try:
-        server = socket.create_server(("::1", 0), family=socket.AF_INET6)
-    except OSError:
-        pytest.skip("no IPv6 loopback")
-    port = server.getsockname()[1]
-
-    def serve() -> None:
-        with contextlib.suppress(OSError):
-            connection, _ = server.accept()
-            with connection:
-                while data := connection.recv(65536):
-                    connection.sendall(data.upper())
-
-    threading.Thread(target=serve, daemon=True).start()
-    path = short_dir / "stt.sock"
-    forward = subprocess.Popen(
-        [sys.executable, str(BIN / "flatshare-forward"), f"{path}=[::1]:{port}"],
-        stdout=subprocess.PIPE,
-        text=True,
-    )
-    try:
-        assert f"{path} -> [::1]:{port}" in forward.stdout.readline()
-        with socket.socket(socket.AF_UNIX) as client:
-            client.connect(str(path))
-            client.sendall(b"over six")
-            client.shutdown(socket.SHUT_WR)
-            reply = b""
-            while data := client.recv(65536):
-                reply += data
-        assert reply == b"OVER SIX"
-    finally:
-        forward.send_signal(signal.SIGTERM)
-        assert forward.wait(timeout=10) == 0
-        server.close()
-
-
-def test_flatshare_forward_binds_its_socket_private_from_its_creation(
-    socket_modes: dict[str, int], short_dir: Path
-) -> None:
-    # Bound under the process's umask and made mode 600 after, the socket was open in between to what the umask left
-    # (755 under 022, 777 under 0): a user who connected then kept the connection.
-    forward = _module("flatshare_forward", BIN / "flatshare-forward")
-    path = short_dir / "engine.sock"
-
-    async def bind() -> None:
-        server = await forward.unix_server(path, ("127.0.0.1", 9))
-        server.close()
-        await server.wait_closed()
-
-    asyncio.run(bind())
-    assert socket_modes == {str(path): 0o600}
-    assert os.umask(0o022) == 0o022, "the process's umask is back"
-
-
-def test_flatshare_forward_relays_a_port_to_a_socket(short_dir: Path) -> None:
-    # As AIPerf reaches the engine for the calibration point: a loopback port to the engine's Unix socket.
-    path = short_dir / "engine.sock"
-    server = socket.socket(socket.AF_UNIX)
-    server.bind(str(path))
-    server.listen()
-
-    def serve() -> None:
-        with contextlib.suppress(OSError):
-            connection, _ = server.accept()
-            with connection:
-                while data := connection.recv(65536):
-                    connection.sendall(data[::-1])
-
-    threading.Thread(target=serve, daemon=True).start()
-    with socket.socket() as probe:  # a free loopback port
-        probe.bind(("127.0.0.1", 0))
-        port = probe.getsockname()[1]
-    forward = subprocess.Popen(
-        [sys.executable, str(BIN / "flatshare-forward"), f"127.0.0.1:{port}=unix:{path}"],
-        stdout=subprocess.PIPE,
-        text=True,
-    )
-    try:
-        assert f"127.0.0.1:{port} -> unix:{path}" in forward.stdout.readline()
-        with socket.create_connection(("127.0.0.1", port)) as client:
-            client.sendall(b"engine")
-            client.shutdown(socket.SHUT_WR)
-            reply = b""
-            while data := client.recv(65536):
-                reply += data
-        assert reply == b"enigne"
-    finally:
-        forward.send_signal(signal.SIGTERM)
-        assert forward.wait(timeout=10) == 0
-        server.close()
-    relative = subprocess.run(
-        [sys.executable, str(BIN / "flatshare-forward"), f"127.0.0.1:{port}=unix:engine.sock"],
-        capture_output=True,
-        text=True,
-    )
-    assert relative.returncode == 2 and "absolute socket path" in relative.stderr
 
 
 def test_the_voice_plane_runs_in_the_hosts_namespace_where_there_is_none_of_its_own(
@@ -1737,7 +1562,7 @@ def test_gpu_guard_takes_a_units_cgroup_from_the_process_itself(tmp_path: Path) 
         refused = guard(101, 102, stranger)
         assert refused.returncode == 1, refused.stderr
         assert refused.stderr.startswith(f"gpu-guard: the GPU is in use by pid {stranger} (")
-        assert "python3), outside the box's units" in refused.stderr
+        assert "python3), outside the host's units" in refused.stderr
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="gpu-guard runs on Linux (GNU stat)")
@@ -1887,7 +1712,7 @@ def test_block_0s_smoke_test_passes_its_listener_audit_under_flatshare_svc(host:
             line for line in smoke.stdout.splitlines() if line.startswith("listener audit")
         )
         assert (
-            f"ok: the box's units hold 3 Unix sockets, all in {run}, and 1 TCP or UDP listeners, all allowed; "
+            f"ok: the host's units hold 3 Unix sockets, all in {run}, and 1 TCP or UDP listeners, all allowed; "
             "the GPU servers run in the host's network namespace (FLATSHARE_PRIVATE_NET=host) with 1 loopback TCP "
             "listeners and 1 abstract sockets; the voice plane runs in the host's network namespace "
             "(FLATSHARE_VOICENET=host) with 3 listeners"

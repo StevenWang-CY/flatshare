@@ -1,3 +1,5 @@
+"""The probes of one engine (``tiers``) and of the voice servers (``voice-turn``), against servers that answer as they do."""
+
 from __future__ import annotations
 
 import asyncio
@@ -13,7 +15,6 @@ import pytest
 from aiohttp import web
 from servers import socket_file
 
-from flatshare_bench.load import LoadSpec, stream_chunks
 from flatshare_bench.tiers import (
     Sample,
     TiersConfig,
@@ -23,16 +24,12 @@ from flatshare_bench.tiers import (
     run_tiers,
     summarize_samples,
 )
-from flatshare_bench.voice_turn import VoiceTurnConfig, first_sentence, run_voice_turns
-
-
-def test_load_spec_round_trips_and_rejects_malformed_specs():
-    spec = LoadSpec.parse("prefill:8192x2")
-    assert (spec.kind, spec.tokens, spec.concurrency) == ("prefill", 8192, 2)
-    assert str(LoadSpec.parse("decode:1024x8")) == "decode:1024x8"
-    for bad in ("prefill", "prefill:8192", "burst:10x2", "decode:0x1", "decode:10x0"):
-        with pytest.raises(ValueError):
-            LoadSpec.parse(bad)
+from flatshare_bench.voice_turn import (
+    VoiceTurnConfig,
+    first_sentence,
+    run_voice_turns,
+    stream_chunks,
+)
 
 
 def test_stream_chunks_reads_the_json_chunks_and_the_whole_stream():
@@ -154,8 +151,7 @@ class FakeEngine:
 
 @asynccontextmanager
 async def serving(app: web.Application, transport: str = "tcp") -> AsyncIterator[str]:
-    """``app`` on loopback TCP or on a Unix socket of its own, as the probes reach an engine on cyan
-    (the tunnel's socket); yields its address."""
+    """The address of ``app``, on loopback or on a Unix socket, as the tunnel's to a GPU node."""
     runner = web.AppRunner(app)
     await runner.setup()
     path = socket_file("flatshare-probe-", "engine.sock") if transport == "unix" else None
@@ -221,7 +217,7 @@ def voice_stack(seen: dict[str, list]) -> web.Application:
     async def speech(request: web.Request) -> web.StreamResponse:
         seen["tts"].append((await request.json())["input"])
         # Each connection is held here, so no two of them share an id.
-        seen.setdefault("tts_connections", []).append(request.transport)
+        seen["connections"].append(request.transport)
         response = web.StreamResponse()
         await response.prepare(request)
         await response.write(b"\x00\x01" * 2400)
@@ -235,8 +231,10 @@ def voice_stack(seen: dict[str, list]) -> web.Application:
 
 
 @pytest.mark.parametrize("transport", ["tcp", "unix"])
-def test_voice_turn_times_every_stage_and_speaks_the_first_sentence(tmp_path: Path, transport: str):
-    seen: dict[str, list] = {"stt": [], "chat": [], "tts": []}
+def test_a_voice_turn_times_every_stage_and_speaks_the_first_sentence(
+    tmp_path: Path, transport: str
+):
+    seen: dict[str, list] = {"stt": [], "chat": [], "tts": [], "connections": []}
     wav = tmp_path / "turn.wav"
     wav.write_bytes(b"RIFF....WAVE")
 
@@ -256,30 +254,9 @@ def test_voice_turn_times_every_stage_and_speaks_the_first_sentence(tmp_path: Pa
     header, body = seen["chat"][0]
     assert header == "realtime" and body["priority"] == 0 and body["stream"] is True
     assert body["messages"][1] == {"role": "user", "content": "What time do you close tonight?"}
-    assert len(seen["stt"]) == 8  # (1 warm-up + 3 measured) x 2 callers
-
-
-@pytest.mark.parametrize("transport", ["tcp", "unix"])
-def test_voice_turn_reuses_its_tts_connection_from_turn_to_turn(tmp_path: Path, transport: str):
-    # The voice worker's pooled clients keep their connections between turns; through flatshare-tunnel a new one is a
-    # new SSH session, about 10 ms (cyan, 2026-10-25), which a probe that dropped each one paid on every TTS request.
-    seen: dict[str, list] = {"stt": [], "chat": [], "tts": []}
-    wav = tmp_path / "turn.wav"
-    wav.write_bytes(b"RIFF....WAVE")
-
-    async def main() -> None:
-        async with serving(voice_stack(seen), transport) as url:
-            config = VoiceTurnConfig(
-                stt=url, llm=url, tts=url,
-                stt_model="whisper", llm_model="m", tts_model="kokoro", voice="af_heart",
-                audio=[wav], reps=3, warm=1, concurrency=2, gap_s=0.0,
-            )  # fmt: skip
-            await run_voice_turns(config, tmp_path / "run")
-
-    run(main)
-    assert len(seen["tts"]) == 8
-    connections = {id(connection) for connection in seen["tts_connections"]}
-    assert len(connections) <= 2  # one per caller at most
+    assert len(seen["stt"]) == len(seen["tts"]) == 8  # 1 warm-up turn and 3 more, by 2 callers
+    # Each caller keeps its connection from turn to turn, as the voice worker does.
+    assert len({id(connection) for connection in seen["connections"]}) <= 2
 
 
 def test_first_sentence_holds_short_sentences_back_like_livekit():

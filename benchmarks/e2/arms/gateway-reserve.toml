@@ -1,0 +1,14 @@
+# A gateway that keeps 2,048 tokens of KV cache free of agents' requests, by its own count of them.
+label = "Gateway, 2,048 tokens kept free"
+
+[voice]
+warmup_turns = 1
+
+[agents]
+sessions = 24
+data = "weka-x32-long"
+
+[gateway.admission]
+policy = "token-reservation"
+reserved_tokens = 2048
+queue_timeout_s = 240

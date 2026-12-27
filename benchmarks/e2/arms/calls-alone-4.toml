@@ -1,0 +1,6 @@
+# Four calls with the GPU to themselves, for the objective of four.
+label = "Calls alone, 4 callers"
+
+[voice]
+callers = 4
+warmup_turns = 1

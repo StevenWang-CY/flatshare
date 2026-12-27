@@ -4,8 +4,6 @@ authorizes cyan's tunnel keys on a GPU node, run against stand-ins for ssh and s
 from __future__ import annotations
 
 import hashlib
-import importlib.machinery
-import importlib.util
 import json
 import os
 import re
@@ -502,7 +500,7 @@ def test_cyans_install_enables_the_tunnel_of_each_node_the_gateway_reaches(tmp_p
 
 
 def test_cyans_install_leaves_a_tunnel_the_gateway_does_not_reach_as_it_was(tmp_path: Path) -> None:
-    # One upstream, as the example has it, its [[nodes]] commented out, beside the target an E2 run on Gray set up:
+    # One upstream, as the example has it, its [[nodes]] commented out, beside the target a measurement on Gray set up:
     # enabling Gray's tunnel would hold an SSH session to a shared host that nothing here uses.
     example = (DEPLOY / "cyan" / "gateway.example.toml").read_text()
     assert '# upstream = "unix:/run/user/1007/flatshare/gray-engine.sock"' in example
@@ -603,165 +601,6 @@ def test_the_engine_serves_its_development_routes_only_with_the_measurement_drop
         "reset-failed flatshare-engine",
         "restart flatshare-engine",
     ]
-
-
-STATEFUL_SYSTEMCTL = """\
-#!/bin/sh
-# systemctl --user ...: a GPU node's user manager whose units' states are files in $HOME/state, every call logged. A
-# start skips a unit whose drop-ins hold ConditionPathExists=!/ (its condition never holds), as systemd does, and the
-# target starts the three GPU servers; is-active with several units succeeds when one is active, as systemctl does.
-shift
-command=$1
-shift
-state=$HOME/state
-units=$HOME/.config/systemd/user
-mkdir -p "$state"
-echo "$command $*" >>"$HOME/systemctl.log"
-skipped() { cat "$units/$1.service.d"/*.conf 2>/dev/null | grep -qx 'ConditionPathExists=!/'; }
-case $command in
-  is-active)
-    quiet=""
-    if [ "$1" = -q ]; then quiet=1; shift; fi
-    status=3
-    for unit; do
-      if [ -e "$state/${unit%.service}" ]; then status=0; word=active; else word=inactive; fi
-      [ -n "$quiet" ] || echo "$word"
-    done
-    exit $status
-    ;;
-  start | restart)
-    for unit; do
-      unit=${unit%.service}
-      if [ "$unit" = flatshare.target ]; then
-        for server in flatshare-engine flatshare-stt flatshare-tts; do skipped $server || touch "$state/$server"; done
-      else
-        skipped "$unit" || touch "$state/$unit"
-      fi
-    done
-    ;;
-  stop)
-    for unit; do rm -f "$state/${unit%.service}"; done
-    ;;
-esac
-exit 0
-"""
-
-
-def test_variant_sh_runs_the_agents_only_card_without_its_speech_servers_and_restores_them(
-    tmp_path: Path,
-) -> None:
-    # A dedicated background card runs the engine alone: agents-only keeps the STT and the TTS from starting, the box
-    # counts as running with them stopped (and only so), and the variant after it starts them again.
-    home, bin_dir = tmp_path / "home", tmp_path / "bin"
-    (home / "state").mkdir(parents=True)
-    bin_dir.mkdir()
-    (bin_dir / "systemctl").write_text(STATEFUL_SYSTEMCTL)
-    (bin_dir / "systemctl").chmod(0o755)
-    env = os.environ | {"HOME": str(home), "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}"}
-    servers = ("flatshare-engine", "flatshare-stt", "flatshare-tts")
-    for server in servers:
-        (home / "state" / server).touch()  # the frozen box runs
-    units = home / ".config" / "systemd" / "user"
-
-    def variant(*args: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            ["bash", str(DEPLOY / "phastform" / "variant.sh"), *args],
-            env=env,
-            capture_output=True,
-            text=True,
-        )
-
-    def running() -> set[str]:
-        return {path.name for path in (home / "state").iterdir()}
-
-    done = variant("use", "agents-only")
-    assert done.returncode == 0, done.stderr
-    assert running() == {"flatshare-engine"}
-    for server in servers:
-        link = units / f"{server}.service.d" / "variant-agents-only.conf"
-        assert (
-            link.resolve() == DEPLOY / "phastform" / "variants" / "agents-only" / f"{server}.conf"
-        )
-    assert (
-        "stop flatshare.target flatshare-engine flatshare-stt flatshare-tts"
-        in (home / "systemctl.log").read_text().splitlines()
-    )
-    assert variant("use", "agents-only").stdout == "variant: the box already runs agents-only \n"
-    # A speech server started by hand beside it is no box that runs agents-only: the switch stops it.
-    (home / "state" / "flatshare-stt").touch()
-    done = variant("use", "agents-only")
-    assert done.returncode == 0 and running() == {"flatshare-engine"}, done.stderr
-    # Flags over it restart the engine alone; the speech servers stay off.
-    done = variant("use", "agents-only", "--max-num-batched-tokens", "1024")
-    assert done.returncode == 0 and running() == {"flatshare-engine"}, done.stderr
-    # The frozen box again: the drop-ins go and the three servers run.
-    done = variant("use", "frozen")
-    assert done.returncode == 0, done.stderr
-    assert running() == set(servers)
-    assert not list(units.glob("*.service.d/variant-*.conf"))
-    # on|off add and remove it the same way.
-    assert variant("on", "agents-only").returncode == 0 and running() == {"flatshare-engine"}
-    assert variant("off", "agents-only").returncode == 0 and running() == set(servers)
-
-
-def test_the_agents_only_cards_pool_takes_the_speech_servers_memory_and_fits_the_card() -> None:
-    # Its pool is the box's 5 GiB and the 3.4 GiB the STT and the TTS hold (ARCHITECTURE.md 5.1: about 2.4 and 1.0),
-    # 3,822 blocks of 16 tokens at Qwen3-4B's 144 KiB a token; the engine, about 10.6 GiB with the box's pool, then
-    # takes 14.0 GiB of the card, a budget of 0.88 under R2's ceiling, which vLLM wants free at the start and which a
-    # card with the speech servers resident does not have.
-    conf = (DEPLOY / "phastform" / "variants" / "agents-only" / "flatshare-engine.conf").read_text()
-    [start] = [line for line in conf.splitlines() if line.startswith("ExecStart=%h")]
-    assert start.startswith("ExecStart=%h/flatshare/src/deploy/bin/in-private-net ")
-    flags = dict(re.findall(r"(--[a-z-]+) ([^ $-][^ ]*)", start.split("engine.yaml", 1)[1]))
-    gib = 1 << 30
-    box = int(
-        re.search(
-            r"^kv-cache-memory: (\d+)$", (DEPLOY / "phastform" / "engine.yaml").read_text(), re.M
-        )[1]
-    )
-    assert box == 5 * gib
-    architecture = (REPO / "docs" / "ARCHITECTURE.md").read_text()
-    stt, tts = (
-        float(re.search(rf"^\| {name} \|.*\| ≈ ([\d.]+) GiB \|$", architecture, re.M)[1])
-        for name in ("STT", "TTS")
-    )
-    engine = float(re.search(r"^\| LLM \|.*\| ≈ ([\d.]+) GiB \|$", architecture, re.M)[1])
-    assert (stt, tts, engine) == (2.4, 1.0, 10.6)
-    pool = int(flags["--kv-cache-memory"])
-    assert pool == int((5 + stt + tts) * gib)
-    token = 36 * 8 * 128 * 2 * 2  # layers x KV heads x head size x (K, V) x BF16 bytes: 144 KiB
-    assert (pool // (token * 16), pool // (token * 16) * 16) == (3822, 61152)
-    assert box // (token * 16) * 16 == 36400  # the box's, as serving.json records it
-    loader = importlib.machinery.SourceFileLoader("profile_rules", str(DEPLOY / "profile.py"))
-    rules = importlib.util.module_from_spec(
-        importlib.util.spec_from_loader("profile_rules", loader)
-    )
-    loader.exec_module(rules)
-    budget = engine + stt + tts
-    assert rules.utilization(budget, 16311) == flags["--gpu-memory-utilization"] == "0.88"
-    assert float(flags["--gpu-memory-utilization"]) <= rules.CARD_SHARE
-    # Free at the start, vLLM wants 0.88 of the 15,852 MiB it counts; the speech servers' 3.4 GiB beside an otherwise
-    # empty card leave less than that.
-    assert 15852 - (stt + tts) * 1024 < 0.88 * 15852 < 15852 - 600
-    assert (flags["--scheduling-policy"], flags["--max-num-batched-tokens"]) == ("fcfs", "2048")
-    assert flags["--long-prefill-token-threshold"] == "0"
-
-
-def test_the_agents_only_cards_step_cap_follows_what_e2_measured() -> None:
-    # The variant's comment cites E2's discriminating scenario: the agents' tokens/s at a step cap of 1,024 with no
-    # threshold against the frozen box's 512/256, the medians of their five runs in W4's records.
-    import statistics
-
-    results = REPO / "benchmarks" / "results" / "2026-10-23-e2"
-    goodput = {}
-    for point in ("disc-a4-b1024-t0-s24", "disc-frozen-s24"):
-        runs = [json.loads(path.read_text()) for path in results.glob(f"*/{point}/summary.json")]
-        assert len(runs) == 5, point
-        goodput[point] = statistics.median(s["background"]["tokens_per_s"] for s in runs)
-    larger, box = goodput["disc-a4-b1024-t0-s24"], goodput["disc-frozen-s24"]
-    assert (round(larger), round(box), round(100 * (larger / box - 1))) == (4097, 3710, 10)
-    conf = (DEPLOY / "phastform" / "variants" / "agents-only" / "flatshare-engine.conf").read_text()
-    assert "10% more (4,097 against 3,710 tokens a second" in conf.replace("\n# ", " ")
 
 
 class _Health(BaseHTTPRequestHandler):
@@ -1018,7 +857,7 @@ def test_the_audit_passes_a_gpu_node_whose_servers_listen_on_their_sockets(tmp_p
     done = host.audit(*(arg for path in sockets for arg in ("--expect", path)))
     assert done.returncode == 0, done.stderr
     assert done.stdout == (
-        f"audit-listeners: ok: the box's units hold 4 Unix sockets, all in {host.runtime}, "
+        f"audit-listeners: ok: the host's units hold 4 Unix sockets, all in {host.runtime}, "
         "and 0 TCP or UDP listeners, all allowed\n"
     )
 
@@ -1123,7 +962,7 @@ def test_the_audit_tells_flatshare_svcs_units_by_the_unit_their_environment_name
     done = host.audit("--expect", f"{socket_dir}/engine.sock")
     assert done.returncode == 0, done.stderr
     assert done.stdout == (
-        f"audit-listeners: ok: the box's units hold 4 Unix sockets, all in {host.runtime}, "
+        f"audit-listeners: ok: the host's units hold 4 Unix sockets, all in {host.runtime}, "
         "and 1 TCP or UDP listeners, all allowed\n"
     )
     # And a unit of flatshare-svc's fails where it would under systemd: on a port, or a socket outside the directory.
@@ -1177,7 +1016,7 @@ def test_the_audit_tells_an_engine_cores_unit_and_mark_by_its_server_once_its_ti
     done = host.audit()
     assert done.returncode == 0, done.stderr
     assert done.stdout == (
-        f"audit-listeners: ok: the box's units hold 0 Unix sockets, all in {host.runtime}, "
+        f"audit-listeners: ok: the host's units hold 0 Unix sockets, all in {host.runtime}, "
         "and 0 TCP or UDP listeners, all allowed; the GPU servers run in the host's network namespace "
         "(FLATSHARE_PRIVATE_NET=host) with 1 loopback TCP listeners and 1 abstract sockets\n"
     )
@@ -1246,7 +1085,7 @@ def test_the_audit_accepts_the_voice_plane_in_the_hosts_namespace_where_in_voice
     done = host.audit()
     assert done.returncode == 0, done.stderr
     assert done.stdout == (
-        f"audit-listeners: ok: the box's units hold 0 Unix sockets, all in {host.runtime}, "
+        f"audit-listeners: ok: the host's units hold 0 Unix sockets, all in {host.runtime}, "
         "and 1 TCP or UDP listeners, all allowed; the voice plane runs in the host's network namespace "
         "(FLATSHARE_VOICENET=host) with 5 listeners: 2 UDP sockets, 2 loopback TCP listeners and 1 file socket\n"
     )
@@ -1317,7 +1156,7 @@ def test_the_audit_reads_the_gpu_servers_listeners_in_their_own_network_namespac
     done = host.audit(*(arg for path in sockets for arg in ("--expect", path)))
     assert done.returncode == 0, done.stderr
     assert done.stdout == (
-        f"audit-listeners: ok: the box's units hold 4 Unix sockets, all in {host.runtime}, "
+        f"audit-listeners: ok: the host's units hold 4 Unix sockets, all in {host.runtime}, "
         "and 0 TCP or UDP listeners, all allowed; flatshare-engine, flatshare-stt, flatshare-tts in network "
         "namespaces of their "
         "own, with 4 TCP or UDP listeners and 3 abstract sockets there\n"
@@ -1352,7 +1191,7 @@ def test_the_audit_accepts_the_gpu_servers_in_the_hosts_namespace_where_the_host
     done = host.audit("--expect", f"{socket_dir}/engine.sock")
     assert done.returncode == 0, done.stderr
     assert done.stdout == (
-        f"audit-listeners: ok: the box's units hold 1 Unix sockets, all in {host.runtime}, "
+        f"audit-listeners: ok: the host's units hold 1 Unix sockets, all in {host.runtime}, "
         "and 0 TCP or UDP listeners, all allowed; the GPU servers run in the host's network namespace "
         "(FLATSHARE_PRIVATE_NET=host) with 2 loopback TCP listeners and 1 abstract sockets\n"
     )
@@ -1401,7 +1240,7 @@ def test_the_audit_names_both_where_some_gpu_servers_run_apart_and_some_in_the_h
     done = host.audit(*(arg for path in sockets for arg in ("--expect", path)))
     assert done.returncode == 0, done.stderr
     assert done.stdout == (
-        f"audit-listeners: ok: the box's units hold 2 Unix sockets, all in {host.runtime}, "
+        f"audit-listeners: ok: the host's units hold 2 Unix sockets, all in {host.runtime}, "
         "and 0 TCP or UDP listeners, all allowed; flatshare-engine in network namespaces of their own, with 1 TCP "
         "or UDP listeners and 1 abstract sockets there; the GPU servers run in the host's network namespace "
         "(FLATSHARE_PRIVATE_NET=host) with 1 loopback TCP listeners and 1 abstract sockets\n"
@@ -1443,7 +1282,7 @@ def test_the_audit_judges_from_its_own_network_namespace_where_the_managers_is_n
     finally:
         (host.proc / manager / "ns").chmod(0o755)
     assert done.returncode == 0, done.stderr
-    assert done.stdout.startswith("audit-listeners: ok: the box's units hold 1 Unix sockets")
+    assert done.stdout.startswith("audit-listeners: ok: the host's units hold 1 Unix sockets")
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root reads every namespace")
@@ -2101,7 +1940,7 @@ def test_deploy_uploads_the_commit_alone_and_runs_its_release_there(tmp_path: Pa
     (repo / "deploy" / "__pycache__" / "x.pyc").write_bytes(b"")
     deploy = ["bash", str(repo / "deploy" / "deploy.sh"), "phastform.example.org"]
     done = subprocess.run(
-        [*deploy, "--adopt", "--drain-timeout", "60"], env=env, capture_output=True, text=True
+        [*deploy, "--drain-timeout", "60"], env=env, capture_output=True, text=True
     )
     assert done.returncode == 0, done.stderr
     home = hosts / "phastform.example.org"
@@ -2114,7 +1953,7 @@ def test_deploy_uploads_the_commit_alone_and_runs_its_release_there(tmp_path: Pa
     assert (home / upload / "DEPLOYED").read_text() == rev + "\n"
     assert entry["args"] == [
         "deploy", upload, "--host", "phastform", "--id", rid, "--commit", commit, "--describe", rev,
-        "--tree", tree_hash(home / upload), "--adopt", "--drain-timeout", "60",
+        "--tree", tree_hash(home / upload), "--drain-timeout", "60",
     ]  # fmt: skip
     # A change the release would not carry, committed or not, is refused before anything moves.
     (repo / "deploy" / "deploy.sh").write_text(
@@ -2146,37 +1985,6 @@ def test_deploy_rolls_back_and_shows_status_with_the_current_releases_tool(tmp_p
     done = subprocess.run([*deploy, "--status"], env=env, capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
     assert release_log(home)[-1] == {"args": ["status"]}
-
-
-def test_deploy_runs_the_newest_releases_tool_while_the_current_release_has_none(
-    tmp_path: Path,
-) -> None:
-    # A rollback to the release adopted from before releases leaves current without a flatshare-release of its own:
-    # the newest release's, by its commit's time, shows the status and goes forward again.
-    repo, hosts, env = deploy_repo(tmp_path)
-    home = hosts / "phastform"
-    flatshare = home / "flatshare"
-    (flatshare / "releases" / "legacy-v1.5" / "deploy").mkdir(parents=True)
-    (flatshare / "current").symlink_to("releases/legacy-v1.5")
-    (flatshare / "src").symlink_to("current")
-    stub = STUB_RELEASE.replace(
-        'entry = {"args": args}', 'entry = {"args": args, "tool": sys.argv[0]}'
-    )
-    now = time.time()
-    for rid, age in (("a" * 12, 100), ("b" * 12, 10), ("c" * 12, 1000)):
-        tool = flatshare / "releases" / rid / "deploy" / "bin" / "flatshare-release"
-        tool.parent.mkdir(parents=True)
-        tool.write_text(stub)
-        os.utime(tool, (now - age, now - age))
-    deploy = ["bash", str(repo / "deploy" / "deploy.sh"), "phastform"]
-    for args in (["--status"], ["--rollback"]):
-        done = subprocess.run([*deploy, *args], env=env, capture_output=True, text=True)
-        assert done.returncode == 0, done.stderr
-    newest = f"flatshare/releases/{'b' * 12}/deploy/bin/flatshare-release"
-    assert release_log(home) == [
-        {"args": ["status"], "tool": newest},
-        {"args": ["rollback"], "tool": newest},
-    ]
 
 
 def gateway_build(repo: Path, out: Path, commit: str) -> Path:

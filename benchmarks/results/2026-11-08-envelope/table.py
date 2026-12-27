@@ -7,8 +7,8 @@ with the serve module's cache-aware queue and SM copy (the profile's queue_max_w
 configurations from the trial's modules, before a review found that its count of the CPU tier's hit could overcount;
 its table stands beside the rounds, outside the gate.
 A reply is over the SLO when its voice-to-voice time exceeds that round's voice alone plus 250 ms, and a configuration
-qualifies when at most 5% of its replies, pooled over the rounds, are over (benchmarks/quality/RESOURCE-GATE.md's
-rule). A row's other figures are the median over the rounds, with their range.
+qualifies when at most 5% of its replies, pooled over the rounds, are over. A row's other figures are the median over
+the rounds, with their range.
 
 The Gray windows before them (opt2-w1g, opt2-w1g-fix, opt2-w2g, opt2-i5g; one seed, 36, beside 24 trees) found the
 queue's gain and the cause of its voice tail, each point against the control of its own window.

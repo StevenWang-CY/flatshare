@@ -1,0 +1,8 @@
+# The baseline beside 16 sessions of the whole corpus, whose contexts are shorter.
+label = "vLLM (tuned), shorter contexts"
+
+[voice]
+warmup_turns = 1
+
+[agents]
+sessions = 16

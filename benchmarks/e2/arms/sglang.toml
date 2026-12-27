@@ -1,0 +1,15 @@
+# SGLang with priority scheduling and its preemption.
+label = "SGLang"
+
+[voice]
+warmup_turns = 1
+
+[agents]
+sessions = 24
+data = "weka-x32-long"
+
+[gateway]
+upstream_priority = ["body"]
+
+[engine]
+variant = "sglang"

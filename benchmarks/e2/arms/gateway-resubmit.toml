@@ -1,0 +1,13 @@
+# A gateway that aborts the agents' requests without a first token when a turn arrives, and submits them again.
+label = "Abort and resubmit"
+
+[voice]
+warmup_turns = 1
+
+[agents]
+sessions = 24
+data = "weka-x32-long"
+
+[gateway.admission]
+policy = "preempt-resubmit"
+queue_timeout_s = 240

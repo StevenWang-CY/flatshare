@@ -1,16 +1,13 @@
-"""The CPU speech record (benchmarks/results/2026-10-27-cpu-audio) against its README's table, and the measure's word
-error count."""
+"""The numbers that the CPU speech record (benchmarks/results/2026-10-27-cpu-audio) gives are those of its README."""
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import statistics
-from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[3]
+from hosts import REPO
+
 RECORD = REPO / "benchmarks" / "results" / "2026-10-27-cpu-audio"
-SCRIPT = REPO / "benchmarks" / "voice" / "cpu_audio.py"
 
 
 def _rows(name: str) -> list[dict]:
@@ -19,16 +16,6 @@ def _rows(name: str) -> list[dict]:
 
 def _p(values: list[float], q: int) -> float:
     return statistics.quantiles(sorted(values), n=100, method="inclusive")[q - 1]
-
-
-def test_the_word_errors_are_an_edit_distance_over_words() -> None:
-    spec = importlib.util.spec_from_file_location("cpu_audio", SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    asked, heard = "Hi, do you have a table for four?", "hi do you have a table for 4"
-    assert module._wer(asked, heard) == (1, 8)
-    assert module._wer("one two three", "one three") == (1, 3)
-    assert module._wer("one two", "one two two") == (1, 2)
 
 
 def test_the_records_table() -> None:

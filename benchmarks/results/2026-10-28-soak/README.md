@@ -96,7 +96,7 @@ What it shows:
 | [`make-room.tsv`](make-room.tsv) | Each GPU node's make-room totals as its engine journaled them every 10 s while they moved, a line each with only its numbers: the time, the engine's process, the steps the budget cap held lower-priority prefill back, the prefill tokens and admissions held, and the preemptions to make room, each cumulative over the process |
 | [`worker-events.tsv`](worker-events.tsv) | The voice worker's events that tell what LiveKit knew of it (LiveKit Agents 1.8.8's own lines), a line each with the time and the worker's process: each status it sent LiveKit when it changed, `full` or `available`, with the load it was set from, and each exit of a call's job process (`exit`) |
 | `aiperf-start.txt`, `aiperf-end.txt` | AIPerf's log at its start, and its last lines |
-| [`table.py`](table.py) | The four tables above, which `python/flatshare_bench/tests/test_soak_record.py` holds to the records |
+| [`table.py`](table.py) | The four tables above, which `python/flatshare_bench/tests/test_records.py` holds to the records |
 
 The two journals' lines, as read:
 

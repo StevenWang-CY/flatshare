@@ -1,23 +1,17 @@
-"""Tier cost of resuming a session (``flatshare-bench tiers``): the E0 cost model.
+"""What a prompt costs by where its KV comes from (``flatshare-bench tiers``).
 
-A sample sends one prompt of L random token ids three times, each asking for one token, so each
-latency is a time to first token:
+A sample sends one prompt of random tokens three times and asks for one token, so each latency is a time to first token:
 
-1. ``recompute``: the first send; nothing is cached and every prompt token is computed;
-2. ``gpu``: the same prompt at once, served from the GPU prefix cache;
-3. ``cpu``: the same prompt after other prompts pushed it out of the GPU pool. vLLM's
-   OffloadingConnector wrote its blocks through to host RAM, so it is restored from the CPU tier.
+1. ``recompute``: the first send, every token computed;
+2. ``gpu``: again at once, found in the GPU's prefix cache;
+3. ``cpu``: again after other prompts pushed it out of the GPU pool, restored from the CPU tier.
 
-The engine's prefix-cache counters (``vllm:prefix_cache_hits`` for the GPU pool and
-``vllm:external_prefix_cache_hits`` for the connector), read before and after each request,
-attribute its prompt tokens to the GPU, the CPU tier or computation. A sample whose eviction or
-restore did not happen as intended is marked invalid instead of being mislabeled. With
-``--background`` the same runs under contention; the load uses unique prompts, so it adds no hits.
+The engine's prefix-cache counters, read before and after each request, say where its tokens came from. A sample that
+was not served as intended is marked invalid and left out.
 """
 
 from __future__ import annotations
 
-import asyncio
 import math
 import platform
 import random
@@ -32,8 +26,6 @@ from typing import Any
 import httpx
 import orjson
 
-from flatshare_bench.load import BackgroundLoad, LoadSpec, random_prompt
-from flatshare_bench.protocol import ENGINE_PRIORITY, SloClass
 from flatshare_bench.transport import async_client
 from flatshare_stats import metric_samples, summarize
 
@@ -41,18 +33,25 @@ TIERS = ("recompute", "gpu", "cpu")
 GPU_HITS = "vllm:prefix_cache_hits_total"
 CPU_HITS = "vllm:external_prefix_cache_hits_total"
 FLUSH_CHUNK = 16_384
+TOKEN_IDS = (1_000, 150_000)
+"""Qwen3's regular tokens; from 151,643 on they are special ones."""
+
+
+def random_prompt(rng: random.Random, tokens: int) -> list[int]:
+    """A prompt of ``tokens`` random token ids, which no earlier prompt shares."""
+    return [rng.randrange(*TOKEN_IDS) for _ in range(tokens)]
 
 
 def read_counters(exposition: str) -> dict[str, float]:
-    """The two hit counters of a Prometheus exposition, summed over label sets."""
+    """The two hit counters of a ``/metrics`` exposition, summed over their label sets."""
     totals = {GPU_HITS: 0.0, CPU_HITS: 0.0}
-    for name, _, value in metric_samples(exposition, (GPU_HITS, CPU_HITS)):
+    for name, _, value in metric_samples(exposition, totals):
         totals[name] += value
     return totals
 
 
 def pool_tokens(exposition: str) -> int | None:
-    """GPU KV pool size in tokens, from vLLM's ``cache_config_info`` labels."""
+    """The GPU KV pool in tokens, from the labels of vLLM's ``cache_config_info``."""
     for _, labels, _ in metric_samples(exposition, ("vllm:cache_config_info",)):
         try:
             return int(labels["num_gpu_blocks"]) * int(labels["block_size"])
@@ -64,15 +63,13 @@ def pool_tokens(exposition: str) -> int | None:
 @dataclass(frozen=True)
 class TiersConfig:
     url: str
-    """The engine's address (:mod:`flatshare_bench.transport`): on cyan,
-    ``unix:/run/user/1007/flatshare/phastform-engine.sock``, the tunnel's socket."""
+    """The engine's address (:mod:`.transport`)."""
     model: str
     lengths: Sequence[int]
     reps: int = 5
-    background: LoadSpec | None = None
-    decode_tokens: int = 1024
     priority: int | None = 1
     flush_factor: float = 1.5
+    """How much of the GPU pool's size a flush sends."""
     seed: int = 0
     timeout: float = 300.0
 
@@ -92,6 +89,9 @@ class Sample:
     def computed_tokens(self) -> int:
         return max(0, self.prompt_tokens - self.gpu_hit_tokens - self.cpu_hit_tokens)
 
+    def record(self) -> dict[str, Any]:
+        return asdict(self) | {"computed": self.computed_tokens}
+
 
 def is_valid(tier: str, prompt_tokens: int, gpu_hit: int, cpu_hit: int) -> bool:
     """Whether the request was served from the tier it was meant to measure."""
@@ -104,6 +104,8 @@ def is_valid(tier: str, prompt_tokens: int, gpu_hit: int, cpu_hit: int) -> bool:
 
 
 class TierProbe:
+    """The requests of the probe, to one engine."""
+
     def __init__(self, client: httpx.AsyncClient, config: TiersConfig) -> None:
         self.client = client
         self.config = config
@@ -141,7 +143,7 @@ class TierProbe:
         return Sample(rep, len(prompt), tier, round(ms, 2), prompt_tokens, gpu_hit, cpu_hit, valid)
 
     async def flush(self) -> None:
-        """Push everything out of the GPU pool with unique prompts (LRU evicts the oldest first)."""
+        """Push everything out of the GPU pool with new prompts (vLLM evicts the oldest first)."""
         remaining = math.ceil(self.pool * self.config.flush_factor)
         while remaining > 0:
             chunk = min(FLUSH_CHUNK, remaining)
@@ -180,8 +182,8 @@ def _quadratic(xs: Sequence[float], ys: Sequence[float]) -> tuple[float, float, 
 
 
 def summarize_samples(samples: Sequence[Sample]) -> dict[str, Any]:
-    """Per tier and length: latency percentiles of valid samples, and fits of the medians (linear
-    for the GPU and CPU tiers, quadratic for recompute)."""
+    """Per tier and length, the latency of the valid samples, and a fit of the medians: a line for the GPU and the CPU
+    tier, a quadratic for computing."""
     by_cell: dict[tuple[str, int], list[float]] = defaultdict(list)
     invalid: dict[str, int] = defaultdict(int)
     for s in samples:
@@ -233,59 +235,36 @@ def render(summary: dict[str, Any]) -> str:
 
 
 async def run_tiers(config: TiersConfig, out_dir: Path) -> dict[str, Any]:
-    """Measure every length ``reps`` times (lengths shuffled per rep) and write the run directory:
-    ``run.json`` (configuration, host, engine, times), ``samples.jsonl`` and ``summary.json``."""
+    """Measure every length ``reps`` times, in a new order each time, and write ``run.json``, ``samples.jsonl`` and
+    ``summary.json`` into ``out_dir``."""
     out_dir.mkdir(parents=True, exist_ok=True)
     started = time.time()
+    samples: list[Sample] = []
     async with async_client(config.url, timeout=config.timeout) as client:
         probe = TierProbe(client, config)
-        exposition = await probe.metrics()
-        probe.pool = pool_tokens(exposition) or 0
+        probe.pool = pool_tokens(await probe.metrics()) or 0
         if not probe.pool:
             raise RuntimeError("the engine's /metrics has no vllm:cache_config_info pool size")
         version = (await client.get("/version")).json().get("version")
-        samples: list[Sample] = []
-        load_summary = None
         order = random.Random(config.seed + 1)
         with (out_dir / "samples.jsonl").open("wb") as log:
-
-            async def measure_all() -> None:
-                for rep in range(config.reps):
-                    lengths = list(config.lengths)
-                    order.shuffle(lengths)
-                    for n in lengths:
-                        for s in await probe.sample(rep, n):
-                            samples.append(s)
-                            log.write(orjson.dumps(asdict(s) | {"computed": s.computed_tokens}))
-                            log.write(b"\n")
-                            log.flush()
-
-            if config.background is None:
-                await measure_all()
-            else:
-                priority = None if config.priority is None else ENGINE_PRIORITY[SloClass.BACKGROUND]
-                async with BackgroundLoad(
-                    client,
-                    "/v1/completions",
-                    config.model,
-                    config.background,
-                    priority=priority,
-                    decode_tokens=config.decode_tokens,
-                    seed=config.seed + 2,
-                ) as load:
-                    await asyncio.sleep(2.0)  # let the load reach steady state
-                    await measure_all()
-                load_summary = load.summary()
+            for rep in range(config.reps):
+                lengths = list(config.lengths)
+                order.shuffle(lengths)
+                for tokens in lengths:
+                    for sample in await probe.sample(rep, tokens):
+                        samples.append(sample)
+                        log.write(orjson.dumps(sample.record()) + b"\n")
+                        log.flush()
     summary = summarize_samples(samples)
     run = {
         "kind": "tiers",
-        "config": asdict(config) | {"background": str(config.background or "none")},
+        "config": asdict(config),
         "host": platform.node(),
         "engine_version": version,
         "pool_tokens": probe.pool,
         "started": started,
         "finished": time.time(),
-        "background": load_summary,
     }
     (out_dir / "run.json").write_bytes(orjson.dumps(run, option=orjson.OPT_INDENT_2))
     (out_dir / "summary.json").write_bytes(orjson.dumps(summary, option=orjson.OPT_INDENT_2))

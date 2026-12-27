@@ -1,0 +1,10 @@
+# Other settings (section 5.6): four and six callers, and sessions with shorter contexts.
+
+../arms/calls-alone.toml
+../arms/calls-alone-4.toml
+../arms/calls-alone-6.toml
+../arms/flatshare.toml
+../arms/flatshare-4-callers.toml
+../arms/flatshare-6-callers.toml
+../arms/vllm-tuned-short.toml
+../arms/flatshare-short.toml

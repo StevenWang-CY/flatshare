@@ -1,2 +1,2 @@
-"""Flatshare's benchmark toolchain: block-scaled agent traces, AIPerf plugins, latency probes and
-engine metrics, E2's harness and report (:mod:`.e2`), and the failure drills' client."""
+"""Flatshare's measurements: the evaluation (:mod:`.e2`), the soaks (:mod:`.soak`), the failure drills
+(:mod:`.drills`), the probes of single servers (:mod:`.tiers`, :mod:`.voice_turn`) and the documents' figures."""

@@ -1,27 +1,17 @@
 #!/usr/bin/env bash
-# run.sh [--until HH:MM] [--cap TOKENS] [--estimate BLOCK=MINUTES]... [BLOCK...]: the A100 run on this host, block by
-# block. A block is complete when it ends, a block done before is skipped, so that a rerun resumes and a stop anywhere
-# leaves whole comparisons; without BLOCK it runs the core, 0 to 10, in order. Started from an SSH session, it outlives
-# the session:
+# run.sh [--until HH:MM] [--cap TOKENS] [--estimate BLOCK=MINUTES]... [BLOCK...]: the main comparison on a rented host,
+# block by block. A finished block leaves blocks/BLOCK.done and is skipped, so a second run resumes, and a stop anywhere
+# leaves whole comparisons. Started from an SSH session, it outlives the session:
 #   nohup setsid bash ~/flatshare/src/benchmarks/a100/run.sh >>~/flatshare/runs/a100/run.log 2>&1 </dev/null &
-# The core:
-#   0     bootstrap.sh gpu and warm (the preflight with the card, each compile configuration started once), the
-#         box's smoke.sh (from the source tree, its listener audit beside it), and one 2-turn call through LiveKit
-#   1-3   the probe blocks (probes.sh; --cap is block 2's time-equivalent step cap)
-#   4     E2 round 1 (a100-r1.campaign)
-#   5     the calibration point (calibration.sh, 16 sessions)
-#   6-9   E2 rounds 2 to 5
-#   10    the GPU units stopped; the records stay for deploy/a100/pull.sh
-# The optional arms, by name, in its order: batch (batch.sh), aprime (the box's pool at 32 sessions, two rounds), tuned
-# (the stock engine at the A100's best step cap in the probes, 2,048/0, on the samples of the core's rounds 1 and 2),
-# prtuned (the PRs' values at that cap, on the same samples, paired with tuned) and backend (probes.sh backend: the KV
-# case on FlashInfer's attention against block 1's on FlashAttention 2).
-# --until HH:MM (UTC; tomorrow's when today's has passed) starts no block that the page's estimate says cannot end
-# before then, and hands the deadline, once computed, as an epoch, to each campaign, which then starts no point that
-# cannot. --estimate BLOCK=MINUTES puts another estimate in the page's place for BLOCK (a block or an arm's name): a
-# host measured faster or slower, or an E2 block run for its first point alone, which campaign.sh's own budget then
-# stops at the deadline (the single-host rehearsal's). Each block's start and end go to
-# ~/flatshare/runs/a100/blocks.log; a block done leaves blocks/BLOCK.done.
+#
+#   0        prepare: bootstrap.sh gpu and warm, the smoke test, and one call of two turns through LiveKit
+#   1-3      the probes on the engine alone (probes.sh; --cap is block 2's step cap)
+#   4-8      rounds 1 to 5: the calls alone, tuned vLLM, and both rules
+#   9        stop the GPU units; deploy/a100/pull.sh copies the records
+#   long-steps  tuned vLLM and both rules at 2,048-token steps, on the samples of rounds 1 and 2
+#
+# Without BLOCK it runs 0 to 9. --until (UTC) starts no block that its estimate says would end later, and hands the
+# deadline to each campaign, which then starts no point that would. --estimate replaces a block's estimate.
 set -euo pipefail
 usage() { echo "usage: run.sh [--until HH:MM] [--cap TOKENS] [--estimate BLOCK=MINUTES]... [BLOCK...]" >&2; exit 2; }
 until="" cap=1536 estimates=""
@@ -36,7 +26,7 @@ while [[ ${1:-} == --* ]]; do
       cap=$2
       ;;
     --estimate)
-      [[ ${2:-} =~ ^(10|[0-9]|batch|aprime|tuned|prtuned|backend)=[1-9][0-9]*$ ]] || usage
+      [[ ${2:-} =~ ^([0-9]|long-steps)=[1-9][0-9]*$ ]] || usage
       estimates+=" $2"
       ;;
     *) usage ;;
@@ -44,7 +34,7 @@ while [[ ${1:-} == --* ]]; do
   shift 2
 done
 blocks=("$@")
-((${#blocks[@]})) || blocks=(0 1 2 3 4 5 6 7 8 9 10)
+((${#blocks[@]})) || blocks=(0 1 2 3 4 5 6 7 8 9)
 root=$HOME/flatshare
 src=$(cd "$(dirname "$0")/../.." && pwd)
 here=$src/benchmarks/a100
@@ -71,33 +61,32 @@ minutes() {
     return
   fi
   case $1 in
-    0) echo 44 ;; 1) echo 25 ;; 2) echo 26 ;; 3) echo 17 ;; 4) echo 29 ;; 5) echo 17 ;; 6 | 7 | 8 | 9) echo 28 ;;
-    10) echo 10 ;; batch) echo 15 ;; aprime) echo 56 ;; tuned) echo 28 ;; prtuned) echo 24 ;; backend) echo 12 ;;
-    *) echo 0 ;;
+    0) echo 44 ;; 1) echo 25 ;; 2) echo 26 ;; 3) echo 17 ;; 4) echo 29 ;; 5 | 6 | 7 | 8) echo 28 ;; 9) echo 10 ;;
+    long-steps) echo 52 ;; *) echo 0 ;;
   esac
 }
 
-points_done() { # points_done CAMPAIGN: whether every point of the campaign file, as campaign.sh reads it, is complete
+points_done() { # points_done CAMPAIGN ROUND: whether every point of the campaign file, as campaign.sh reads it, is complete
   local name points point
-  name=$(basename "$1" .campaign)
+  name=$(basename "$1" .campaign)-r$2
   points=$(bash "$src/benchmarks/e2/campaign.sh" --points "$1") || return 1
   while IFS= read -r point; do
     grep -qs '"status": "complete"' "$root/runs/e2/$name/$point/run.json" || return 1
   done <<<"$points"
 }
 
-campaign() { # campaign FILE: its points on this host, as campaign.sh --local runs them
-  local status=0
+campaign() { # campaign NAME ROUND: a round of it on this host, as campaign.sh --local runs it
+  local file=$here/campaigns/$1.campaign name=$1-r$2 status=0
   # The run's one deadline, as an epoch: a campaign that ends after HH:MM hands the next none 24 hours away.
-  (cd "$HOME" && FLATSHARE_NODE_DIR=flatshare/node bash "$src/benchmarks/e2/campaign.sh" --local \
-    ${deadline:+--until-epoch "$deadline"} "$1") || status=$?
-  points_done "$1" && return 0
+  (cd "$HOME" && FLATSHARE_NODE_DIR=flatshare/node bash "$src/benchmarks/e2/campaign.sh" --local --round "$2" \
+    ${deadline:+--until-epoch "$deadline"} "$file") || status=$?
+  points_done "$file" "$2" && return 0
   # campaign.sh exits 0 with points left only where --until stopped it; any other status is a failure.
   if [[ -n $deadline && $status == 0 ]]; then
-    log "$(basename "$1" .campaign) stopped before its deadline ($until UTC) with points left"
+    log "$name stopped before its deadline ($until UTC) with points left"
     exit 0
   fi
-  log "$(basename "$1" .campaign) did not complete (campaign.sh exit status $status)"
+  log "$name did not complete (campaign.sh exit status $status)"
   exit 1
 }
 
@@ -145,15 +134,9 @@ block() { # block NAME: run one block unless it is done
       ;;
     1 | 3) bash "$here/probes.sh" "$name" ;;
     2) bash "$here/probes.sh" 2 --cap "$cap" ;;
-    4) campaign "$here/campaigns/a100-r1.campaign" ;;
-    5) bash "$here/calibration.sh" --sessions 16 ;;
-    6 | 7 | 8 | 9) campaign "$here/campaigns/a100-r$((name - 4)).campaign" ;;
-    10) systemctl --user stop flatshare.target flatshare-engine flatshare-stt flatshare-tts ;;
-    batch) bash "$here/batch.sh" ;;
-    aprime) for n in 1 2; do campaign "$here/campaigns/a100-aprime-r$n.campaign"; done ;;
-    tuned) for n in 1 2; do campaign "$here/campaigns/a100-tuned-r$n.campaign"; done ;;
-    prtuned) for n in 1 2; do campaign "$here/campaigns/a100-prtuned-r$n.campaign"; done ;;
-    backend) bash "$here/probes.sh" backend ;;
+    4 | 5 | 6 | 7 | 8) campaign main $((name - 3)) ;;
+    9) systemctl --user stop flatshare.target flatshare-engine flatshare-stt flatshare-tts ;;
+    long-steps) for n in 1 2; do campaign long-steps "$n"; done ;;
     *) log "no block $name"; exit 2 ;;
   esac
   date -u +%FT%TZ >"$runs/blocks/$name.done"

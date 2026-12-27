@@ -1,30 +1,24 @@
-"""The soak's scrapes (:class:`Scraper`): what the service says of itself, every minute, asked as a production
-scraper asks it and nothing more.
+"""What the service says of itself, asked once a minute (:class:`Scraper`), as a production scraper asks it:
 
-- **The gateway**: its ``/metrics`` on its socket, which asks for no key: what it was offered, admitted and ended by
-  outcome, its service level by class, the tokens it relayed, its requests in flight, its engines' states and, with
-  ``[[nodes]]``, every node's health, sessions and placements (:data:`GATEWAY_KEPT`); and ``/nodes`` with nodes.
-- **The engines**: each one's ``/metrics`` through the gateway (``/metrics/engine``, ``?node=NAME`` with nodes), as
-  Prometheus scrapes them: preemptions, KV use, running and waiting requests, tokens, the prefix cache and the CPU
-  tier (:data:`ENGINE_KEPT`). Never ``/server_info`` or any development route: a soak runs on a production box.
-- **The voice worker**: its status file (the calls it carries, whether it admits, its refusals).
-- **cyan's flatshare units**: their state (``systemctl --user show``), and the user manager's journal lines about them
-  since the last scrape, their starts, stops, restarts and failures, a failure's with the unit's own last lines.
+- the gateway's ``/metrics``, and ``/nodes`` when it has several GPU nodes;
+- each engine's ``/metrics``, through the gateway;
+- the voice worker's status file;
+- the state of the control host's Flatshare units, and what its journal says of them since the last scrape: starts,
+  stops and failures, a failure with the unit's own last lines.
 
-Every scrape is kept whole, gzipped by the soak's hour (``scrapes/HOUR.gz``: each source's text after a line
-``# soak-scrape AT SOURCE STATUS``), and the series the summary reads go to ``series.jsonl``, a line a scrape, each
-series by its name and labels; vLLM's ``model_name`` label is left out, since it holds the model's path under the home
-directory. A counter that went down (its process restarted) is an event, and the summary counts such a series from
-zero again, as Prometheus' ``increase`` does.
+Every scrape is kept whole in ``scrapes/HOUR.gz``, and the series that the summary reads go to ``series.jsonl``, a line
+a scrape. A counter that went down, because its process restarted, is an event.
 """
 
 from __future__ import annotations
 
+import functools
 import gzip
 import json
 import math
+import re
 import subprocess
-from collections.abc import Collection, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -32,7 +26,7 @@ from typing import Any
 import httpx
 
 from flatshare_bench.e2.arm import E2Error
-from flatshare_bench.e2.cyan import Systemd
+from flatshare_bench.e2.host import Systemd
 from flatshare_bench.transport import client
 from flatshare_stats import metric_samples
 
@@ -73,8 +67,7 @@ GATEWAY_KEPT = (
     "flatshare_gateway_placements_refused_total",
     "flatshare_gateway_node_retries_total",
 )
-"""The gateway's series a soak keeps from every scrape (crates/flatshare-gateway/metrics.txt and metrics-nodes.txt
-name them all; its histograms' buckets stay in the raw scrapes)."""
+"""The gateway's series that a soak keeps. The raw scrapes have the others."""
 ENGINE_KEPT = (
     "vllm:num_preemptions_total",
     "vllm:kv_cache_usage_perc",
@@ -89,46 +82,40 @@ ENGINE_KEPT = (
     "vllm:kv_offload_load_bytes_total",
     "vllm:kv_offload_store_bytes_total",
 )
-"""vLLM 0.32's series a soak keeps from every scrape of an engine (ops/metrics/vllm-0.32.0.txt)."""
+"""vLLM's series that a soak keeps of each engine."""
 DROPPED_LABELS = frozenset({"model_name"})
-"""Labels a kept series leaves out: vLLM names its model by its path in the Hugging Face cache, under the home
-directory."""
+"""vLLM names its model by its path in the cache, under the home directory."""
 WORKER_KEPT = ("active_calls", "max_calls", "admitting", "refused")
-"""What a soak keeps of the voice worker's status file at every scrape, as series ``worker|NAME``."""
+"""What a soak keeps of the voice worker's status."""
 SCRAPE_TIMEOUT_S = 10.0
-"""The gateway relays an engine's /metrics within 10 s, and a scrape waits no longer for any source."""
 FAILURE_LINES = 20
-"""A failed unit's own last lines that the record keeps beside the manager's line of its failure."""
+"""How many of its own last lines are kept when a unit fails."""
+_REQUEST_LINE = re.compile(r'"message": ?"request"')
 
 
 def series_key(name: str, labels: Mapping[str, str]) -> str:
-    """A series as the record names it: its metric, then its labels by name (DROPPED_LABELS left out), each value
-    escaped as the text format escapes it."""
+    """A series as the record names it: its metric, then its labels by name, their values escaped as Prometheus
+    escapes them."""
     kept = sorted((k, v) for k, v in labels.items() if k not in DROPPED_LABELS)
     if not kept:
         return name
     escaped = (v.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n") for _, v in kept)
-    return (
-        name + "{" + ",".join(f'{k}="{v}"' for (k, _), v in zip(kept, escaped, strict=True)) + "}"
-    )
+    pairs = (f'{k}="{v}"' for (k, _), v in zip(kept, escaped, strict=True))
+    return f"{name}{{{','.join(pairs)}}}"
 
 
+@functools.cache
 def parse_key(key: str) -> tuple[str, dict[str, str]]:
-    """A series key's metric and labels (:func:`series_key`'s)."""
-    name, brace, rest = key.partition("{")
-    if not brace:
-        return name, {}
-    labels = {}
-    for _, found, _ in metric_samples(f"x{{{rest.removesuffix('}')}}} 0"):
-        labels = found
+    """The metric and the labels of a :func:`series_key`."""
+    name, brace, _ = key.partition("{")
+    labels = next((labels for _, labels, _ in metric_samples(f"{key} 0")), {}) if brace else {}
     return name, labels
 
 
 def kept_series(exposition: str, names: Collection[str]) -> dict[str, float]:
-    """The samples of the metrics ``names`` in an exposition, by series key; two samples that differ only in a dropped
-    label are added up."""
+    """The samples of the metrics ``names``, by series key. Two that differ only in a dropped label are added up."""
     found: dict[str, float] = {}
-    for name, labels, value in metric_samples(exposition, tuple(names)):
+    for name, labels, value in metric_samples(exposition, names):
         if math.isfinite(value):
             key = series_key(name, labels)
             found[key] = found.get(key, 0.0) + value
@@ -136,23 +123,21 @@ def kept_series(exposition: str, names: Collection[str]) -> dict[str, float]:
 
 
 def worker_series(status: Mapping[str, Any] | None) -> dict[str, float] | None:
-    """The worker's status file as series (WORKER_KEPT); None without it."""
+    """The worker's status as series, a flag as 1 or 0; None without a status."""
     if status is None:
         return None
-    found: dict[str, float] = {}
-    for key in WORKER_KEPT:
-        value = status.get(key)
-        if isinstance(value, (bool, int, float)):  # admitting is a bool: 1 or 0
-            found[key] = float(value)
-    return found
+    return {
+        key: float(status[key])
+        for key in WORKER_KEPT
+        if isinstance(status.get(key), (bool, int, float))
+    }
 
 
 class SoakSystemd(Systemd):
-    """cyan's user units as a soak reads them, beside what e2 run reads (:class:`~flatshare_bench.e2.cyan.Systemd`):
-    every flatshare unit's state, and the user manager's journal lines about them; the tests use a fake."""
+    """The host's user units, as a soak reads them: the state of every Flatshare unit, and the journal about them."""
 
     def units(self) -> dict[str, dict[str, str]]:
-        """Each flatshare unit the user manager knows, with its state."""
+        """Each Flatshare unit that the user manager knows, with its state."""
         listing = self("list-units", "flatshare-*", "--all", "--plain", "--no-legend", "--no-pager")
         names = [line.split()[0] for line in listing.splitlines() if line.strip()]
         if not names:
@@ -161,8 +146,8 @@ class SoakSystemd(Systemd):
         return parse_show(shown)
 
     def manager_journal(self, units: Sequence[str], since: float, until: float) -> str:
-        """The user manager's journal lines about ``units`` from ``since`` to ``until``, as JSON (USER_UNIT is the
-        manager's field for the unit a line is about; a unit's own output carries _SYSTEMD_USER_UNIT)."""
+        """The user manager's own lines about ``units``, as JSON: its field USER_UNIT names the unit that a line is
+        about."""
         if not units:
             return ""
         command = ["journalctl", "--user", "--since", f"@{since:.6f}", "--until", f"@{until:.6f}"]
@@ -170,14 +155,14 @@ class SoakSystemd(Systemd):
         return subprocess.run(command, capture_output=True, text=True).stdout
 
     def unit_tail(self, unit: str, since: float, until: float, lines: int = FAILURE_LINES) -> str:
-        """A unit's own last ``lines`` lines from ``since`` to ``until``."""
+        """The last lines that a unit's processes wrote, more than ``lines`` of them, since some are left out."""
         command = ["journalctl", "--user", f"_SYSTEMD_USER_UNIT={unit}", "--since", f"@{since:.6f}"]
         command += ["--until", f"@{until:.6f}", "-o", "cat", "-n", str(lines * 5), "--no-pager"]
         return subprocess.run(command, capture_output=True, text=True).stdout
 
 
 def parse_show(text: str) -> dict[str, dict[str, str]]:
-    """``systemctl show UNIT...``'s blocks, one a unit and a blank line between, by unit."""
+    """The blocks of ``systemctl show UNIT...``, by unit."""
     found: dict[str, dict[str, str]] = {}
     for block in text.strip().split("\n\n"):
         fields = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
@@ -187,72 +172,52 @@ def parse_show(text: str) -> dict[str, dict[str, str]]:
 
 
 def manager_lines(text: str, hidden: Sequence[str] = ()) -> list[dict[str, Any]]:
-    """The user manager's journal lines (``journalctl -o json``) about flatshare units: when, which unit and what
-    it said, with each of ``hidden`` written as ``<hidden>``."""
+    """The user manager's journal lines about Flatshare units: when, which unit and what it said."""
     found = []
     for line in text.splitlines():
         try:
             entry = json.loads(line)
-        except json.JSONDecodeError:
-            continue
-        unit = entry.get("USER_UNIT") or entry.get("UNIT")
-        message = entry.get("MESSAGE")
-        if (
-            not isinstance(unit, str)
-            or not unit.startswith("flatshare-")
-            or not isinstance(message, str)
-        ):
-            continue
-        try:
             at = int(entry["__REALTIME_TIMESTAMP"]) / 1e6
-        except (KeyError, TypeError, ValueError):
+        except (ValueError, KeyError, TypeError):
             continue
-        found.append({"at": round(at, 6), "unit": unit, "message": hide(message, hidden)})
+        unit, message = entry.get("USER_UNIT") or entry.get("UNIT"), entry.get("MESSAGE")
+        if isinstance(message, str) and str(unit).startswith("flatshare-"):
+            found.append({"at": round(at, 6), "unit": unit, "message": hide(message, hidden)})
     return found
 
 
 def is_failure(message: str) -> bool:
-    """Whether a manager's line says its unit failed: it failed with a result, or its main process exited with a
-    status other than success."""
+    """Whether a manager's line says that its unit failed, or that its main process exited with an error."""
     if "Failed with result" in message:
         return True
     return "Main process exited" in message and "status=0/SUCCESS" not in message
 
 
 def own_lines(text: str, hidden: Sequence[str] = (), keep: int = FAILURE_LINES) -> list[str]:
-    """A unit's own last lines before its failure, without the gateway's request lines (a line a request)."""
-    lines = []
-    for line in text.splitlines():
-        stripped = line.strip()
-        if not stripped or (
-            '"message":"request"' in stripped or '"message": "request"' in stripped
-        ):
-            continue
-        lines.append(hide(stripped, hidden))
-    return lines[-keep:]
+    """The last ``keep`` lines of a unit's output, without the gateway's line for each request."""
+    lines = [line.strip() for line in text.splitlines() if not _REQUEST_LINE.search(line)]
+    return [hide(line, hidden) for line in filter(None, lines)][-keep:]
 
 
 def hide(text: str, hidden: Sequence[str]) -> str:
-    for secret in hidden:
-        if secret:
-            text = text.replace(secret, "<hidden>")
+    """``text`` with each string of ``hidden`` written as ``<hidden>``."""
+    for secret in filter(None, hidden):
+        text = text.replace(secret, "<hidden>")
     return text
 
 
 @dataclass(frozen=True)
 class Source:
-    """One thing a scrape asks: its name in the record, the address and path it asks."""
+    """One thing that a scrape asks the gateway: its name in the record, and the path."""
 
     name: str
-    address: str
     path: str
     params: Mapping[str, str] | None = None
 
 
 class RawScrapes:
-    """Every scrape whole, gzipped by the soak's hour from ``start``: ``HOUR.gz`` in ``directory``, each source's text
-    after a line ``# soak-scrape AT SOURCE STATUS``, appended as a gzip member of its own, so that a soak that stops
-    leaves every member before it whole."""
+    """Every scrape whole, in a file for each hour from ``start``: each source's text after a line ``# soak-scrape AT
+    SOURCE STATUS``. Each scrape is a gzip member of its own, so a soak that dies leaves those before it whole."""
 
     HEADER = "# soak-scrape "
 
@@ -262,39 +227,18 @@ class RawScrapes:
         directory.mkdir(parents=True, exist_ok=True)
 
     def write(self, at: float, texts: Mapping[str, tuple[str, str]]) -> None:
-        """Append one scrape: each source's status (``ok``, or the error) and its text."""
+        """Append one scrape: the status of each source (``ok``, or its error) and its text."""
         hour = max(0, math.floor((at - self.start) / 3600))
         with gzip.open(self.directory / f"{hour:03d}.gz", "at", encoding="utf-8") as out:
             for source, (status, text) in texts.items():
-                out.write(
-                    f"{self.HEADER}{at:.3f} {source} {status.split()[0] if status else 'ok'}\n"
-                )
+                out.write(f"{self.HEADER}{at:.3f} {source} {status.split()[0]}\n")
                 out.write(text if text.endswith("\n") or not text else text + "\n")
 
 
-def read_raw(directory: Path) -> Iterator[tuple[float, str, str, str]]:
-    """The raw scrapes of a soak, in order: each source's time, name, status and text."""
-    for path in sorted(directory.glob("*.gz")):
-        with gzip.open(path, "rt", encoding="utf-8") as raw:
-            header: tuple[float, str, str] | None = None
-            lines: list[str] = []
-            for line in raw:
-                if line.startswith(RawScrapes.HEADER):
-                    if header is not None:
-                        yield (*header, "".join(lines))
-                    at, source, status = line.removeprefix(RawScrapes.HEADER).split()
-                    header, lines = (float(at), source, status), []
-                else:
-                    lines.append(line)
-            if header is not None:
-                yield (*header, "".join(lines))
-
-
 class Scraper:
-    """A soak's scrapes into ``out``: of the gateway at ``gateway`` (its socket), the engines of ``nodes`` through it
-    (``with_nodes``: the gateway has ``[[nodes]]``, and each engine is asked by name), the worker's status by
-    ``read_worker``, and cyan's units through ``systemd``. ``hidden`` are strings no journal line the record keeps may
-    carry (the tunnels' targets)."""
+    """A soak's scrapes into ``out``, of the gateway at ``gateway`` and what is behind it: the engines of ``nodes``,
+    asked for by name when the gateway has several (``with_nodes``). No journal line that is kept carries a string of
+    ``hidden``."""
 
     def __init__(
         self,
@@ -302,7 +246,7 @@ class Scraper:
         gateway: str,
         nodes: Sequence[str],
         with_nodes: bool,
-        read_worker: Any,
+        read_worker: Callable[[], Mapping[str, Any] | None],
         systemd: SoakSystemd,
         start: float,
         hidden: Sequence[str] = (),
@@ -317,55 +261,44 @@ class Scraper:
         self.raw = RawScrapes(out / "scrapes", start)
         self.count = 0
         self.last: dict[str, dict[str, float]] = {}
-        """Each source's last series that were read, against which a counter that went down is told."""
+        """The last series of each source, against which a counter that went down is told."""
         self.units: dict[str, list[Any]] = {}
-        """Each unit's state at the last scrape: ActiveState, SubState, NRestarts, MainPID."""
+        """The last state of each unit: ActiveState, SubState, NRestarts, MainPID."""
         self.journal_until = start
-        self.errors: dict[str, str] = {}
-        """Each source whose last scrape failed, with why."""
+        self.failing: set[str] = set()
 
     def sources(self) -> list[Source]:
-        found = [Source("gateway", self.gateway, "/metrics")]
-        for node in self.nodes:
-            params = {"node": node} if self.with_nodes else None
-            found.append(Source(f"engine/{node}", self.gateway, "/metrics/engine", params))
-        if self.with_nodes:
-            found.append(Source("nodes", self.gateway, "/nodes"))
-        return found
+        engines = [
+            Source(f"engine/{node}", "/metrics/engine", {"node": node} if self.with_nodes else None)
+            for node in self.nodes
+        ]
+        nodes = [Source("nodes", "/nodes")] if self.with_nodes else []
+        return [Source("gateway", "/metrics"), *engines, *nodes]
 
     def scrape(
         self, at: float, label: str | None = None
     ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-        """One scrape at ``at``: its line of series.jsonl, written, and the events it found (a source that fails or
-        answers again, a counter that went down, a unit whose state changed)."""
+        """One scrape at ``at``: its line of series.jsonl, which it writes, and the events it found."""
         texts: dict[str, tuple[str, str]] = {}
+        events: list[dict[str, Any]] = []
         line: dict[str, Any] = {"at": round(at, 3), "scrape": self.count}
         if label:
             line["label"] = label
         line |= {"gateway": None, "engines": {}, "nodes": None, "worker": None, "errors": {}}
-        events: list[dict[str, Any]] = []
         for source in self.sources():
-            status, text = self._get(source)
-            texts[source.name] = (status, text)
-            if status != "ok":
+            status, text = texts[source.name] = self._get(source)
+            answered = status == "ok"
+            if not answered:
                 line["errors"][source.name] = status
-                if source.name not in self.errors:
-                    events.append(
-                        {"event": "scrape_failed", "source": source.name, "error": status}
-                    )
-                self.errors[source.name] = status
-                if source.name.startswith("engine/"):
-                    line["engines"][source.name.removeprefix("engine/")] = None
-                continue
-            if source.name in self.errors:
-                events.append({"event": "scrape_answered", "source": source.name})
-                del self.errors[source.name]
+            events += self._answered(source.name, status)
             if source.name == "nodes":
-                line["nodes"] = _nodes_view(text)
+                line["nodes"] = _nodes_view(text) if answered else None
                 continue
-            names = GATEWAY_KEPT if source.name == "gateway" else ENGINE_KEPT
-            series = kept_series(text, names)
-            events += self._resets(source.name, series)
+            series = None
+            if answered:
+                kept = GATEWAY_KEPT if source.name == "gateway" else ENGINE_KEPT
+                series = kept_series(text, kept)
+                events += self._resets(source.name, series)
             if source.name == "gateway":
                 line["gateway"] = series
             else:
@@ -373,18 +306,17 @@ class Scraper:
         worker = self.read_worker()
         line["worker"] = worker_series(worker)
         texts["worker"] = ("ok", json.dumps(worker) if worker is not None else "")
-        units, unit_events = self._units(at)
-        line["units"] = units
-        events += unit_events
+        line["units"], changes = self._units(at)
         self.raw.write(at, texts)
         with (self.out / "series.jsonl").open("a") as series_file:
             series_file.write(json.dumps(line) + "\n")
         self.count += 1
-        return line, events
+        return line, events + changes
 
     def _get(self, source: Source) -> tuple[str, str]:
+        """A source's status and text."""
         try:
-            with client(source.address, timeout=SCRAPE_TIMEOUT_S) as http:
+            with client(self.gateway, timeout=SCRAPE_TIMEOUT_S) as http:
                 response = http.get(source.path, params=source.params)
         except httpx.HTTPError as exc:
             return f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__, ""
@@ -392,27 +324,37 @@ class Scraper:
             return f"HTTP {response.status_code}: {response.text.strip()[:120]}", response.text
         return "ok", response.text
 
+    def _answered(self, source: str, status: str) -> list[dict[str, Any]]:
+        """The event of a source that fails after it had answered, or answers after it had failed."""
+        if status == "ok" and source in self.failing:
+            self.failing.discard(source)
+            return [{"event": "scrape_answered", "source": source}]
+        if status != "ok" and source not in self.failing:
+            self.failing.add(source)
+            return [{"event": "scrape_failed", "source": source, "error": status}]
+        return []
+
     def _resets(self, source: str, series: dict[str, float]) -> list[dict[str, Any]]:
+        """The event of counters that went down since the source's last series."""
         before = self.last.get(source, {})
         down = sorted(
-            key for key, value in series.items()
-            if "_total" in key.partition("{")[0] and value < before.get(key, -math.inf)
-        )  # fmt: skip
+            key
+            for key, value in series.items()
+            if is_counter(key) and value < before.get(key, -math.inf)
+        )
         self.last[source] = series
         if not down:
             return []
         return [{"event": "counter_reset", "source": source, "series": len(down), "first": down[0]}]
 
     def _units(self, at: float) -> tuple[dict[str, list[Any]], list[dict[str, Any]]]:
-        """The units' states now, the events of those that changed, and the manager's journal lines about them since
-        the last scrape, into units.jsonl."""
-        events: list[dict[str, Any]] = []
+        """The units' states now and the events of those that changed; what the manager's journal says of them since
+        the last scrape goes to units.jsonl."""
         try:
             units = self.systemd.units()
         except E2Error as exc:
-            events.append({"event": "units_unread", "error": str(exc)})
-            return {}, events
-        compact = {
+            return {}, [{"event": "units_unread", "error": str(exc)}]
+        states = {
             unit: [
                 state.get("ActiveState"),
                 state.get("SubState"),
@@ -421,23 +363,26 @@ class Scraper:
             ]
             for unit, state in sorted(units.items())
         }
-        for unit, now in compact.items():
-            then = self.units.get(unit)
-            if then is not None and then != now:
-                events.append({"event": "unit_changed", "unit": unit, "from": then, "to": now})
-        self.units = compact
+        events = [
+            {"event": "unit_changed", "unit": unit, "from": self.units[unit], "to": state}
+            for unit, state in states.items()
+            if unit in self.units and self.units[unit] != state
+        ]
+        self.units = states
         since, self.journal_until = self.journal_until, at
         lines = manager_lines(self.systemd.manager_journal(sorted(units), since, at), self.hidden)
+        for line in lines:
+            if is_failure(line["message"]):
+                tail = self.systemd.unit_tail(line["unit"], line["at"] - 120, line["at"] + 1)
+                line["own_lines"] = own_lines(tail, self.hidden)
         if lines:
             with (self.out / "units.jsonl").open("a") as journal:
-                for entry in lines:
-                    if is_failure(entry["message"]):
-                        tail = self.systemd.unit_tail(
-                            entry["unit"], entry["at"] - 120, entry["at"] + 1
-                        )
-                        entry["own_lines"] = own_lines(tail, self.hidden)
-                    journal.write(json.dumps(entry) + "\n")
-        return compact, events
+                journal.writelines(json.dumps(line) + "\n" for line in lines)
+        return states, events
+
+
+def is_counter(key: str) -> bool:
+    return "_total" in key.partition("{")[0]
 
 
 def _int(text: str | None) -> int | None:
@@ -448,17 +393,14 @@ def _int(text: str | None) -> int | None:
 
 
 def _nodes_view(text: str) -> dict[str, Any] | None:
-    """What a scrape keeps of the gateway's /nodes: each node's verdict, availability, whether it covers for a failed
-    node, its calls and its sessions and requests by class."""
+    """What a scrape keeps of the gateway's ``/nodes``, by node."""
     try:
         data = json.loads(text)
     except json.JSONDecodeError:
         return None
-    found: dict[str, Any] = {}
-    for node in data.get("nodes", []) if isinstance(data, dict) else []:
-        if isinstance(node, dict) and isinstance(node.get("name"), str):
-            found[node["name"]] = {
-                key: node.get(key)
-                for key in ("verdict", "available", "covering", "sessions", "in_flight")
-            }
-    return found
+    keys = ("verdict", "available", "covering", "sessions", "in_flight")
+    return {
+        node["name"]: {key: node.get(key) for key in keys}
+        for node in (data.get("nodes", []) if isinstance(data, dict) else [])
+        if isinstance(node, dict) and isinstance(node.get("name"), str)
+    }

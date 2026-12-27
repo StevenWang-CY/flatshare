@@ -1,0 +1,9 @@
+# The baseline beside four agent sessions.
+label = "vLLM (tuned), 4 sessions"
+
+[voice]
+warmup_turns = 1
+
+[agents]
+sessions = 4
+data = "weka-x32-long"

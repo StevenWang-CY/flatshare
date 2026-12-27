@@ -262,4 +262,4 @@ in every other start, and every measure of it moved with the host, the agents' t
 | `gray/g-spec-*/spec.json` | Each turn's first, 16th and last token, and the engine's speculative counters |
 | `phastform/p-agree-fa2/agree.json`, `gray/g-agree-fa2/agree.json` | Every answer's token ids, computed and restored |
 | `left-out/` | The run the tables leave out, and why above |
-| `table.py` | The tables above (`python3 table.py NAME`); `python/flatshare_bench/tests/test_engine_points_record.py` holds this README to it |
+| `table.py` | The tables above (`python3 table.py NAME`); `python/flatshare_bench/tests/test_records.py` holds this README to it |

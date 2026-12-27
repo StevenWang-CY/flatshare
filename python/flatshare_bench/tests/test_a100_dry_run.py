@@ -1,10 +1,8 @@
-"""The A100 run's core on a CPU, end to end (benchmarks/a100/run.sh, the core): benchmarks/a100/run.sh runs blocks 1 to
-10 on a single host whose node is rendered from the A100's profile, with the real probes.sh, calibration.sh (and its
-flatshare-forward from a loopback port to the engine's socket), campaign.sh --local and the core's campaign files,
-against stand-ins for the engine (its endpoints here, on its Unix socket; its probes' result lines from
-fakes/a100/python), flatshare-bench, AIPerf, nvidia-smi, systemctl and the node's variant.sh. A probe that dies and an
-E2 point that fails each stop the run, and each rerun resumes where it stopped, measuring nothing twice; then pull.sh
-copies the host's records, and analysis.py reads them back."""
+"""The rental kit on a CPU, end to end: benchmarks/a100/run.sh runs its probes and its five rounds on a single host whose
+node is rendered from the A100's profile, with the real probes.sh, campaign.sh --local and campaign files, against
+stand-ins for the engine, the probes, flatshare-bench, nvidia-smi, systemctl and variant.sh. A probe that dies and a
+point that fails each stop the run, and each rerun resumes where it stopped and measures nothing twice. Also push.sh,
+pull.sh and bootstrap.sh's own steps."""
 
 from __future__ import annotations
 
@@ -15,7 +13,6 @@ import os
 import pwd
 import re
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -29,7 +26,6 @@ from servers import UnixServer, serve, stop
 REPO = Path(__file__).resolve().parents[3]
 FAKES = Path(__file__).parent / "fakes"
 RUN = REPO / "benchmarks" / "a100" / "run.sh"
-DASH = "\u2013"  # the range dash, as analysis.py writes it
 MODEL = "Qwen/Qwen3-4B-Instruct-2507-FP8"
 GIB = 1 << 30
 FACTS = {
@@ -67,7 +63,7 @@ def _module(name: str, path: Path):
 
 
 profile = _module("flatshare_profile", REPO / "deploy" / "profile.py")
-analysis = _module("flatshare_a100_analysis", REPO / "benchmarks" / "a100" / "analysis.py")
+results = _module("flatshare_a100_probe_results", REPO / "benchmarks" / "a100" / "probe_results.py")
 host_py = _module("flatshare_a100_host", REPO / "deploy" / "a100" / "host.py")
 
 
@@ -104,12 +100,6 @@ def runtime() -> Iterator[Path]:
     shutil.rmtree(run, ignore_errors=True)
 
 
-def free_port() -> int:
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
-
-
 def dry_env(home: Path, hosts: Path, runtime: Path) -> dict[str, str]:
     """The environment of the dry run's stand-ins for run.sh on HOME."""
     env = os.environ | {
@@ -119,7 +109,6 @@ def dry_env(home: Path, hosts: Path, runtime: Path) -> dict[str, str]:
         "FAKE_FLATSHARE_BENCH": str(Path(sys.executable).with_name("flatshare-bench")),
         "FAKE_PYTHON": sys.executable,
         "XDG_RUNTIME_DIR": str(runtime),
-        "FLATSHARE_FORWARD_PORT": str(free_port()),
     }
     for name in (
         "FAKE_PROBE_FAIL_AT",
@@ -148,7 +137,6 @@ def a100_host(hosts: Path) -> Path:
     bench_bin = home / "flatshare" / "venvs" / "bench" / "bin"
     bench_bin.mkdir(parents=True)
     shutil.copy(FAKES / "campaign" / "flatshare-bench", bench_bin / "flatshare-bench")
-    shutil.copy(FAKES / "a100" / "aiperf", bench_bin / "aiperf")
     (bench_bin / "python").symlink_to(sys.executable)
     (home / "flatshare" / "data" / "weka-x32").mkdir(parents=True)
     config = home / ".config" / "flatshare"
@@ -163,7 +151,7 @@ def lines(path: Path) -> list[str]:
 
 def ttft(path: Path) -> int:
     """The voice turn's first token in a probe.py run's output."""
-    return analysis.results.parse_probe(path.read_text()).ttft_ms
+    return results.parse_probe(path.read_text()).ttft_ms
 
 
 def test_the_core_runs_in_order_resumes_after_each_stop_and_reads_back(
@@ -178,7 +166,6 @@ def test_the_core_runs_in_order_resumes_after_each_stop_and_reads_back(
         "FAKE_FLATSHARE_BENCH": str(Path(sys.executable).with_name("flatshare-bench")),
         "FAKE_PYTHON": sys.executable,
         "XDG_RUNTIME_DIR": str(runtime),
-        "FLATSHARE_FORWARD_PORT": str(port := free_port()),
     }
     for name in (
         "FAKE_PROBE_FAIL_AT",
@@ -191,7 +178,7 @@ def test_the_core_runs_in_order_resumes_after_each_stop_and_reads_back(
 
     def run(**extra: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
-            ["bash", str(RUN), *map(str, range(1, 11))],
+            ["bash", str(RUN), *map(str, range(1, 10))],
             env=env | extra,
             capture_output=True,
             text=True,
@@ -214,13 +201,13 @@ def test_the_core_runs_in_order_resumes_after_each_stop_and_reads_back(
         "stock2048-kv-3.partial",
     ]
     # The rerun resumes at that probe; round 1's frozen point fails, and the run stops in block 4.
-    second = run(FAKE_E2_FAIL="w5-disc-frozen-s24")
+    second = run(FAKE_E2_FAIL="vllm-tuned")
     assert second.returncode == 1, second.stdout + second.stderr
     assert done() == [1, 2, 3]
     third = run()
     assert third.returncode == 0, third.stdout + third.stderr
-    assert done() == list(range(1, 11))
-    assert "run: complete: 1 2 3 4 5 6 7 8 9 10" in (blocks / "blocks.log").read_text()
+    assert done() == list(range(1, 10))
+    assert "run: complete: 1 2 3 4 5 6 7 8 9" in (blocks / "blocks.log").read_text()
 
     # Every probe ran once, and the one that died once more: three blocks of 8, and the attempt. The stand-in's
     # first-token times count the probes in order, so each output is the one its probe first wrote.
@@ -248,9 +235,9 @@ def test_the_core_runs_in_order_resumes_after_each_stop_and_reads_back(
     )  # make-room's, behind the same agents
     assert json.loads((blocks / "block1" / "frozen-e0" / "summary.json").read_text())["fits"]
 
-    # The engines, in the order the blocks and rounds start them: the probe blocks' four settings; round 1 on block
-    # 3's engine; the calibration's frozen engine; then each round in its order, starting on the engine the last
-    # round ended on. Each point's switch turns the measurement drop-in on first, as campaign.sh does.
+    # The engines, in the order the blocks and rounds start them: the probe blocks' four settings, round 1 on block
+    # 3's engine, then each round in its order, starting on the engine the last round ended on. Each point's switch
+    # turns the measurement drop-in on first, as campaign.sh does.
     switches = lines(home / "variant.log")
     engines = [
         s.removeprefix("variant.sh use ") for s in switches if s.startswith("variant.sh use ")
@@ -266,7 +253,6 @@ def test_the_core_runs_in_order_resumes_after_each_stop_and_reads_back(
         "frozen",
         "frozen",
         "frozen",  # round 1 again: only its frozen point
-        "frozen",  # block 5, the calibration
         *("frozen", "frozen", PR),  # round 2
         *(PR, "frozen", "frozen"),  # round 3
         *("frozen", "frozen", PR),  # round 4
@@ -279,33 +265,12 @@ def test_the_core_runs_in_order_resumes_after_each_stop_and_reads_back(
     ]
     assert len(points) == 16  # the 15 points, and round 1's frozen point twice
     for n in range(1, 6):
-        assert len(list(runs.glob(f"e2/a100-r{n}/*/run.json"))) == 3
-        mine = [p for p in points if f"/a100-r{n}/" in p]
+        assert len(list(runs.glob(f"e2/main-r{n}/*/run.json"))) == 3
+        mine = [p for p in points if f"/main-r{n}/" in p]
         assert mine and all(f"--agents-seed {10 + n}" in p for p in mine)
     complete = '"status": "complete"'
-    assert complete in (runs / "e2" / "a100-r1" / "w5-disc-frozen-s24" / "run.json").read_text()
+    assert complete in (runs / "e2" / "main-r1" / "vllm-tuned" / "run.json").read_text()
 
-    # The calibration point, as calibration.py reads a run: AIPerf's replay straight to the freshly started engine.
-    point = blocks / "calibration-s16"
-    assert (point / "before.prom").read_text() and (point / "after.prom").read_text()
-    assert len(lines(point / "aiperf" / "profile_export.jsonl")) == 3
-    settings = lines(point / "aiperf" / "env.txt")
-    for setting in (
-        f"FLATSHARE_BENCH_URL=http://127.0.0.1:{port}/v1/chat/completions",  # flatshare-forward's end of the socket
-        "FLATSHARE_BENCH_SESSIONS=16",
-        "FLATSHARE_BENCH_DURATION=600",
-        "FLATSHARE_BENCH_GRACE=60",
-        "FLATSHARE_BENCH_THINK_CAP=120",
-        "FLATSHARE_BENCH_SEED=11",
-        "FLATSHARE_BENCH_BURST_STARTS=true",
-        f"FLATSHARE_BENCH_MODEL={MODEL}",
-        f"FLATSHARE_BENCH_DATA={home}/flatshare/data/weka-x32",
-    ):
-        assert setting in settings, setting
-    assert (
-        lines(home / "taskset.log") == ["taskset -c 21-27"] * 2
-    )  # the relay and AIPerf, on AIPerf's cores
-    assert "127.0.0.1:" + str(port) + " -> unix:" in (point / "forward.log").read_text()
     # Each run first brings the control plane up, which a reboot leaves down (starting it running is nothing).
     up = "systemctl --user start flatshare-voice-worker.service"
     assert (
@@ -314,13 +279,11 @@ def test_the_core_runs_in_order_resumes_after_each_stop_and_reads_back(
             up,
             up,
             up,
-            "systemctl --user reset-failed flatshare-engine.service",
-            "systemctl --user restart flatshare-engine.service",
-            "systemctl --user stop flatshare.target flatshare-engine flatshare-stt flatshare-tts",  # block 10
+            "systemctl --user stop flatshare.target flatshare-engine flatshare-stt flatshare-tts",  # block 9
         ]
     )
 
-    # The workstation's copy, and the analysis of it.
+    # The workstation's copy, and the probes' table from it.
     pulled = tmp_path / "pulled"
     pull = subprocess.run(
         ["bash", str(REPO / "deploy" / "a100" / "pull.sh"), "--once", "localhost", str(pulled)],
@@ -331,30 +294,15 @@ def test_the_core_runs_in_order_resumes_after_each_stop_and_reads_back(
     )
     assert pull.returncode == 0, pull.stdout + pull.stderr
     assert json.loads((pulled / "node" / "node.json").read_text())["profile"] == "a100-40gb"
-    assert len(list(pulled.glob("results/e2/a100-r*/*/run.json"))) == 15
-    assert (pulled / "runs" / "a100" / "calibration-s16" / "after.prom").exists()
-    flatshare_sim = tmp_path / "no-flatshare-sim"
-    text = analysis.report(
-        pulled, tmp_path / "corpus", flatshare_sim, tmp_path / "report", None
-    ).read_text()
-    # The calibration point and E0 are there; flatshare-sim is not.
-    assert f"## 1. The step model\n\nNot computed: no flatshare-sim at {flatshare_sim}" in text
-    assert "## 2. The calibration table\n\nNot computed." in text
-    # The probes' cases, each on the engine its block ran: about 1.65 s on stock, about 0.15 s on the PRs' values.
+    assert len(list(pulled.glob("results/e2/main-r*/*/run.json"))) == 15
+    table = results.markdown(pulled / "runs" / "a100")
+    # About 1.65 s behind the agents on vLLM, and about 0.15 s with both rules.
     for row in (
-        f"| KV case, stock: the voice turn's wait | 1,652 ms (1,651{DASH}1,653, 3 runs) |",
-        f"| KV case, stock at 2,048/0 | 1,660 ms (1,659{DASH}1,662, 3 runs) |",
-        f"| KV case, the PRs' values: first token | 169 ms (168{DASH}170, 3 runs) |",
+        "| block1/frozen-kv-1 | kv | 1651 |",
         "| block2/stock1536-768-kv-1 | kv | 1665 | 1765 |",
+        "| block3/pr-kv-1 | kv | 168 |",
     ):
-        assert row in text, row
-    assert (
-        "The calls' first-token p95 beside the agents (tail.py): "
-        f"frozen, 512/256 1,858 ms (1,857{DASH}1,858, 2 runs); stock, 2,048/0 1,864 ms (1,863{DASH}1,864, 2 runs); "
-        f"stock, 1,536/768 1,866 ms (1,866{DASH}1,867, 2 runs); the PRs' values 344 ms (344{DASH}345, 2 runs)."
-    ) in text
-    assert "## 4. E2 within the A100\n\nThe measured running share" in text
-    assert "- Not measured: no point's summary.json has a running share" in text
+        assert row in table, row
 
 
 @pytest.mark.skipif(shutil.which("rsync") is None, reason="push.sh copies with rsync")
@@ -695,9 +643,7 @@ def test_a_failed_point_under_a_deadline_stops_the_run_as_a_failure(
     # campaign.sh's status), not a stop before the deadline.
     hosts = tmp_path / "hosts"
     home = a100_host(hosts)
-    env = dry_env(home, hosts, runtime) | {
-        "FAKE_E2_FAIL": "w5-disc-pr-ab48-s24"
-    }  # round 1's first point
+    env = dry_env(home, hosts, runtime) | {"FAKE_E2_FAIL": "held-prefill"}  # round 1's first point
     until = (datetime.now(UTC) - timedelta(minutes=30)).strftime("%H:%M")  # about 23.5 hours away
     done = subprocess.run(
         ["bash", str(RUN), "--until", until, "4"],
@@ -708,7 +654,7 @@ def test_a_failed_point_under_a_deadline_stops_the_run_as_a_failure(
     )
     blocks = (home / "flatshare" / "runs" / "a100" / "blocks.log").read_text()
     assert done.returncode == 1, done.stdout + done.stderr
-    assert "a100-r1 did not complete (campaign.sh exit status 1)" in blocks
+    assert "main-r1 did not complete (campaign.sh exit status 1)" in blocks
     assert "stopped before its deadline" not in blocks
 
 
@@ -775,130 +721,6 @@ def test_the_stages_facts_find_the_drivers_libraries_and_the_gpu_units_name_them
         assert "LD_LIBRARY_PATH" not in (node / "systemd" / f"{unit}.service").read_text(), unit
 
 
-FAKE_VLLM = """\
-#!/usr/bin/env bash
-# The engine venv's vllm in the batch arm's dry run: `vllm bench serve` logs how it was asked, holds its clients a
-# moment, and writes its result where --result-dir and --result-filename say.
-echo "vllm $*" >>"$HOME/vllm.log"
-dir="" file=""
-while (($#)); do
-  case $1 in
-    --result-dir) dir=$2; shift ;;
-    --result-filename) file=$2; shift ;;
-  esac
-  shift
-done
-sleep 1.5
-echo '{"output_throughput": 9000.0, "completed": 20}' >"$dir/$file"
-echo "Output token throughput (tok/s):  9000.0"
-"""
-
-
-class BatchEngine(http.server.BaseHTTPRequestHandler):
-    """The engine as the batch arm reads it: its model, its KV geometry (vllm:cache_config_info) and its
-    running and waiting requests, as the batch formed."""
-
-    blocks = 2275
-
-    def do_GET(self) -> None:
-        if self.path == "/v1/models":
-            body = json.dumps({"data": [{"id": MODEL}]})
-        elif self.path == "/metrics":
-            body = (
-                f'vllm:cache_config_info{{block_size="16",engine="0",num_gpu_blocks="{self.blocks}"}} 1.0\n'
-                'vllm:num_requests_running{engine="0",model_name="m"} 256.0\n'
-                'vllm:num_requests_waiting{engine="0",model_name="m"} 0.0\n'
-            )
-        else:
-            self.send_error(404)
-            return
-        self.send_response(200)
-        self.end_headers()
-        self.wfile.write(body.encode())
-
-    def log_message(self, *args) -> None:
-        pass
-
-
-def test_the_batch_arm_holds_its_whole_batch_in_the_pool_and_records_that_it_formed(
-    tmp_path: Path,
-) -> None:
-    # vllm bench serve's 256 clients on the core's engine: each request must hold its KV beside the others' in the
-    # 5 GiB pool (2,275 blocks of 16), so that 256 run at once and the arm measures the scheduler at that batch, not
-    # a queue; the running gauge, sampled while the clients run, shows it did. A pool too small for the batch is
-    # refused before a client starts.
-    run = Path(tempfile.mkdtemp(prefix="flatshare-batch-"))
-    (run / "flatshare").mkdir(mode=0o700)
-    server = serve(UnixServer(str(run / "flatshare" / "engine.sock"), BatchEngine))
-    try:
-        hosts = tmp_path / "hosts"
-        home = a100_host(hosts)
-        vllm = home / "flatshare" / "venvs" / "engine" / "bin" / "vllm"
-        vllm.write_text(FAKE_VLLM)
-        vllm.chmod(0o755)
-        env = dry_env(home, hosts, run)
-        batch = REPO / "benchmarks" / "a100" / "batch.sh"
-        # The clients' tokenizer is the engine's snapshot in the hub cache, at engine.yaml's revision: offline, the
-        # model's name resolves to nothing where the download was by commit (no refs/main).
-        env["HF_HUB_CACHE"] = str(home / "hub")
-        revision = re.search(
-            r"^revision: (\S+)$", (home / "flatshare" / "node" / "engine.yaml").read_text(), re.M
-        )
-        assert revision, "engine.yaml pins no revision"
-        snapshot = home / "hub" / f"models--{MODEL.replace('/', '--')}" / "snapshots" / revision[1]
-        refused = subprocess.run(
-            ["bash", str(batch), "--rounds", "1"],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
-        assert refused.returncode == 2, refused.stdout + refused.stderr
-        assert f"no tokenizer for {MODEL} at {revision[1]} in {home / 'hub'}" in refused.stdout
-        assert not lines(home / "vllm.log")  # no engine switched, no client started
-        snapshot.mkdir(parents=True)
-        (snapshot / "tokenizer_config.json").write_text("{}\n")
-        done = subprocess.run(
-            ["bash", str(batch), "--rounds", "1"],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
-        assert done.returncode == 0, done.stdout + done.stderr
-        calls = lines(home / "vllm.log")
-        assert len(calls) == 6  # two clients on each of three engines
-        for call in calls:
-            assert "--random-input-len 48 --random-output-len 64 " in call, call
-            assert f"--tokenizer {snapshot} " in call, call
-        out = home / "flatshare" / "runs" / "a100" / "batch"
-        for name in ("frozen", "off", "on"):
-            running = json.loads((out / f"{name}-running.json").read_text())
-            assert running["samples"] >= 1 and running["running_max"] == 256, running
-            assert running["blocks"] == 2275 and running["blocks_needed"] == 2048, running
-        assert "running p50 256, max 256 (the batch: 256)" in (out / "batch.log").read_text()
-        BatchEngine.blocks = 1000
-        for name in ("frozen", "off", "on"):
-            for kept in out.glob(f"{name}-*.json"):
-                kept.unlink()
-        small = subprocess.run(
-            ["bash", str(batch), "--rounds", "1"],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
-        assert small.returncode == 2, small.stdout + small.stderr
-        assert (
-            "the pool holds 1000 blocks of 16; 256 requests of 112 tokens need 2048" in small.stdout
-        )
-        assert len(lines(home / "vllm.log")) == 6  # no client started
-    finally:
-        BatchEngine.blocks = 2275
-        stop(server)
-        shutil.rmtree(run, ignore_errors=True)
-
-
 def deadline_of(until: str) -> int:
     """run.sh's deadline for --until HH:MM: today's, or tomorrow's once today's has passed."""
     now = int(datetime.now(UTC).timestamp())
@@ -922,7 +744,7 @@ def test_the_run_hands_its_one_deadline_to_every_campaign(tmp_path: Path, runtim
         timeout=600,
     )
     assert done.returncode == 0, done.stdout + done.stderr
-    log = (home / "flatshare" / "results" / "e2" / "a100-r1" / "campaign.log").read_text()
+    log = (home / "flatshare" / "results" / "e2" / "main-r1" / "campaign.log").read_text()
     assert f"until {until} UTC (epoch {deadline_of(until)})" in log
 
 
@@ -933,7 +755,7 @@ def test_an_estimate_given_for_a_block_starts_it_where_the_pages_would_miss_the_
     # --estimate 4=15 it starts, and campaign.sh's own budgets run its first point (15 minutes: W5's agent point and
     # an engine switch) but not the next, voice alone, which this host has measured at 20 minutes before, with a switch
     # it has measured at 2 (the longest of its kind, which a fake switch's own second or so does not move): the run
-    # stops before its deadline, exit 0, the block undone. The single-host rehearsal runs block 4 so on the box.
+    # stops before its deadline, exit 0, the block undone.
     hosts = tmp_path / "hosts"
     home = a100_host(hosts)
     env = dry_env(home, hosts, runtime)
@@ -953,35 +775,31 @@ def test_an_estimate_given_for_a_block_starts_it_where_the_pages_would_miss_the_
     done = run("4")
     assert done.returncode == 0, done.stdout + done.stderr
     assert "block 4: about 29 minutes would end after" in (runs / "blocks.log").read_text()
-    assert not (results / "a100-r1").exists()
+    assert not (results / "main-r1").exists()
     results.mkdir(parents=True)
     (results / "durations.tsv").write_text("voice 1200\nswitch 120\n")
     done = run("--estimate", "4=15", "4")
     assert done.returncode == 0, done.stdout + done.stderr
     log = (runs / "blocks.log").read_text()
     assert "estimates 4=15" in log and "block 4: start" in log, log
-    assert "a100-r1 stopped before its deadline" in log
-    points = results / "a100-r1"
-    assert '"status": "complete"' in (points / "w5-disc-pr-ab48-s24" / "run.json").read_text()
-    assert not (points / "w5-a1-voice").exists()
-    assert "w5-a1-voice: 22 minutes would end after" in (points / "campaign.log").read_text()
+    assert "main-r1 stopped before its deadline" in log
+    points = results / "main-r1"
+    assert '"status": "complete"' in (points / "held-prefill" / "run.json").read_text()
+    assert not (points / "calls-alone").exists()
+    assert "calls-alone: 22 minutes would end after" in (points / "campaign.log").read_text()
     assert not (runs / "blocks" / "4.done").exists()
     # An estimate that names no block, or no positive count of minutes, is refused before anything runs.
-    for bad in ("4", "x=15", "4=0", "11=5", "4=15m"):
+    for bad in ("4", "x=15", "4=0", "10=5", "4=15m"):
         done = run("--estimate", bad, "4")
         assert done.returncode == 2 and "usage" in done.stderr, (bad, done.stderr)
 
 
-def test_the_prs_at_the_a100s_best_cap_run_both_rounds_on_their_engine(
-    tmp_path: Path, runtime: Path
-) -> None:
-    # run.sh prtuned: the PRs' values at tuned vLLM's 2,048/0, its two campaigns on the samples of the core's rounds 1
-    # and 2, each point on make-room with the step cap's flags before the PRs' own.
+def test_the_long_steps_run_two_rounds_on_both_engines(tmp_path: Path, runtime: Path) -> None:
     hosts = tmp_path / "hosts"
     home = a100_host(hosts)
     env = dry_env(home, hosts, runtime)
     done = subprocess.run(
-        ["bash", str(RUN), "--estimate", "prtuned=24", "prtuned"],
+        ["bash", str(RUN), "--estimate", "long-steps=52", "long-steps"],
         env=env,
         capture_output=True,
         text=True,
@@ -989,60 +807,23 @@ def test_the_prs_at_the_a100s_best_cap_run_both_rounds_on_their_engine(
     )
     assert done.returncode == 0, done.stdout + done.stderr
     runs = home / "flatshare" / "runs" / "a100"
-    assert "block prtuned: done" in (runs / "blocks.log").read_text()
+    assert "block long-steps: done" in (runs / "blocks.log").read_text()
     results = home / "flatshare" / "results" / "e2"
     for n in (1, 2):
-        run = results / f"a100-prtuned-r{n}" / "a100-pr-ab48-2048-s24" / "run.json"
-        assert '"status": "complete"' in run.read_text(), n
-    assert (
-        "variant.sh use make-room --max-num-batched-tokens 2048 --long-prefill-token-threshold 0 "
+        for name in ("vllm-2048-steps", "held-prefill-2048-steps"):
+            run = results / f"long-steps-r{n}" / name / "run.json"
+            assert '"status": "complete"' in run.read_text(), (n, name)
+    rules = (
+        "make-room --max-num-batched-tokens 2048 --long-prefill-token-threshold 0 "
         "--additional-config.make_room.reserve_tokens 0 --additional-config.make_room.budget_cap_tokens 48"
-    ) in lines(home / "variant.log")
-
-
-def test_a_campaign_whose_points_are_complete_completes_its_block_whatever_it_sets(
-    tmp_path: Path, runtime: Path
-) -> None:
-    # run.sh reads a campaign's points as campaign.sh reads them: a line that campaign.sh takes for every point, such as
-    # save-audio, is no point. Read by a parser of run.sh's own, which knew the seed and the sampler's lines alone,
-    # save-audio was a point that never completed, and a block whose every point was measured failed.
-    hosts = tmp_path / "hosts"
-    home = a100_host(hosts)
-    env = dry_env(home, hosts, runtime)
-    tree = tmp_path / "tree"
-    for path in (
-        "benchmarks/a100/run.sh",
-        "benchmarks/a100/campaigns/a100-tuned-r2.campaign",
-        "benchmarks/a100/arms/a100-tuned-s24.toml",
-        "benchmarks/e2/campaign.sh",
-        "deploy/bin/flatshare-local",
-    ):
-        (tree / path).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(REPO / path, tree / path)
-    r1 = (
-        REPO / "benchmarks" / "a100" / "campaigns" / "a100-tuned-r1.campaign"
-    ).read_text() + "save-audio\n"
-    (tree / "benchmarks" / "a100" / "campaigns" / "a100-tuned-r1.campaign").write_text(r1)
-    done = subprocess.run(
-        ["bash", str(tree / "benchmarks" / "a100" / "run.sh"), "--estimate", "tuned=28", "tuned"],
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=600,
     )
-    assert done.returncode == 0, done.stdout + done.stderr
-    runs = home / "flatshare" / "runs" / "a100"
-    assert "block tuned: done" in (runs / "blocks.log").read_text()
-    points = [
-        call
-        for call in lines(home / "flatshare-bench.log")
-        if call.startswith("flatshare-bench e2 run ")
-    ]
-    assert ["--save-audio" in point for point in points] == [True, False]
+    used = [line for line in lines(home / "variant.log") if line.startswith("variant.sh use ")]
+    # The second round measures the list from its end, so the engine that ends one round begins the next.
+    assert used == [f"variant.sh use {engine}" for engine in (S2048, rules, rules, S2048)]
 
 
 def test_a_cap_of_2048_is_measured_beside_vllms_default(tmp_path: Path, runtime: Path) -> None:
-    # --cap 2048, the forecast's low value: block 2's second setting is 2,048/1,024, whose runs are its own, not
+    # --cap 2048: block 2's second setting is 2,048/1,024, whose runs are its own, not
     # 2,048/0's under the same names (skipped as done, the engine restarted for nothing).
     hosts = tmp_path / "hosts"
     home = a100_host(hosts)
@@ -1123,63 +904,3 @@ def test_bootstrap_installs_as_root_without_sudo(ubuntu: dict) -> None:
     refused = bootstrap(ubuntu, "apt_install iproute2 || echo refused", FAKE_UID="1000")
     assert refused.returncode == 0 and refused.stdout.strip().endswith("refused")
     assert len(lines(log)) == 2  # sudo -n fails: nothing installed
-
-
-def test_the_backend_probe_runs_the_kv_case_on_flashinfer_once_the_engine_names_it(
-    tmp_path: Path, runtime: Path
-) -> None:
-    # probes.sh backend: the frozen engine with FlashInfer's attention, the KV case three times into runs/a100/backend,
-    # once the engine's log at this start names FlashInfer; an engine that selected another backend stops the block
-    # before a run, so that no run is filed under the wrong backend. vLLM 0.32 logs "Using X attention backend" only
-    # for a backend it selects; for the one --attention-backend sets, as here, FlashInfer names itself as it sets up
-    # (the A100 run's engine logged no other line of it, and the first version of the check refused it).
-    hosts = tmp_path / "hosts"
-    home = a100_host(hosts)
-    env = dry_env(home, hosts, runtime)
-    fakes = tmp_path / "bin"
-    fakes.mkdir()
-    (fakes / "journalctl").write_text(
-        "#!/bin/sh\n"
-        "case ${FAKE_BACKEND:-} in\n"
-        '  "") echo "INFO [flashinfer.py:966] FlashInfer resolved query dtypes: prefill=torch.bfloat16, '
-        'decode=torch.bfloat16, decode_backend=flashinfer-native" ;;\n'
-        '  *) echo "INFO [cuda.py:506] Using $FAKE_BACKEND attention backend out of potential backends: '
-        "['FLASH_ATTN', 'FLASHINFER']\" ;;\n"
-        "esac\n"
-        'echo "INFO [utils.py:347] Using LBHNC KV cache layout."\n'
-    )
-    (fakes / "journalctl").chmod(0o755)
-    env["PATH"] = os.pathsep.join([str(fakes), env["PATH"]])
-    probes = REPO / "benchmarks" / "a100" / "probes.sh"
-    out = home / "flatshare" / "runs" / "a100" / "backend"
-
-    def run(backend: str) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            ["bash", str(probes), "backend"],
-            env=env | {"FAKE_BACKEND": backend},
-            capture_output=True,
-            text=True,
-            timeout=300,
-        )
-
-    refused = run("FLASH_ATTN")
-    assert refused.returncode == 1, refused.stdout + refused.stderr
-    assert (
-        "the engine selected Using FLASH_ATTN attention backend" in (out / "probes.log").read_text()
-    )
-    assert not list(out.glob("backend-kv-*"))
-    done = run("")
-    assert done.returncode == 0, done.stdout + done.stderr
-    assert "variant.sh use frozen --attention-backend FLASHINFER" in lines(home / "variant.log")
-    assert sorted(p.name for p in out.glob("backend-kv-*.txt")) == [
-        "backend-kv-1.txt",
-        "backend-kv-2.txt",
-        "backend-kv-3.txt",
-    ]
-    log = (out / "probes.log").read_text()
-    assert "engine: FlashInfer resolved query dtypes Using LBHNC KV cache layout\n" in log
-    # A FlashInfer that vLLM selected itself names itself as a selection: also FlashInfer.
-    for kv in out.glob("backend-kv-*.txt"):
-        kv.unlink()
-    selected = run("FLASHINFER")
-    assert selected.returncode == 0, selected.stdout + selected.stderr

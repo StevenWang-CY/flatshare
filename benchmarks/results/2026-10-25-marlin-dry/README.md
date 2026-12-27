@@ -1,7 +1,8 @@
 # The Marlin dry run on the box (2026-10-25)
 
-The records of a dry run of the A100's code path (the FP8 checkpoint through vLLM 0.32.0's `MarlinFP8ScaledMMLinearKernel`, W8A16, FlashAttention 2 on the LBHNC
-layout, the CPU tier, make-room) on Phastform's RTX 5060 Ti, before the A100.
+The records of a dry run of the A100's code path (the FP8 checkpoint through vLLM 0.32.0's
+`MarlinFP8ScaledMMLinearKernel`, W8A16, FlashAttention 2 on the LBHNC layout, the CPU tier, make-room) on Phastform's
+RTX 5060 Ti, before the A100.
 
 ## How it ran
 

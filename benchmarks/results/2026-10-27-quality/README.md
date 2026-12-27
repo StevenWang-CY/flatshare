@@ -1,6 +1,6 @@
 # The quality gate's screen (2026-10-27)
 
-[GATE.md](../../quality/GATE.md) asks the question an operator asks before any contention is measured: does the one
+[GATE.md](https://github.com/StevenWang-CY/flatshare/blob/v1.28/benchmarks/quality/GATE.md) asks the question an operator asks before any contention is measured: does the one
 model the box serves do the foreground job and the background job of a useful pair well enough to deploy? The pair is
 answering questions about private documents in a call (QASPER) beside enriching new documents into searchable records
 (Re-DocRED). Its criteria, sample sizes, seed, settings and judge were committed in aa4a3b0, and the screen's scripts,
@@ -92,7 +92,7 @@ recall 3.8–5.2%, entity recall 49.7–54.8%, summaries 73.5–85.8%, judge con
 
 ## Qwen3-8B-FP8 on a card of its own
 
-In the two-card comparison ([RESOURCE-GATE.md](../../quality/RESOURCE-GATE.md)) a dedicated background card runs
+In the two-card comparison ([RESOURCE-GATE.md](https://github.com/StevenWang-CY/flatshare/blob/v1.28/benchmarks/quality/RESOURCE-GATE.md)) a dedicated background card runs
 without the voice servers and has their memory to spend. This run asks whether it could spend it on a more capable
 model that would pass; GATE.md's verdict is about the served model and stays FAIL. The same screen ran with
 Qwen/Qwen3-8B-FP8 at revision 220b46e3b2180893580a4454f21f22d3ebb187d3 alone on Gray's card, recorded in `qwen3-8b/`
@@ -146,12 +146,12 @@ consistency 94.3–99.6%.
 
 ## How it ran
 
-- **The sample** ([`sample.json`](../../quality/sample.json), ids only, drawn by [`sample.py`](../../quality/sample.py)
+- **The sample** ([`sample.json`](https://github.com/StevenWang-CY/flatshare/blob/v1.28/benchmarks/quality/sample.json), ids only, drawn by [`sample.py`](https://github.com/StevenWang-CY/flatshare/blob/v1.28/benchmarks/quality/sample.py)
   with seed 2026): 150 QASPER test questions that at least one annotator answered and 50 that every annotator marked
   unanswerable, from 165 papers, at most two from each; 100 of Re-DocRED's 500 test documents.
-  [`fetch.sh`](../../quality/fetch.sh) downloads the sets from pinned URLs and checks their sha256s; the repository
+  [`fetch.sh`](https://github.com/StevenWang-CY/flatshare/blob/v1.28/benchmarks/quality/fetch.sh) downloads the sets from pinned URLs and checks their sha256s; the repository
   keeps only the sample's ids and what the model and the judge wrote.
-- **Questions** ([`generate.py`](../../quality/generate.py)): BM25 over the paper's paragraphs with the question as the
+- **Questions** ([`generate.py`](https://github.com/StevenWang-CY/flatshare/blob/v1.28/benchmarks/quality/generate.py)): BM25 over the paper's paragraphs with the question as the
   query; the top 6, numbered, after the title and abstract. The model answers in one or two short sentences citing the
   paragraphs as [n], or says "I cannot answer that from these documents." It samples as the voice agent does, with the
   engine's default, the model's generation config (temperature 0.7, top-k 20, top-p 0.8), up to 256 tokens. An
@@ -166,16 +166,16 @@ consistency 94.3–99.6%.
   needed no change. Asked for the record by prompt alone, the model gave 145 of 195 facts a relation outside DocRED's
   list and 48 of their ends a phrase rather than an entity, so no dev record would have been accepted; with the schema
   enforced 3 of 10 were, and with facts naming their ends by entity id 7 of 10. The commit 6439d6f gives the steps.
-- **Scoring** ([`score.py`](../../quality/score.py)) does what needs no judge: abstentions, citations against the
+- **Scoring** ([`score.py`](https://github.com/StevenWang-CY/flatshare/blob/v1.28/benchmarks/quality/score.py)) does what needs no judge: abstentions, citations against the
   annotators' evidence paragraphs, retrieval, the sentence count, the acceptance checks and the matches with gold. The
   [judge](#the-judge) rules on every answer to an answerable question, on every fact in an accepted record that
-  matches no gold fact, and on every summary sentence. [`gate.py`](../../quality/gate.py) gives the verdict, each
+  matches no gold fact, and on every summary sentence. [`gate.py`](https://github.com/StevenWang-CY/flatshare/blob/v1.28/benchmarks/quality/gate.py) gives the verdict, each
   criterion with its Wilson 95% interval.
 
 ### The judge
 
 Claude Opus through the `claude` CLI (2.1.311) on the subscription, never an API key, spawned by
-[`judge.py`](../../quality/judge.py) with only `HOME`, `PATH` and `USER` in its environment, plus
+[`judge.py`](https://github.com/StevenWang-CY/flatshare/blob/v1.28/benchmarks/quality/judge.py) with only `HOME`, `PATH` and `USER` in its environment, plus
 `CLAUDE_CODE_DISABLE_CLAUDE_MDS=1` and `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1`, in an empty directory:
 
 ```sh
@@ -215,15 +215,18 @@ once it stopped. One request at a time.
 |---|---|
 | `outputs.jsonl` | The 300 outputs, one a line: the task and its ids (QASPER's question and paper, Re-DocRED's document index and title), for a question the paragraphs retrieved (indices into the paper's paragraphs, best first) and their BM25 scores, the prompt's sha256, the raw text, the parsed result, the finish reason and the token counts |
 | `generate.json` | The run's settings, the engine's model and version, the script's and the sample's sha256s |
-| `scores.json` | [`score.py`](../../quality/score.py)'s automatic scores, an entry a question and a document, with the hash of each item that went to the judge |
+| `scores.json` | [`score.py`](https://github.com/StevenWang-CY/flatshare/blob/v1.28/benchmarks/quality/score.py)'s automatic scores, an entry a question and a document, with the hash of each item that went to the judge |
 | `rulings.jsonl` | The judge's 1,492 rulings, one a line: the item's hash, its kind, the rater's version, the pass (first, or the re-ask), the ruling and its reason, the batch and the place in it, the model and its output tokens, the login's subscription plan and the time |
-| `verdict.json` | [`gate.py`](../../quality/gate.py)'s verdict from `scores.json` and `rulings.jsonl`; `python/flatshare_bench/tests/test_quality_gate.py` checks that it is what they give, and this README's table against it |
+| `verdict.json` | [`gate.py`](https://github.com/StevenWang-CY/flatshare/blob/v1.28/benchmarks/quality/gate.py)'s verdict from `scores.json` and `rulings.jsonl`, and this README's table |
 | `fp8-kv/` | The same five files for the run with an FP8 KV cache |
 | `qwen3-8b/` | The same five files for Qwen3-8B-FP8 on a card of its own |
 
 ## To run again
 
+The scripts are in the tree of v1.28, so check that tag out first:
+
 ```sh
+git checkout v1.28
 sh benchmarks/quality/fetch.sh DATA
 python benchmarks/quality/generate.py --engine unix:$XDG_RUNTIME_DIR/flatshare/engine.sock \
   --data DATA \

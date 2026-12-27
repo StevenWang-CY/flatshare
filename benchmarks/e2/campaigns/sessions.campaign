@@ -1,0 +1,12 @@
+# How many agent sessions fit beside the calls (Figure 6), on tuned vLLM and on Flatshare.
+
+../arms/calls-alone.toml
+../arms/vllm-tuned-2-sessions.toml
+../arms/vllm-tuned-4-sessions.toml
+../arms/vllm-tuned-8-sessions.toml
+../arms/vllm-tuned-12-sessions.toml
+../arms/vllm-tuned.toml
+../arms/flatshare-4-sessions.toml
+../arms/flatshare-12-sessions.toml
+../arms/flatshare.toml
+../arms/flatshare-40-sessions.toml

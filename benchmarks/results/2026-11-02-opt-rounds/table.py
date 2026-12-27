@@ -4,8 +4,8 @@ Phastform and even ones on Gray, each a fresh sample of the agents.
 Each scenario pairs v1.14's configuration to deploy (the change at the serving profile's step cap of 256) with the same
 plus the program's optimizations (the calls' prefixes kept on the GPU, the next batch just in time, each turn announced,
 the calls taking the agents' reservations), in the same round. A reply is over the SLO when its voice-to-voice time
-exceeds that round's voice alone with as many callers, plus 250 ms (benchmarks/quality/RESOURCE-GATE.md's rule). A
-row's figures are the median over the rounds, with their range; the replies over the SLO are pooled over the rounds.
+exceeds that round's voice alone with as many callers, plus 250 ms. A row's figures are the median over the rounds, with
+their range; the replies over the SLO are pooled over the rounds.
 
     cd python/flatshare_bench && uv run python ../../benchmarks/results/2026-11-02-opt-rounds/table.py NAME
 """

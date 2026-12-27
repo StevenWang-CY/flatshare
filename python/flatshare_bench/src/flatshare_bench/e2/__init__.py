@@ -1,11 +1,11 @@
-"""E2 (``flatshare-bench e2``): voice-to-voice latency beside agent load, one arm file per point.
+"""The evaluation (``flatshare-bench e2``): voice-to-voice latency beside coding agents, one configuration a run.
 
-- :mod:`.arm`: the arm file, which says everything about a point;
-- :mod:`.run`: measuring a point on cyan, into its run directory (``flatshare-bench e2 run``);
-- :mod:`.engine`: the engine a point runs on, checked against its arm file and the GPU node's profile;
-- :mod:`.cyan`: cyan's settings and units, configured for a point (``flatshare-bench e2 reset`` undoes it);
-- :mod:`.tools`: the tools a point runs, each in a process group of its own, and the run's waits;
-- :mod:`.record`: a run directory's summary and its compact record (``flatshare-bench e2 export``);
-- :mod:`.report`: the frontier across points (``flatshare-bench e2 report``);
-- :mod:`.figures`: the report's figures.
+- :mod:`.arm`: a configuration's file;
+- :mod:`.run`: one run, step by step, on the control host;
+- :mod:`.host`, :mod:`.configure`: that host's settings and units, and what a run changes on it;
+- :mod:`.engine`: the GPU node's engine, checked against the file;
+- :mod:`.replay`, :mod:`.tools`: the agents' replay, and the programs a run starts;
+- :mod:`.rundir`, :mod:`.summary`: a run's directory, and the numbers taken from it;
+- :mod:`.record`: the compact record to commit;
+- :mod:`.report`, :mod:`.frontier`: the comparison of several runs, and its two files.
 """
