@@ -9,7 +9,7 @@
 ## Checklist
 
 - [ ] Each commit has an `[Area]` prefix, an imperative subject and a `Signed-off-by` line (`git commit -s`).
-- [ ] New measurements have dated records. Edits to released records follow the rules in `CONTRIBUTING.md`.
+- [ ] A new measurement has a record of its own under `benchmarks/results`.
 - [ ] A changed wire type or metric is regenerated (`make schema`, `make metrics`).
 - [ ] A changed number in a document cites the record, test or script it comes from.
 - [ ] A change to make-room's scheduler patches comes from #65282 or #65283, as `python/flatshare_vllm/README.md` describes.

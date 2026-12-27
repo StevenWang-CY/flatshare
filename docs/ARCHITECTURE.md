@@ -1,412 +1,141 @@
 # Architecture
 
-Flatshare serves realtime voice and background coding requests through one vLLM scheduler. A waiting realtime
-request can reclaim KV blocks from background requests. Once it starts decoding, a token budget can defer
-background prefill for the first part of its reply. The gateway applies the tenant's priority before a request
-enters the engine. [Scheduler proposals #65282](https://github.com/vllm-project/vllm/pull/65282) and
-[#65283](https://github.com/vllm-project/vllm/pull/65283) correspond to #63350 and #63351 in the figures and
-measurement records.
-
-## At a glance
-
-Figure 1 follows a turn through the reference CUDA deployment. Its engine keeps evicted KV in a CPU tier.
-The portable node uses the same priority rules with device memory only. The table maps the serving code,
-measurement tools and deployment configurations to their directories.
-
-<picture>
-  <source media="(max-width: 767px)" srcset="figures/overview-narrow.svg">
-  <img src="figures/overview.svg" width="100%" alt="The serving path, each flow an arrow: callers reach the voice worker, and the voice worker and the coding agents reach the gateway, which sends the voice turns at priority 0 and the agents' requests at priority 2 to vLLM 0.32 with #63350 and #63351, the KV preemption and the budget cap, over the GPU's KV pool and the CPU tier; under each part's name is its directory in the repository.">
-</picture>
-
-**Figure 1. Both loads reach one engine through the gateway, and the change sits in that engine.** Blue is the change,
-a green arrow the voice turn's path and a gray one the agents'. Under a part's name is its directory, and the tray
-under the engine is its KV memory. The engine is the variant `make-room` of §2 and Figure 2, and its GPU also runs the
-speech servers. Each plane's parts, their homes in the repository and the sections that describe them:
-
-| Plane | Part | In the repository | Here |
-|---|---|---|---|
-| Serving | The change on vLLM 0.32 and 0.33: the pull requests as patches, the build, probes and tests | [`python/flatshare_vllm`](../python/flatshare_vllm/README.md) | §2 |
-| Serving | The gateway, and the wire types it speaks | [`crates/flatshare-gateway`](../crates/flatshare-gateway/README.md), [`crates/flatshare-proto`](../crates/flatshare-proto) | §3.3 |
-| Serving | The voice worker, and the callers that measure it | [`python/flatshare_voice`](../python/flatshare_voice/README.md) | §3.4 |
-| Serving | Reference GPU node units and engine variants | [`deploy/phastform`](../deploy/phastform) | §3.2 |
-| Measurement | The E2 harness, trace conversion, probes, drills and figures | [`python/flatshare_bench`](../python/flatshare_bench), [`benchmarks/`](../benchmarks) | §6.3 |
-| Measurement | The statistics the records publish, each defined once | [`python/flatshare_stats`](../python/flatshare_stats) | §6 |
-| Measurement | The cost and step-time models, and the KV cache simulator | [`crates/flatshare-core`](../crates/flatshare-core), [`crates/flatshare-sim`](../crates/flatshare-sim) | §6.4 |
-| Operations | The serving profile, releases, two cards and the container | [`deploy/`](../deploy) | §3.1, §3.5, §3.6 |
-| Operations | The runbook, the failure drills, alert rules and a dashboard | [`ops/`](../ops) | §8 |
-
-### Where hardware enters the design
-
-The gateway authenticates clients and sets request deadlines and priorities. The voice worker owns call
-admission. The vLLM scheduler allocates KV blocks and sets the token budget for each step. The device runner
-executes the resulting batch. On the Mac, the vLLM-Metal runner uses MLX for model inference.
-[vLLM-Metal 0.33.0](https://github.com/vllm-project/vllm-metal/releases/tag/v0.33.0)
-
-The reference node adds a CPU KV tier, a copy kernel and a step-time model fitted on its PCIe link. The portable
-node uses synchronous scheduling, chunked prefill and a device KV pool sized for its checkpoint. On either node,
-speech has its own queues. An engine latency probe measures the language model. A caller's waveform also captures
-transcription, synthesis and contention between those services. [Portable node](../deploy/portable/README.md) ·
-[Hardware evidence](HARDWARE.md)
-
-## 1. The problem in the engine
-
-A voice turn on a GPU shared with coding agents loses its time in the LLM's first sentence. Beside 24 agent sessions
-on tuned vLLM 0.32, the reply's first sentence takes 3.9 s of a 5.3 s mean turn, against 0.3 s with voice alone
-([W5's stage means](../benchmarks/results/2026-10-24-e2-w5/report/frontier.md#stage-waterfall)). Two mechanisms in the
-scheduler cause it:
-
-- **A waiting request cannot take KV.** vLLM 0.32 preempts only so that a running request can grow, and its waiting
-  loop stops at the first request it cannot allocate ([#40004](https://github.com/vllm-project/vllm/issues/40004)).
-  When running agents hold the pool, a voice turn waits for one of them to finish
-  ([the KV case](BENCHMARKS.md#why-does-a-voice-turn-wait-beside-agents); [vLLM's former V0 scheduler](PRIOR-ART.md#vllm-0320-2026-10-18)).
-- **Prefill shares the reply's steps.** Once the turn runs, every step of its reply also carries agent prefill chunks,
-  up to about 270 ms each after a 30k-token context, so the first sentence decodes slowly.
-
-Neither mechanism is specific to the card, though what each costs is
-([the report's §6.7](REPORT.md#67-the-rules-carry-to-an-a100)).
-
-## 2. The change
-
-The variant `make-room` ([`python/flatshare_vllm`](../python/flatshare_vllm/README.md)) is built at each engine start
-from the installed vLLM's scheduler, 0.32.0's or 0.33.0's, without modifying vLLM. `build.py` applies the pull
-requests' scheduler diff, backported to that release, and the variant's own patch, and the engine loads the module
-with `--scheduler-cls`. The serve module adds three parts outside the scheduler. Each switch is a key of
-`--additional-config`, off by default, and those with no upstream flag are carried here only:
-
-| Switch | Variant key | Upstream |
-|---|---|---|
-| The KV preemption | `make_room.max_preemptions_per_step` | `--max-priority-preemptions-per-step` ([#65282](https://github.com/vllm-project/vllm/pull/65282)) |
-| The budget cap | `make_room.budget_cap`, `make_room.budget_cap_tokens` | `--priority-prefill-budget-cap`, `--priority-prefill-budget-cap-tokens` ([#65283](https://github.com/vllm-project/vllm/pull/65283)) |
-| The reserve | `make_room.reserve_tokens` | — |
-| A lower priority's reservations taken | `make_room.take_reservations` | — |
-| Lower-priority decodes held from a call's first tokens | `make_room.decode_hold_tokens` | — |
-| The calls' prefixes kept on the GPU | `make_room.retain_tokens`, `make_room.retain_s` | — |
-| A realtime request's short load recomputed | `make_room.recompute_tokens` | — |
-| A call's announced turn held for | `make_room.hint_hold_ms` | — |
-| The next batch scheduled just in time | `flatshare_jit.margin_ms` and the card's step-time model (the serve module) | — |
-| The agents' waiting queue ordered by the prefill left net of the cache | `flatshare_queue.max_wait_s` (the serve module) | in vLLM's own terms, the draft [#66558](https://github.com/vllm-project/vllm/pull/66558) |
-| The CPU tier's loads through the SM copy kernel | `flatshare_copy.sm_load_programs` (the serve module) | the draft [#66527](https://github.com/vllm-project/vllm/pull/66527) |
-
-What each does ([REPORT §3](REPORT.md#3-design) gives the two rules in full):
-
-- **The KV preemption.** When the highest-priority waiting request lacks KV for its whole sequence, the scheduler
-  preempts running requests of a strictly lower priority, the lowest priority and the latest arrival first, as few as
-  make it fit. It takes at most N a step, none if N would not suffice, and their KV stays in the CPU tier
-  ([§3.1](REPORT.md#31-the-kv-preemption)).
-- **The budget cap.** Lower-priority prefill sits out the steps of a request's first `budget_cap_tokens` output tokens
-  (16 by default), and decodes are never cut ([§3.2](REPORT.md#32-the-budget-cap)).
-- **The reserve.** Requests of a positive priority value are admitted only while they leave the reserve free, a
-  class-aware watermark.
-- **The reservations taken.** vLLM admits a load from the CPU tier only beside every in-flight prefill's reservation.
-  With this switch, under the budget cap, a request leaves free only the reservations of its own priority or a higher
-  one, so a call's turn does not wait behind the agents' loads.
-- **The decode hold.** Lower-priority decodes sit out a running request's first `decode_hold_tokens` output tokens, as
-  its prefill does under the budget cap, since a step that also decodes an agent's long context is slower.
-- **Retention.** A finished priority-0 request's blocks stay on the GPU, within `retain_tokens`, until its
-  conversation's next turn takes them or `retain_s` passes, since a load from the CPU tier costs two or three steps.
-- **The short load recomputed.** A priority-0 request whose CPU-tier hit extends its GPU hit by at most
-  `recompute_tokens` recomputes the extension in its own step instead of loading it.
-- **The announced turn.** The voice worker sends a one-token realtime request when the user stops speaking, and the
-  budget cap holds lower-priority prefill for `hint_hold_ms` from it, so that the turn arrives into decode-only steps.
-  Only the realtime class gets priority 0, so no agent can announce one.
-- **Just in time.** The engine core schedules the next batch when the one in flight is due to end, less the margin,
-  so that a call arriving during a long agent step joins the next batch.
-- **The cache-aware queue.** Within a priority, the waiting request with the least prefill left, net of what the GPU
-  pool and the CPU tier hold, goes first, and one that has waited `max_wait_s` goes ahead of the rest. In arrival
-  order a session's next request can wait longer than the LRU tier keeps its prefix, and computes it all again.
-- **The SM copy.** The CPU tier's loads copy through vLLM's own Triton kernel instead of the copy engine, which on the
-  box's PCIe 3.0 x8 link holds a concurrent step's input copy until the whole load ends. Stores keep the copy engine.
-
-E2 found the budget cap necessary, and either the KV preemption or the reserve enough for the rest
-([BENCHMARKS.md](BENCHMARKS.md#how-is-a-point-of-voice-under-agent-load-measured)). The window has to cover the reply's first sentence, 39
-tokens at most for this voice agent ([the first sentences](../benchmarks/results/2026-10-27-first-sentence/README.md)),
-so the configuration to deploy is the pull requests' switches with a 48-token window and no reserve.
-
-## 3. The serving path
-
-[PRODUCTION.md](PRODUCTION.md) gives the operator's view of the serving path, and [RUNBOOK.md](../ops/RUNBOOK.md) the
-commands. Figure 2 shows its hosts and the sockets between them.
+Flatshare serves two kinds of work from one GPU: voice calls, which someone is waiting for, and coding agents, which can
+wait. This page follows a request through the system and says where each decision is made. The
+[report](REPORT.md) gives the reasons and the measurements, and [PRODUCTION.md](PRODUCTION.md) the operator's side.
 
 <picture>
   <source media="(max-width: 767px)" srcset="figures/architecture-narrow.svg">
-  <img src="figures/architecture.svg" width="100%" alt="Hosts as hairline frames, each unit a box on its Unix socket: on cyan, the control host, the callers, LiveKit and the voice worker run in the voice plane's network namespace, which has no route out; the worker reaches the gateway through gateway.sock, and the coding agents reach it through 127.0.0.1:18080 with a tenant's key, the one TCP listener; a tunnel per GPU node carries the gateway's engine requests and the worker's speech over SSH, a key per socket, to the node's three servers: vLLM 0.32 with make-room on engine.sock, Whisper on stt.sock and Kokoro on tts.sock, on Phastform each in a network namespace of its own; Gray, drawn dashed, is a second card when present, its servers in the host's namespace.">
+  <img src="figures/architecture.svg" width="100%" alt="Callers talk to the voice worker on the control host, which sends speech to the speech models on the GPU node and the turn to the gateway. Coding agents send their requests to the gateway. The gateway passes both to the engine on the GPU node, whose scheduler is Flatshare's and decides what the KV cache holds; the cache is copied to the CPU tier and loaded back from it. A second GPU node is the warm spare.">
 </picture>
 
-**Figure 2. Outside the voice plane the units meet only at Unix sockets, which SSH bridges between hosts, and the
-gateway's port is the only TCP listener in cyan's host network.** Frames are hosts and network namespaces, the change's
-engine is blue, and green arrows carry the voice turn to the gateway and its speech to the tunnel. From the gateway
-on, the turn and the agents' requests share `engine.sock`, drawn gray. A tunnel per node serves the node's sockets on
-cyan as `NODE-engine.sock`, `NODE-stt.sock` and `NODE-tts.sock` (§4). Gray, dashed, is the second card (§3.5).
+Each decision has one home, the lowest place that can see what it needs:
 
-### 3.1 The serving profile
-
-`deploy/profiles/rtx-5060-ti-serve.toml` names the configuration to serve
-([ADR-0009](adr/0009-immutable-releases-and-the-exact-serving-profile.md)). It holds the frozen box (§5.1) with the
-configuration to deploy, the sweep's 256-token step cap and the §2 switches it turns on. It also holds the scheduler
-module's hash, two calls and 24 agent sessions a card, and real callers' audio. `deploy/profile.py` renders it into
-`deploy/phastform/serving.json`, every setting the engine must run with, and into the `make-room-serve` variant.
-
-- **Held at every start.** The serve module's scheduler writes the configuration it runs to a file as the engine
-  starts. `deploy/bin/serving-check`, the unit's `ExecStartPost`, compares that file with serving.json and fails the
-  start on any difference, naming it. A release runs the same check, and holds the voice worker's admission and the
-  gateway's nodes to the profile ([the serving profile](../deploy/phastform/variants/README.md#the-serving-profile)).
-- **No development routes.** A serving box runs vLLM without its development and RL routes (§4).
-
-### 3.2 A GPU node
-
-A GPU node runs the three servers of §5.1, the engine on the serving variant. Each is a `systemd --user` unit, and
-`flatshare.target` starts the three together. Each serves on a Unix socket in `$XDG_RUNTIME_DIR/flatshare` and listens
-on no TCP port (§4). `gpu-guard` refuses to start a unit while another user's process holds the GPU.
-
-### 3.3 The gateway
-
-`flatshare-gateway` ([`crates/flatshare-gateway`](../crates/flatshare-gateway/README.md)) is the serving control plane,
-on the control host ([ADR-0007](adr/0007-the-gateway-is-the-serving-control-plane.md)). It serves the OpenAI routes
-and the Anthropic Messages API, through which Claude Code connects. A request takes the steps of Figure 3.
-
-<picture>
-  <source media="(max-width: 767px)" srcset="figures/request-path-narrow.svg">
-  <img src="figures/request-path.svg" width="100%" alt="A column of seven steps a request takes through the gateway, each with its main refusals, which the gateway's error table gives in full: authenticate (401 invalid_api_key, 400 invalid_class), bound (503 in_flight_limit, 429 tenant_in_flight_limit, 413 body_too_large), sanitize (400 invalid_json, 400 too_many_choices), place (503 upstream_not_ready, no_healthy_node, no_call_slot or no_agent_slot), forward (502 upstream_unavailable, 504 upstream_timeout), then the engine, the one blue box, which sees no request that the first four steps refuse, relay (an error event of type upstream_unavailable, upstream_timeout or draining once a stream has begun), and account, which records one outcome for every request.">
-</picture>
-
-**Figure 3. A request is refused at the first step it fails, and the first four refuse it before the engine sees it.**
-The fifth, forward, fails only when the engine does not answer in time. Once a stream has begun, a refusal ends it with an error event instead
-([every code](../crates/flatshare-gateway/README.md#errors)). A passed deadline, or a client that leaves, cancels the
-engine's work.
-
-| Step | What it does |
-|---|---|
-| Authenticate | The key gives the tenant and its class, capped by its `max_class`; the headers the engines trust go ([PROTOCOL.md](PROTOCOL.md#headers)) |
-| Bound | In flight in all, by class and by tenant, before the body is read, then its bytes; past a bound, refused at once with `Retry-After` |
-| Sanitize | The body's fields the engines trust go, the class's reply cap and `max_choices` bound it, and its session is resolved ([PROTOCOL.md](PROTOCOL.md#sessions)) |
-| Place | With `[[nodes]]`, its session's node, or a node with its role and a free slot (§3.5); with one engine, while that engine is ready |
-| Forward | With the class's priority where the engine reads it (`X-Vllm-Priority`), `X-Session-ID` and the tenant's `cache_salt` |
-| Relay | Through a bounded buffer, under the class's deadlines for the first content, each frame after it and the whole reply |
-| Account | Once: offered, admitted and one outcome, with a service level of good over valid requests by class |
-
-The engine's state comes from its requests' successes and an idle-only canary, and `/ready` answers by it. A reload
-(SIGHUP) hands the listeners and the placements to a successor without a gap. Only E2 configures an `[admission]`
-policy (§6.1).
-
-### 3.4 The voice worker
-
-LiveKit server 1.13 and LiveKit Agents 1.8.8, with Silero VAD on CPU, run the voice agent on the control host, in a
-network namespace with no route out (§4) ([`python/flatshare_voice`](../python/flatshare_voice/README.md)). STT and TTS
-reach the GPU node through the tunnels, and the LLM goes through the gateway's socket as the realtime class.
-
-The worker reserves a local slot before accepting a LiveKit assignment. The reference profile admits two calls.
-With multiple gateway nodes, `POST /v1/sessions` reserves a node for the call, and the worker uses that node's
-speech sockets. If assignment fails, the worker releases the placement. After a successful assignment, the call
-owns the placement until it ends.
-
-The portable profile admits one call on fixed speech sockets. It checks the gateway and both speech endpoints
-before opening intake. In both profiles a drain file closes intake while existing calls finish. The worker
-writes its active call count and admission status once a second.
-
-### 3.5 Two cards
-
-Where a second card is available, each card is a `[[nodes]]` entry of `gateway.toml`
-([ADR-0008](adr/0008-two-cards-consolidation-with-a-warm-spare.md);
-[`deploy/cyan/gateway.example.toml`](../deploy/cyan/gateway.example.toml) has both). Figure 4 shows the placement and
-the failover.
-
-<picture>
-  <source media="(max-width: 767px)" srcset="figures/two-cards-narrow.svg">
-  <img src="figures/two-cards.svg" width="100%" alt="Two panels of the two cards' slots as the gateway bounds them, a tray a card, two call slots each and up to 4 agents' sessions on Phastform and 12 on Gray: in panel a, in service, both calls fill Phastform, the first card in the file's order, and Gray, the warm spare, runs agents only; in panel b, Phastform's engine failed, both calls take Gray's call slots at their next turn, 0.7 s after a kill and 1.9 s after a stop in the drills, and Gray holds its agents' requests until the moved calls end.">
-</picture>
-
-**Figure 4. Calls fill the first card in the file's order, and a failed card's calls are placed again on the other by
-their next turn.** The spare covers while it carries any call, holding its agents' requests, hatched, until those calls
-end ([the failover drills](../benchmarks/results/2026-10-28-node-failover)).
-
-- **Health.** A node is healthy while its whole pipeline is: its engine serving and ready, and its STT and TTS
-  answering `/health`.
-- **Sessions stay on their node,** since KV never moves. A session whose node fails is placed again by its next
-  request, and a realtime request whose node failed before its first content is sent once more on the other node.
-- **Covering.** While the spare carries any call, its agents' requests wait (`failover_background_max_in_flight`, 0).
-- **Draining.** A node set `draining = true` takes no new session; its calls end on it and its agent sessions move by
-  their next request, until `/nodes` says `"drained": true` ([Nodes](../crates/flatshare-gateway/README.md#nodes)).
-
-### 3.6 Releases
-
-`deploy/deploy.sh HOST` makes an immutable release under `~/flatshare/releases/`, with a manifest of what it holds
-([ADR-0009](adr/0009-immutable-releases-and-the-exact-serving-profile.md)), and takes it through the states of
-Figure 5. The drain is of what the switch would cut, the worker's calls and the engine's requests. The switch moves the
-`current` link and restarts only the units whose inputs changed, and the check runs those of §3.1.
-
-<picture>
-  <source media="(max-width: 767px)" srcset="figures/release-narrow.svg">
-  <img src="figures/release.svg" width="100%" alt="The release's states in order, prepare, verify, drain, switch, restart, check and serving: a host that is locked or an upload that changed exits 2, a failed verification exits 1, and a drain whose calls do not end or that meets a running E2 point exits 2, each with nothing switched; any failure from the switch through the check switches back, which exits 1 with the previous release running again or 3 when switching back fails too; a release that passes its checks serves and exits 0, and a rollback enters at the verification with the previous release.">
-</picture>
-
-**Figure 5. A release switches nothing until it has verified and drained, and switches back by itself when anything
-after the switch fails.** `deploy.sh`'s exit status says where it stopped, and `--rollback` takes the previous release
-through the same states from the verification.
-
-### 3.7 What to watch
-
-The gateway's `/metrics`, and each engine's that it relays by node, feed Prometheus
-([`ops/prometheus`](../ops/prometheus)). Two objectives, the realtime first byte's service level and the gateway's
-overhead, each have a fast and a slow burn-rate alert ([SLO.md](SLO.md)), and health alerts in
-[`rules.yml`](../ops/prometheus/rules.yml) cover the gateway, the engines, the nodes and the KV pool. A Grafana
-dashboard shows the same ([`ops/grafana`](../ops/grafana/flatshare.json)), and
-[PRODUCTION.md](PRODUCTION.md#what-to-watch) says what to watch.
-
-## 4. Network and security
-
-The services keep off the hosts' networks ([ADR-0005](adr/0005-loopback-services-and-node-sticky-kv.md)):
-
-- **Unix sockets end to end.** On the GPU nodes the engine, STT and TTS serve on Unix sockets in a directory of mode
-  0700, and listen on no TCP port. vLLM's `--api-key` guards only its `/v1`, `/v2`, `/inference` and `/cohere` routes,
-  so the directory is what keeps the hosts' other users from the engine. cyan reaches each socket through
-  `flatshare-tunnel@NODE`, by an SSH key that may run only the bridge to that socket.
-- **One TCP listener on cyan.** The gateway's 127.0.0.1:18080, with keys, is the only TCP listener in cyan's host
-  network. `deploy/bin/audit-listeners` checks each host after every deploy for any other listener of the box's units.
-- **The servers' own network namespaces.** Each GPU server runs in a network namespace with a loopback alone
-  ([`deploy/bin/in-private-net`](../deploy/bin/in-private-net)), since vLLM's engine cores listen on the loopback and
-  CUDA keeps abstract sockets that every user of a host's namespace reaches. Where the kernel refuses unprivileged user
-  namespaces, as on Gray, the servers run in the host's namespace (`FLATSHARE_PRIVATE_NET=host`).
-- **The voice plane** runs in a network namespace with no route out, holding loopback and one dummy interface
-  (10.255.0.1/32), since libwebrtc gathers no ICE candidate on loopback alone.
-- **No development routes, no KV events.** A production box runs vLLM without its development and RL routes, such as
-  `/collective_rpc`; a measured box adds them on the engine's socket only (`variant.sh measure on`). The engine
-  publishes no KV cache events, which carry every cached block's token ids to whoever binds their endpoint.
-- **Sanitized inputs.** The gateway strips the request fields and headers that the engines trust, and sets its own:
-  the class's priority, `X-Session-ID` and the tenant's `cache_salt`, so that tenants never share prefix-cache entries
-  ([PROTOCOL.md](PROTOCOL.md#headers)).
-- **KV never crosses the network.** A session that loses its engine's KV prefills again.
-- **What stays open.** The sockets keep the hosts' other users out, not the deploying user's other processes
-  ([ADR-0005](adr/0005-loopback-services-and-node-sticky-kv.md#unix-sockets-end-to-end-w6-2026-10-25)), and the
-  `sglang` variant listens on 127.0.0.1:8000, which every user of the node reaches.
-
-## 5. The measurement configuration
-
-### 5.1 The frozen box
-
-Every measurement on the box runs one pinned configuration, with the audio models on the same GPU
-([`deploy/phastform`](../deploy/phastform); measured values in [BENCHMARKS.md](BENCHMARKS.md#how-is-the-frozen-box-set-up)). The
-serving profile is the same box, running the change at its own step cap (§3.1):
-
-| Component | Configuration | GPU memory |
+| Decision | Made by | Because |
 |---|---|---|
-| LLM | vLLM 0.32.0, `Qwen/Qwen3-4B-Instruct-2507-FP8`, 32k context, `--kv-cache-memory` 5 GiB (36,400 tokens), step cap 512/256 (note 1) | ≈ 10.6 GiB |
-| STT | vLLM 0.32.0 serving `openai/whisper-large-v3-turbo` at `/v1/audio/transcriptions`, `--kv-cache-memory` 437.5 MiB (4,020 tokens) | ≈ 2.4 GiB |
-| TTS | Kokoro-82M on Kokoro-FastAPI 0.9.1-rc1 at `/v1/audio/speech` | ≈ 1.0 GiB |
+| Who a client is, its class, how much it may have in flight | The gateway | A client must not raise its own priority |
+| Whether a call can be taken | The voice worker | It holds the call from the first ring to the last word |
+| Which GPU serves a call or an agent's session | The gateway | It sees every node, and a session's KV cache stays on its node |
+| Who holds KV cache, and what each step computes | The engine's scheduler | Only it sees blocks and steps |
 
-1. The LLM also runs with prefix caching, priority scheduling, KV cache metrics and the `OffloadingConnector` (20 GiB
-   in `/dev/shm`, write-through, generated tokens included).
+## The engine
 
-- **Units.** `flatshare.target` starts the three servers at once. Both vLLM servers fix their KV pools, so neither
-  profiles memory at its start, and the budgets fit the card together ([HARDWARE.md](HARDWARE.md#the-rules), R2).
-- **NUMA and environment.** vLLM runs on the GPU's node (node 1, cores 8–15) and the audio servers on node 0. vLLM
-  0.32.0 runs on torch 2.13.0+cu130 and Kokoro on torch 2.8.0+cu128, pinned in `deploy/phastform/requirements/`.
-- **Time-slicing, not MPS.** As MPS clients STT and TTS gain a little, but the LLM stage and its tail get worse
-  ([BENCHMARKS.md](BENCHMARKS.md#what-does-agent-load-do-to-a-voice-turn-on-the-same-gpu)).
-- **Engine variants** are drop-ins that `deploy/phastform/variant.sh` switches
-  ([the variants](../deploy/phastform/variants/README.md)). Besides `make-room` they include vLLM #54530 ported to
-  0.32.0, SGLang 0.5.22, MPS, `agents-only` (the speech servers' 3.4 GiB in the KV pool), and an arm file's flags.
+The engine is vLLM with a scheduler of Flatshare's. [`build.py`](../python/flatshare_vllm/src/flatshare_vllm/build.py)
+reads the installed vLLM's `scheduler.py`, applies two sets of patches to a copy, and writes a module that vLLM loads
+with `--scheduler-cls`. The installed package is never changed. The first set is the pair of pull requests proposed to
+vLLM, ported to 0.32 and 0.33. The second adds what has no upstream flag yet. The build fails if a patch no longer
+applies, so a new vLLM version cannot change the scheduler silently.
 
-### 5.2 Hosts
+One call of the scheduler plans one step. With Flatshare it goes through these decisions in order:
 
-cyan, the control host, has 48 threads and no GPU. It runs `flatshare-gateway`, LiveKit and the voice worker, and in a
-measurement AIPerf's agent replay and the callers, each on its own cores. Phastform and Gray each have an RTX 5060 Ti
-16 GB and run the frozen box. Phastform, the deployment's first card, ran every E2 point before the two-card rounds but
-the A100 run's, and later rounds ran on it and Gray, its warm spare, in turn. peacock builds the Linux release binaries
-and runs the simulator.
+1. **Make room.** If the first waiting call is short of KV cache, preempt the latest requests of a lower priority, two
+   at most, and only if that makes room.
+2. **Find who is owed a first sentence.** An admitted call with fewer than 48 reply tokens holds the window open, and so
+   does a turn that the voice worker has announced.
+3. **Give running requests their tokens.** While a window is open, the agents' prefill is skipped, and once the call
+   runs, so are their decodes.
+4. **Admit waiting requests** by priority, and the agents' in the order of their queue ([report
+   §3.4](REPORT.md#34-the-agents-queue)), while KV cache and tokens last.
+5. **Plan the copies** to and from the CPU tier.
 
-Another GPU node's files come from a hardware profile (`deploy/profiles/`, rendered by `deploy/profile.py`). A host
-without cyan beside it runs the GPU servers and the control plane together, on loopback ([HARDWARE.md](HARDWARE.md)),
-as the A100 run did in a Google Colab container ([the A100 run](BENCHMARKS.md#do-the-rules-carry-to-a-datacenter-card)).
-
-## 6. The measurement harness and the simulator
-
-### 6.1 E2's admission policies
-
-Under an `[admission]` policy, which only E2's arms configure, the gateway holds a request between its bounds and its
-placement until the policy admits it ([Admission](../crates/flatshare-gateway/README.md#admission)). The policies are
-E2's baselines (a background cap, a token reservation, llm-d-style flow control with eviction, and preempt-resubmit)
-and the lifecycle policy (§7), and the gateway refuses them beside `[[nodes]]`. They live in `flatshare-core`, pure
-code with no I/O and no clock, beside the models of the frozen box that `flatshare-sim` runs: the E0 tier cost model,
-KV geometry and a step-time model.
-
-### 6.2 The voice pipeline in measurement
-
-E2 ran the worker of §3.4 in bench mode, which takes every call LiveKit dispatches, and ended each turn a fixed delay
-after the end of speech, since LiveKit's end-of-turn model waits its 3 s maximum on some synthesized lines. The worker
-posts each turn's lifecycle events for E2's lifecycle policy and logs each reply's stage times. The measurement callers
-(`flatshare-voice bots`) play utterances with known end times and read V2V from the waveforms on one clock.
-
-### 6.3 E2's harness
-
-`flatshare-bench e2` ([`benchmarks/e2`](../benchmarks/e2/README.md)) runs an arm file as a point. It switches the GPU
-node to the arm's engine and checks the engine's `/server_info` against the arm, so that no variant passes for
-another, then runs AIPerf's agent replay and the calls and saves the point's records. A campaign measures its arm files
-in order and resumes where it stopped. `flatshare-bench e2 export` writes each point's compact record into
-[`benchmarks/results`](../benchmarks/results/2026-10-23-e2/README.md), from which `make reproduce-e2` rebuilds the
-report and `make figures` the docs' figures.
-
-### 6.4 The simulator (E1)
-
-`flatshare-sim` ([`crates/flatshare-sim`](../crates/flatshare-sim/README.md)) replays the SemiAnalysis Claude Code
-traces, block-scaled 32× (32k context), as AIPerf's `agentic_replay` sends them, through a model of vLLM 0.32's
-two-tier prefix cache and its step loop, with a step time fitted to the box. Its arms run from LRU with and without the
-CPU tier to a clairvoyant reference (Belady's MIN in each tier). `flatshare-sim hardware` places an L4, an A100 40 GB
-and an H100 SXM on the same regime map, labeled as modeled, and `flatshare-sim forecast` wrote the A100 run's forecast
-before it ran ([`forecast-80gb.md`](../benchmarks/a100/forecast-80gb.md)).
-
-## 7. Designs measured and dropped
-
-Two mechanisms were built, measured and not adopted, and the rest of the original design went with them
-([ADR-0006](adr/0006-the-engine-change-carries-the-realtime-tier.md)):
-
-- **Protection timed by the conversation, in the control plane** (E2). The lifecycle policy follows each call's turn
-  from the worker's events, holding KV headroom from speech onset and throttling background prefill until the reply's
-  first audio. With running agents holding the pool these could not act, and the policy in front of stock vLLM left the
-  tail where stock does
-  ([the report's §6.5](REPORT.md#65-a-control-plane-in-front-of-the-engine-makes-room-only-by-aborting-agent-work)).
-  It stays as an experiment arm.
-- **Retention and prefetch of agents' KV by their lifecycle** (E1). In the simulator, session history, which a
-  deployment knows without the tools' return times, gains nothing over LRU with the CPU tier
-  ([EXPERIMENTS.md](EXPERIMENTS.md#e1-parking)). The policy and connector built for it were removed after v0.3
-  ([the v0.3 tree](https://github.com/StevenWang-CY/flatshare/tree/v0.3/python/leaseholder_vllm) keeps them).
-- **Leases.** The original design gave each session a claim on KV residency in the control plane. The two results above
-  remove its premise, and the gateway's sticky placement does the routing leases were also for. A source of tool-return
-  times, or an engine whose running KV a control plane can reclaim, would reopen it.
-- **An admission point per engine.** With `[[nodes]]` the gateway runs no admission policy; an admission point per
-  engine stays parked on the `two-node` branch.
-
-## 8. Failure handling
-
-| Failure | Behavior | Evidence |
+| Part | Setting | Code |
 |---|---|---|
-| Engine crash | Streams in flight end with an `upstream_unavailable` error event, then one 502 and 503s until the engine's `/health` answers; the unit restarts 5 s after its last process exits | The engine-kill drill (note 1) |
-| Gateway restart or crash | `flatshare-gateway.socket` holds the listeners. A reload hands them to a successor and drains, refusing nothing; background requests are cut 5 s into a drain | The reload tests; the gateway drills (note 2) |
-| GPU node loss | With one node, as an engine crash. With `[[nodes]]` the node takes no new session, and each of its sessions is placed again by its next request | The node tests; the failover drills (§3.5) |
-| Slow client | Backpressure through the bounded buffer, then an upstream abort | A stalled reader |
-| Client disconnect | Upstream abort; vLLM aborts the request | Mid-stream disconnects |
-| Host memory pressure | `systemd-oomd` may pick the engine; a campaign run again resumes at its failed point | [RUNBOOK.md](../ops/RUNBOOK.md#failures) |
-| Another user's GPU work | `gpu-guard` refuses to start the box; a point measured beside foreign GPU work is measured again | [RUNBOOK.md](../ops/RUNBOOK.md#checks-before-heavy-work-on-a-shared-host) |
+| KV preemption | `make_room.max_preemptions_per_step` | [`make-room/63350.patch`](../python/flatshare_vllm/src/flatshare_vllm/make-room/63350.patch) |
+| Held prefill | `make_room.budget_cap`, `make_room.budget_cap_tokens` | [`make-room/63351.patch`](../python/flatshare_vllm/src/flatshare_vllm/make-room/63351.patch) |
+| Held decodes | `make_room.decode_hold_tokens` | [`make-room/variant.patch`](../python/flatshare_vllm/src/flatshare_vllm/make-room/variant.patch) |
+| Kept prefixes | `make_room.retain_tokens`, `make_room.retain_s` | the same |
+| Blocks before reservations | `make_room.take_reservations` | the same |
+| Announced turn | `make_room.hint_hold_ms` | the same |
+| Late planning | `flatshare_jit` | [`serve/flatshare_jit.py`](../python/flatshare_vllm/src/flatshare_vllm/serve/flatshare_jit.py) |
+| The agents' queue | `flatshare_queue.oldest_share` | [`serve/flatshare_queue.py`](../python/flatshare_vllm/src/flatshare_vllm/serve/flatshare_queue.py) |
+| Faster loads from the CPU tier | `flatshare_copy.sm_load_programs` | [`serve/flatshare_copy.py`](../python/flatshare_vllm/src/flatshare_vllm/serve/flatshare_copy.py) |
 
-1. Each stream got the error event 6–11 ms after the kill command, and a request succeeded 106.2 s after it, most of
-   that the engine's warm start ([the drills](BENCHMARKS.md#what-does-a-failure-do-to-the-calls-and-the-agents);
-   [PRODUCTION.md](PRODUCTION.md#how-it-fails)).
-2. The reload tests send a request every 20 ms through a reload, all answered. In the gateway drills a reload and a
-   restart failed none of 42 requests, and a kill none of 4.
+Every setting is a key of vLLM's `--additional-config` and off by default. The serving module in `serve/` starts the
+last three around the patched scheduler and writes the configuration that is in effect to a file, which the deployment
+compares with the profile it meant to run.
 
-## 9. Testing
+The scheduler changes are independent of the device. The late planning needs the card's step times, and the faster loads
+need CUDA. The [portable node](../deploy/portable/README.md) runs KV preemption, held prefill and the agents' queue, so
+far on Apple's GPUs. For ROCm and Intel only the build is tested.
 
-| Part | What its tests hold |
+## The gateway
+
+[`flatshare-gateway`](../crates/flatshare-gateway/README.md) is one Rust process in front of the engines. It speaks the
+OpenAI interface and Anthropic's Messages, through which Claude Code connects. A request takes seven steps, and the
+first four can refuse it before the engine sees it:
+
+| Step | What happens |
 |---|---|
-| `flatshare-proto` | The wire formats, pinned by examples, and the schemas |
-| `flatshare-core` | The cost model against E0's cells, the KV geometry and the step-time model, and each admission policy's decisions on hand-made sequences |
-| `flatshare-sim` | The AIPerf port against AIPerf's own plan, the step loop, the clairvoyant tiers against exhaustive search, and every arm on a 16-trace subset |
-| `flatshare-gateway` | Against in-process mock engines and speech servers: backpressure, sanitization, the bounds and deadlines, the accounting, the nodes' placement and failover, every admission policy, and the reload |
-| make-room | The module built from v0.32.0's and v0.33.0's source, its behavior on vLLM's real scheduler with CPU torch, and its trace against the pull requests' own patches step for step (`make test-make-room-ci`) |
-| The voice worker | A hermetic LiveKit test in the voice-plane namespace, and unit tests of the event delivery, serve mode's admission and the node binding |
-| Deploy and ops | The profile's rendering and `serving-check`, the release tool on stand-in hosts, the units, install scripts and listener audit, and the alert rules under promtool |
-| E2 | The report, its figures and the demo renderer on synthetic points |
+| Authenticate | The key names the tenant and its class. Headers that the engine trusts are removed |
+| Bound | Requests in flight are counted in all, by class and by tenant, and the body by its bytes. Past a bound the answer is an immediate refusal, with `Retry-After` where a later request can succeed |
+| Sanitize | Fields that the engine trusts are removed, the reply is capped to its class, and the session is identified |
+| Place | The session goes to its node, or a new one to a node with a free slot |
+| Forward | The class's priority, the session and the tenant's cache salt are added |
+| Relay | The reply streams through a bounded buffer, with deadlines for its first content, each next piece and the whole |
+| Account | The request ends in exactly one outcome, counted once |
 
-CI runs the Rust and Python unit tests, the engine variants' build tests and make-room's suites on CPU, with rustfmt,
-clippy and ruff. The hermetic LiveKit test (`pytest -m integration`), the promtool tests (`make check-rules`),
-`make reproduce-e1`, `make reproduce-e2` and the
-[measurements on a live engine](../python/flatshare_vllm/README.md#run-the-probes) run outside it.
+A client that leaves or a deadline that passes cancels the engine's work. A reload hands the open sockets to a new
+process, which serves new requests while the old one finishes its own. The gateway keeps no state on disk.
+
+## The voice worker
+
+[`flatshare-voice`](../python/flatshare_voice/README.md) is a LiveKit Agents worker. It transcribes the caller with
+Whisper, sends the turn to the gateway as a realtime request, and speaks the reply sentence by sentence with Kokoro.
+When the caller stops speaking it announces the turn, so the engine's steps are short by the time the transcript
+arrives. It takes a call only with a free line, and asks the gateway to reserve the node for the whole call. While it
+drains, calls in progress finish and new ones are declined.
+
+## Two GPUs
+
+With two nodes, calls fill the first and the second is a warm spare: it serves agents and keeps its speech models
+loaded. A node is healthy while its engine and both speech models answer. When the first fails, the calls' next turn is
+placed on the spare, which holds its agents' new requests until those calls end, each for 120 s at most. A session's KV
+cache never crosses the network, so a moved session computes its context again.
+
+## Deployment
+
+A hardware profile ([`deploy/profiles`](../deploy/profiles)) states what a card serves: the engine's settings, how many
+calls and how many agents' sessions. [`profile.py`](../deploy/profile.py) renders the hosts' files from it. A
+[release](../ops/RUNBOOK.md#deploy) is one commit, unpacked beside the ones before it, checked, and switched to by moving
+a link. It drains the calls before it restarts the voice worker, checks afterwards that the running engine matches the
+profile, and switches back by itself if anything fails.
+
+**Security.** The engine and the speech models listen on Unix sockets in a directory only their user can enter, and on
+no TCP port. The control host reaches them through SSH keys that can do nothing else. The gateway's loopback port is the
+only listener that others on the host can reach. The exception is a node whose kernel refuses network namespaces, where
+the engine's internal loopback ports are visible too. Tenants never share cached prefixes, since each has its own salt.
+
+## When something fails
+
+| Failure | What happens |
+|---|---|
+| The engine crashes | Open streams end with an error event within 11 ms, new requests are refused at once or go to the spare, and the engine is back after about 100 s |
+| The gateway restarts or is reloaded | New requests wait on the open socket and none is refused |
+| A GPU node is lost | Each of its sessions is placed again by its next request |
+| A client reads slowly or leaves | The buffer fills, and then the engine's work is cancelled |
+| Another user's work holds the GPU | The node refuses to start |
+
+The drills behind this table are in [BENCHMARKS.md](BENCHMARKS.md#what-happens-when-a-part-fails), and the commands for
+each case in the [runbook](../ops/RUNBOOK.md).
+
+## The measurement side
+
+- [`flatshare-bench`](../python/flatshare_bench/README.md) runs a configuration beside callers and a replay of recorded
+  agent sessions, and keeps the results as a record under [`benchmarks/results`](../benchmarks/results/README.md).
+- [`flatshare-sim`](../crates/flatshare-sim/README.md) replays the same sessions through a model of vLLM's scheduler,
+  its KV cache and its CPU tier. The orders of the agents' queue were compared there first.
+- [`flatshare-core`](../crates/flatshare-core/README.md) holds the cost models they share, and the admission policies
+  that the evaluation compares Flatshare with.
+
+## Tests
+
+`make check` runs the Rust and Python tests, the build of the scheduler against vLLM 0.32, the lints and the docs'
+checks, without a GPU. CI adds vLLM 0.33. `make test-make-room-ci` runs vLLM's own scheduler on a CPU: its behavior with
+each part on, and step for step the same schedules as the pull requests' patches. The gateway is tested against mock
+engines, and the deployment's tools against stand-in hosts. [CONTRIBUTING.md](../CONTRIBUTING.md) says how to run each.
+
+## Decisions
+
+[DECISIONS.md](DECISIONS.md) says what was chosen, why, and what it costs. The most consequential one: an earlier design
+protected the calls from the gateway, by the course of the conversation. It could not act while running agents held the
+cache, so the protection moved into the engine.

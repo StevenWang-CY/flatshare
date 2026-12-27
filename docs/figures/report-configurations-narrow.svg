@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="380" height="426" viewBox="0 0 380 426" role="img" aria-labelledby="t d">
+<title id="t">Late replies and agent throughput of every configuration</title>
+<desc id="d">A scatter of configurations beside 24 agent sessions: the share of voice replies later than the latency objective, from 0 to 100%, against the agents' tokens a second, from 0 to 9,000. Tuned vLLM, its other settings, SGLang and most gateways lie at 85 to 98% late and 2,900 to 4,300 tokens a second. A gateway that admits one agents' request at a time lies at 69% late, and one that aborts them at 44%. Flatshare's versions run from 89% to 32, 15, 5 and at last 2% late, and the last one serves the agents 7,250 tokens a second.</desc>
+<style>@font-face{font-family:label;src:url(data:font/woff;base64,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)}svg{--page:#ffffff;--ink:#1f2328;--rule:#dfe2e6;--blue:#2563c8;--blue-soft:#a5c3f3;--blue-pale:#e6eefc;--gray:#878e98;--gray-soft:#c5cad1;--gray-pale:#eceef1;--dark:#3d434b;--green:#138159;--green-soft:#9ac7af;--green-pale:#e3f1ea;--red:#c8342f;--red-soft:#eda9a3;--red-pale:#fbe7e5;}@media(prefers-color-scheme:dark){svg{--page:#0d1117;--ink:#e6edf3;--rule:#2b3138;--blue:#6ea5ff;--blue-soft:#355a94;--blue-pale:#17243a;--gray:#8b939d;--gray-soft:#4d545d;--gray-pale:#1f242a;--dark:#c3c9d0;--green:#4fbf8b;--green-soft:#2f6b51;--green-pale:#142a21;--red:#f47069;--red-soft:#8c403c;--red-pale:#331a19;}}text{font-family:label,sans-serif;font-size:15px;fill:var(--ink)}.title{font-family:title,sans-serif;font-size:16px}path,circle,rect{stroke-linejoin:round;stroke-linecap:butt}.page{fill:var(--page)}.page-line{fill:none;stroke:var(--page)}.ink{fill:var(--ink)}.ink-line{fill:none;stroke:var(--ink)}.rule{fill:var(--rule)}.rule-line{fill:none;stroke:var(--rule)}.blue{fill:var(--blue)}.blue-line{fill:none;stroke:var(--blue)}.blue-soft{fill:var(--blue-soft)}.blue-soft-line{fill:none;stroke:var(--blue-soft)}.blue-pale{fill:var(--blue-pale)}.blue-pale-line{fill:none;stroke:var(--blue-pale)}.gray{fill:var(--gray)}.gray-line{fill:none;stroke:var(--gray)}.gray-soft{fill:var(--gray-soft)}.gray-soft-line{fill:none;stroke:var(--gray-soft)}.gray-pale{fill:var(--gray-pale)}.gray-pale-line{fill:none;stroke:var(--gray-pale)}.dark{fill:var(--dark)}.dark-line{fill:none;stroke:var(--dark)}.green{fill:var(--green)}.green-line{fill:none;stroke:var(--green)}.green-soft{fill:var(--green-soft)}.green-soft-line{fill:none;stroke:var(--green-soft)}.green-pale{fill:var(--green-pale)}.green-pale-line{fill:none;stroke:var(--green-pale)}.red{fill:var(--red)}.red-line{fill:none;stroke:var(--red)}.red-soft{fill:var(--red-soft)}.red-soft-line{fill:none;stroke:var(--red-soft)}.red-pale{fill:var(--red-pale)}.red-pale-line{fill:none;stroke:var(--red-pale)}</style>
+<rect class="page" width="380" height="426"/>
+<circle cx="73" cy="11" r="4.5" class="dark" style="stroke:var(--page);stroke-width:1"/>
+<text x="91" y="16">vLLM (tuned)</text>
+<circle cx="217.8" cy="11" r="4.5" class="gray" style="stroke:var(--page);stroke-width:1"/>
+<text x="235.8" y="16">its other settings</text>
+<path d="M69 29L77 29L77 37L69 37Z" class="gray" style="stroke:var(--page);stroke-width:1"/>
+<text x="91" y="38">SGLang</text>
+<path d="M176 27.6L181.1 36.9L170.9 36.9Z" class="gray" style="stroke:var(--page);stroke-width:1"/>
+<text x="194" y="38">a gateway</text>
+<circle cx="294.3" cy="33" r="4.5" class="blue" style="stroke:var(--page);stroke-width:1"/>
+<text x="312.3" y="38">Flatshare</text>
+<path d="M62 55L84 55" class="red-line" stroke-width="1.5"/>
+<text x="91" y="60">at most 5% late</text>
+<path d="M58 376L62 376" class="ink-line" stroke-width="1"/>
+<text x="53" y="381" text-anchor="end">0</text>
+<path d="M62 276L368 276" class="rule-line" stroke-width="1"/>
+<path d="M58 276L62 276" class="ink-line" stroke-width="1"/>
+<text x="53" y="281" text-anchor="end">3</text>
+<path d="M62 176L368 176" class="rule-line" stroke-width="1"/>
+<path d="M58 176L62 176" class="ink-line" stroke-width="1"/>
+<text x="53" y="181" text-anchor="end">6</text>
+<path d="M62 76L368 76" class="rule-line" stroke-width="1"/>
+<path d="M58 76L62 76" class="ink-line" stroke-width="1"/>
+<text x="53" y="81" text-anchor="end">9</text>
+<path d="M65.6 376L65.6 380" class="ink-line" stroke-width="1"/>
+<text x="65.6" y="395" text-anchor="middle">0</text>
+<path d="M125.4 376L125.4 380" class="ink-line" stroke-width="1"/>
+<text x="125.4" y="395" text-anchor="middle">20</text>
+<path d="M185.1 376L185.1 380" class="ink-line" stroke-width="1"/>
+<text x="185.1" y="395" text-anchor="middle">40</text>
+<path d="M244.9 376L244.9 380" class="ink-line" stroke-width="1"/>
+<text x="244.9" y="395" text-anchor="middle">60</text>
+<path d="M304.6 376L304.6 380" class="ink-line" stroke-width="1"/>
+<text x="304.6" y="395" text-anchor="middle">80</text>
+<path d="M364.4 376L364.4 380" class="ink-line" stroke-width="1"/>
+<text x="364.4" y="395" text-anchor="middle">100</text>
+<path d="M62 76L62 376L368 376" class="ink-line" stroke-width="1"/>
+<text transform="translate(36 226) rotate(-90)" text-anchor="middle">Agents' tokens/s, thousands</text>
+<text x="215" y="417" text-anchor="middle">Late replies, %</text>
+<path d="M80.5 76L80.5 376" class="red-line" stroke-width="1.5"/>
+<path d="M197.3 258.3L203.5 269.7L191 269.7Z" class="gray" style="stroke:var(--page);stroke-width:1"/>
+<text x="197.3" y="250.9" text-anchor="middle">abort and resubmit</text>
+<path d="M273.2 257.5L279.5 268.9L267 268.9Z" class="gray" style="stroke:var(--page);stroke-width:1"/>
+<path d="M339.1 254.5L345.4 265.9L332.8 265.9Z" class="gray" style="stroke:var(--page);stroke-width:1"/>
+<path d="M354.3 249.9L360.6 261.2L348 261.2Z" class="gray" style="stroke:var(--page);stroke-width:1"/>
+<path d="M349.2 251L355.5 262.4L342.9 262.4Z" class="gray" style="stroke:var(--page);stroke-width:1"/>
+<path d="M359.3 246.6L365.6 257.9L353.1 257.9Z" class="gray" style="stroke:var(--page);stroke-width:1"/>
+<path d="M359.3 254.5L365.6 265.9L353.1 265.9Z" class="gray" style="stroke:var(--page);stroke-width:1"/>
+<path d="M347.5 248.3L353.8 259.6L341.3 259.6Z" class="gray" style="stroke:var(--page);stroke-width:1"/>
+<circle cx="345.2" cy="246.4" r="5.5" class="gray" style="stroke:var(--page);stroke-width:1"/>
+<circle cx="334" cy="254.4" r="5.5" class="gray" style="stroke:var(--page);stroke-width:1"/>
+<circle cx="349.2" cy="255.2" r="5.5" class="gray" style="stroke:var(--page);stroke-width:1"/>
+<path d="M329.2 251.9L338.9 251.9L338.9 261.6L329.2 261.6Z" class="gray" style="stroke:var(--page);stroke-width:1"/>
+<path d="M317 226.8L326.7 226.8L326.7 236.5L317 236.5Z" class="gray" style="stroke:var(--page);stroke-width:1"/>
+<circle cx="332" cy="262.2" r="5.5" class="blue" style="stroke:var(--page);stroke-width:1"/>
+<text x="332" y="304.3" text-anchor="middle">1</text>
+<circle cx="160.8" cy="269.2" r="5.5" class="blue" style="stroke:var(--page);stroke-width:1"/>
+<text x="160.8" y="304.3" text-anchor="middle">2</text>
+<circle cx="110.2" cy="273.8" r="5.5" class="blue" style="stroke:var(--page);stroke-width:1"/>
+<text x="110.2" y="304.3" text-anchor="middle">3</text>
+<circle cx="81.8" cy="278.1" r="5.5" class="blue" style="stroke:var(--page);stroke-width:1"/>
+<text x="87.8" y="266.1">4</text>
+<circle cx="70.7" cy="134.2" r="5.5" class="blue" style="stroke:var(--page);stroke-width:1"/>
+<text x="89.5" y="139.2">5</text>
+<circle cx="334" cy="265.8" r="5.5" class="dark" style="stroke:var(--page);stroke-width:1"/>
+</svg>

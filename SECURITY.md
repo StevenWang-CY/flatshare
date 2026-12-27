@@ -1,15 +1,8 @@
 # Security policy
 
-How to report a vulnerability in Flatshare, and which parts of the repository the report covers.
-
 ## Supported versions
 
-Fixes go into the latest release and `main`. At v1.28 that is:
-
-| Version | Supported |
-|---|---|
-| 1.28 (the latest release) and `main` | Yes |
-| 1.27 and earlier, including the releases named Leaseholder | No |
+Fixes go into the latest release and `main`. Earlier releases get none.
 
 ## Reporting a vulnerability
 
@@ -36,7 +29,7 @@ In scope:
   `deploy/bin/serving-check`, which holds the engine to the serving profile.
 
 Report anything else in the repository the same way. It is measurement code (the other engine variants, the benchmark
-harness, E2's admission policies in the gateway, the simulator), and a security issue there is fixed as a bug.
+harness, the baselines' admission policies in the gateway, the simulator), and a security issue there is fixed as a bug.
 Vulnerabilities in vLLM, SGLang, LiveKit, SMG or another project Flatshare runs belong to that project's own security
 process.
 
@@ -44,11 +37,11 @@ These limits are stated in the documents and are not vulnerabilities in this sen
 
 - The voice path keeps callers' audio and transcripts in memory until the call's end, and its metadata in the
   hosts' journals for as long as journald keeps them, a retention the operator sets
-  ([what the voice path keeps](docs/PRODUCTION.md#what-the-voice-path-keeps)).
+  ([what is kept](docs/PRODUCTION.md#what-is-kept)).
 - The engine's Unix sockets keep the hosts' other users out, not other processes of the deploying user, and the
-  voice plane's processes keep that user's uid ([ADR-0005](docs/adr/0005-loopback-services-and-node-sticky-kv.md#unix-sockets-end-to-end-w6-2026-10-25)).
+  voice plane's processes keep that user's uid ([DECISIONS.md](docs/DECISIONS.md#nothing-but-the-gateway-listens)).
 - The `sglang` engine variant listens on 127.0.0.1:8000, and a host without unprivileged user namespaces runs its GPU
-  servers in the host's network namespace ([ARCHITECTURE.md §4](docs/ARCHITECTURE.md#4-network-and-security)).
+  servers in the host's network namespace ([ARCHITECTURE.md](docs/ARCHITECTURE.md#deployment)).
 - The measurement drop-in turns on vLLM's development routes, which the serving variant turns off again, so a production
   box runs without them ([the drop-in](deploy/phastform/variants/README.md#the-measurement-drop-in)).
 - The gateway does not terminate TLS: every listener binds loopback or a private socket. It bounds the requests in
@@ -59,6 +52,7 @@ These limits are stated in the documents and are not vulnerabilities in this sen
 ## Fixes in pinned dependencies
 
 A release pins everything it serves ([THIRD-PARTY.md](THIRD-PARTY.md)):
+
 - vLLM 0.32.0, with make-room's patches built into its scheduler;
 - the Python environments' locks;
 - LiveKit server 1.13.10 and LiveKit Agents 1.8.8;
@@ -71,17 +65,18 @@ Flatshare uses or pins it is reported here, as above.
 
 A fix in a pinned dependency ships as a Flatshare release that moves the pin. Like any release, it goes through CI
 and the release tool, whose checks hold the box to it ([PRODUCTION.md](docs/PRODUCTION.md#releasing-a-change)):
+
 - **A fix on the pinned line**, such as a vLLM 0.32.x, needs make-room's patches to apply to the new version first.
 - **A fix only in a later line** needs make-room's patches rebased onto that line first, as `make-room/v0.33.0` holds
   them for vLLM 0.33.0.
   - `make compat-upstream` says whether they still apply
-    ([the engine's upkeep](python/flatshare_vllm/README.md#upkeep-the-changes-cost-and-its-fit-upstream)).
+    ([the engine's upkeep](python/flatshare_vllm/README.md#one-source-for-the-change)).
   - The rebased engine must pass the same checks before a release moves to it.
 
 ### Advisories the pins carry
 
 Two pins carry advisories that cannot reach a Flatshare host. Each stays for the reason given, and moves when that
-reason goes. `python/flatshare_bench/tests/test_security_versions.py` holds each to the files it names.
+reason goes. `python/flatshare_bench/tests/test_docs.py` holds each to the files it names.
 
 - **`setuptools==80.10.2`**, in the engine's environment (`deploy/phastform/requirements/engine.txt`), the A100
   kit's (`deploy/a100/requirements/engine-cu129.txt`) and CI's CPU environment for make-room
@@ -95,8 +90,7 @@ reason goes. `python/flatshare_bench/tests/test_security_versions.py` holds each
 - **`diskcache==5.6.3`**, in the SGLang variant's environment (`deploy/phastform/variants/sglang/requirements.txt`).
   - PYSEC-2026-2447 (CVE-2025-69872), with no fixed release: pickle data that an attacker writes into the cache
     directory runs as code when it is read.
-  - The variant is a comparator in E2's records and is not deployed, and its cache directory belongs to the deploying
-    user.
+  - The variant was measured as a comparator and is not deployed, and its cache directory belongs to the deploying user.
 
 The bench's lock takes Pillow 13.0.0, which fixes 39 advisories against 12.3.0, over AIPerf 0.13.0's `pillow~=12.3.0`
 (the override in `python/flatshare_bench/pyproject.toml`). AIPerf's image paths give the same bytes under it.
