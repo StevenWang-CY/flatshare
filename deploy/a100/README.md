@@ -55,7 +55,8 @@ A node's configurations and units are rendered from a profile in [`deploy/profil
 
 ```sh
 uv run --no-project --python 3.12 deploy/profile.py detect --out host.json
-uv run --no-project --python 3.12 deploy/profile.py render a100-40gb --host host.json --out ~/flatshare/node
+uv run --no-project --python 3.12 deploy/profile.py render a100-40gb --host host.json \
+  --out ~/flatshare/node
 ~/flatshare/venvs/engine/bin/python deploy/profile.py check-vllm ~/flatshare/node
 ```
 

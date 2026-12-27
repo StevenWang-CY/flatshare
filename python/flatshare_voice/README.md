@@ -82,8 +82,10 @@ Each reply logs a JSON line from the logger `flatshare_voice.turns` with its sta
 ## Measurement callers
 
 ```sh
-flatshare-voice render-callers ~/flatshare/data/callers --tts-url http://localhost/v1 --uds "$tts_socket"
-flatshare-voice bots --corpus ~/flatshare/data/callers --callers 2 --turns 25 --barge-in 0.25 --out runs/bots
+flatshare-voice render-callers ~/flatshare/data/callers \
+  --tts-url http://localhost/v1 --uds "$XDG_RUNTIME_DIR/flatshare/phastform-tts.sock"
+flatshare-voice bots --corpus ~/flatshare/data/callers --callers 2 --turns 25 --barge-in 0.25 \
+  --out runs/bots
 ```
 
 `render-callers` speaks 40 lines and 8 interruptions of a restaurant's telephone in six voices, none of them the
@@ -98,7 +100,8 @@ writes each call as a stereo WAV.
 ## Arriving calls
 
 ```sh
-flatshare-voice arrivals --corpus ~/flatshare/data/callers --calls-per-hour 20 --turns 10 --duration 3600 --out runs/calls
+flatshare-voice arrivals --corpus ~/flatshare/data/callers --calls-per-hour 20 --turns 10 \
+  --duration 3600 --out runs/calls
 ```
 
 The callers of [a soak](../flatshare_bench/README.md#hours-of-service): calls arrive at random times that the seed fixes.

@@ -22,6 +22,7 @@ from pathlib import Path
 import pytest
 
 from flatshare_bench.e2.record import engine_settings
+from flatshare_bench.figures import data
 
 REPO = Path(__file__).resolve().parents[3]
 DEPLOY = REPO / "deploy"
@@ -303,7 +304,8 @@ def test_the_serving_profile_is_the_configuration_the_rounds_measured() -> None:
     assert served(measured)["jit"] == engine["jit"]
     # The waiting queue and the copy, which that point ran without: the envelope rounds ran the copy with the profile's
     # setting and the queue with a wait bound of 120 s where the profile now gives the longest wait a share, and every
-    # other setting as above. benchmarks/results/2026-12-26-queue compares the two orders.
+    # other setting as above. The share is the one that benchmarks/results/2026-12-26-queue compares with that bound.
+    assert data.measured(f"share:{engine['queue']['oldest_share']}")
     assert ENVELOPE_POINTS, "no point of the envelope rounds"
     for queued in ENVELOPE_POINTS:
         point = json.loads(queued.read_text())

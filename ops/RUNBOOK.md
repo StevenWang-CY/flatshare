@@ -21,21 +21,22 @@ the [single-host kit](../deploy/a100/README.md). When something is wrong, start 
 From a workstation with SSH to the hosts, each called by the name of its directory under `deploy/`:
 
 ```sh
-export FLATSHARE_SSH="ssh -F $HOME/.ssh/flatshare_config"      # your SSH command for the hosts
+export FLATSHARE_SSH="ssh -F $HOME/.ssh/flatshare_config"   # your SSH command for the hosts
 
-deploy/deploy.sh phastform                                     # release HEAD's commit
+deploy/deploy.sh phastform                                  # release HEAD's commit
 deploy/deploy.sh gray
-deploy/build-gateway.sh peacock                                # this commit's gateway, built on a Linux host with rustup
+deploy/build-gateway.sh peacock                             # on a Linux host with rustup
 deploy/deploy.sh cyan --gateway build/flatshare-gateway-<id>
 
-deploy/deploy.sh phastform --status                            # its releases
-deploy/deploy.sh phastform --rollback                          # back to the previous one, or --to ID
+deploy/deploy.sh phastform --status                         # its releases
+deploy/deploy.sh phastform --rollback                       # to the previous one, or --to ID
 ```
 
-A release that restarts an engine would break the calls on it, so drain them first:
+A release that restarts an engine would break the calls on it. Drain them first, which takes no new call and waits for
+the others to end:
 
 ```sh
-ssh -F ~/.ssh/flatshare_config cyan python3 flatshare/src/deploy/bin/flatshare-release drain      # no new calls; waits for the others
+ssh -F ~/.ssh/flatshare_config cyan python3 flatshare/src/deploy/bin/flatshare-release drain
 deploy/deploy.sh phastform
 ssh -F ~/.ssh/flatshare_config cyan python3 flatshare/src/deploy/bin/flatshare-release undrain
 ```
@@ -85,17 +86,19 @@ nothing that runs before it has checked it:
 
 ```sh
 # on a GPU node
-systemctl --user start flatshare.target                   # the three servers; ready when the engine is
-systemctl --user restart flatshare-engine                 # returns once /health answers
+systemctl --user start flatshare.target           # the three servers, once the engine answers
+systemctl --user restart flatshare-engine         # returns once /health answers
 systemctl --user list-units 'flatshare-*'
 journalctl --user -u flatshare-engine -f
-bash ~/flatshare/src/deploy/phastform/smoke.sh            # a voice turn end to end, GPU memory, what listens
-systemctl --user stop flatshare.target flatshare-engine flatshare-stt flatshare-tts     # pause the node
+bash ~/flatshare/src/deploy/phastform/smoke.sh    # a voice turn, GPU memory, what listens
+# pause the node
+systemctl --user stop flatshare.target flatshare-engine flatshare-stt flatshare-tts
 
 # on cyan
-systemctl --user start flatshare-voice-worker             # and what it needs: the tunnel, the gateway, LiveKit
+systemctl --user start flatshare-voice-worker     # with the tunnel, the gateway and LiveKit
 sockets=unix:$XDG_RUNTIME_DIR/flatshare/phastform
-bash ~/flatshare/src/deploy/phastform/smoke.sh $sockets-engine.sock $sockets-stt.sock $sockets-tts.sock
+bash ~/flatshare/src/deploy/phastform/smoke.sh \
+  $sockets-engine.sock $sockets-stt.sock $sockets-tts.sock
 ```
 
 A unit counts as started once its server answers. [Drain a node](#drain-one-node) that the gateway names before you
@@ -115,14 +118,14 @@ keeps a unit from starting while someone else's process holds the GPU, and canno
 ## The gateway
 
 ```sh
-systemctl --user reload flatshare-gateway                 # a changed gateway.toml or binary, without a gap
-systemctl --user restart flatshare-gateway                # drains, then starts; connections wait meanwhile
-journalctl --user -u flatshare-gateway -f                 # a JSON line for each request
+systemctl --user reload flatshare-gateway      # a changed gateway.toml or binary, without a gap
+systemctl --user restart flatshare-gateway     # drains, then starts. Connections wait meanwhile
+journalctl --user -u flatshare-gateway -f      # a JSON line for each request
 
-curl -s 127.0.0.1:18080/health                            # the process is up
-curl -s 127.0.0.1:18080/ready                             # 200 while the engine serves, or 503 and why
+curl -s 127.0.0.1:18080/health                 # the process is up
+curl -s 127.0.0.1:18080/ready                  # 200 while the engine serves, or 503 and why
 gateway() { curl -s --unix-socket $XDG_RUNTIME_DIR/flatshare/gateway.sock "localhost/$1"; }
-gateway nodes | jq                                        # each node's health, calls and agents
+gateway nodes | jq                             # each node's health, calls and agents
 gateway metrics
 ```
 
@@ -147,9 +150,10 @@ calls the profile allows, and none while the engine does not serve or a release 
 units=~/.config/systemd/user/flatshare-voice-worker.service.d
 mkdir -p $units
 rm -f $units/variant-vad-turns.conf
-ln -s ~/flatshare/src/deploy/cyan/variants/serve/flatshare-voice-worker.conf $units/variant-serve.conf
+ln -s ~/flatshare/src/deploy/cyan/variants/serve/flatshare-voice-worker.conf \
+  $units/variant-serve.conf
 systemctl --user daemon-reload && systemctl --user restart flatshare-voice-worker
-jq < $XDG_RUNTIME_DIR/flatshare/voice-worker.json         # its state: the calls, and whether it takes another
+jq < $XDG_RUNTIME_DIR/flatshare/voice-worker.json    # the calls, and whether it takes another
 ```
 
 | Variant | What it sets | For |
@@ -213,10 +217,10 @@ the recorded ones are in
 | `ops/drills/drill.sh gateway-kill` | The gateway, killed | Streams break, and requests succeed once it is back |
 | `ops/drills/node-failover.sh kill\|stop` | The engine of the calls' node | The calls move within a turn or two, and the spare's agents wait |
 | `ops/drills/cold-start.sh engine\|box` | A restart, timed. `--cold` empties the compile caches first | Each server's start time |
-| `flatshare-bench drill cpu-tier --out FILE`, on cyan | The CPU tier gets twice what it holds | The oldest prompt is gone and the latest loads back |
+| `~/flatshare/venvs/bench/bin/flatshare-bench drill cpu-tier --out FILE`, on cyan | The CPU tier gets twice what it holds | The oldest prompt is gone and the latest loads back |
 
 <a id="soaks"></a>[Campaigns](../benchmarks/e2/README.md) and
-[soaks](../python/flatshare_bench/README.md#hours-of-service) are measurements. `flatshare-bench e2 reset` on cyan
+[soaks](../python/flatshare_bench/README.md#hours-of-service) are measurements. `~/flatshare/venvs/bench/bin/flatshare-bench e2 reset` on cyan
 undoes what one changed there.
 
 ## Upgrading a component
@@ -266,26 +270,88 @@ When a call fails or waits, look in this order:
 
 ### Alerts
 
-Every alert's `runbook_url` opens its row here.
+Each alert's `runbook_url` opens its entry here. A page needs someone now, and a ticket can wait for the day.
 
-| Alert | Severity | What it means | What to do |
-|---|---|---|---|
-| <a id="flatsharerealtimefirstbytebudgetburn"></a>`FlatshareRealtimeFirstByteBudgetBurn` | Page | Voice requests fail, are refused, or wait over 250 ms for their first content | `flatshare:requests_terminal:rate5m` by outcome, then `gateway nodes` and the calls' node's KV cache and engine journal. With more agents than the profile allows, lower the node's `max_agents` and reload |
-| <a id="flatsharerealtimefirstbytebudgetslowburn"></a>`FlatshareRealtimeFirstByteBudgetSlowBurn` | Ticket | The same, slowly | The same |
-| <a id="flatshareoverheadbudgetburn"></a>`FlatshareOverheadBudgetBurn` | Page | Over 1% of requests spend over 2 ms in the gateway | Something else runs on cyan's cores 0–7. The dashboard's "The gateway's own time, p99" gives the route |
-| <a id="flatshareoverheadbudgetslowburn"></a>`FlatshareOverheadBudgetSlowBurn` | Ticket | The same, slowly | The same |
-| <a id="flatsharegatewaydown"></a>`FlatshareGatewayDown` | Page after 2 min | Prometheus cannot read `/metrics` | `systemctl --user status flatshare-gateway flatshare-gateway.socket`. If the gateway serves, Prometheus's metrics key is the old one |
-| <a id="flatsharerequestsrefusedforcapacity"></a>`FlatshareRequestsRefusedForCapacity` | Ticket | 503 `in_flight_limit`, `class_in_flight_limit` or `body_budget_exhausted`, or 429 `tenant_in_flight_limit`: a bound is reached | `flatshare_gateway_in_flight` by class. After a reload the old process's requests count too. If the load is real, raise the bound and reload |
-| <a id="flatsharedeadlinesmissed"></a>`FlatshareDeadlinesMissed` | Ticket | 504 `upstream_timeout`, its error event, or 408 `upload_timeout` | The request's log line names the deadline, `classes.CLASS.KEY`. Then the engine's waiting requests |
-| <a id="flatshareenginenotready"></a>`FlatshareEngineNotReady` | Page after 1 min | 502 `upstream_unavailable`: the engine or its tunnel is down | The [tunnel's row](#tunnels-and-keys). An engine restarts by itself in about two minutes |
-| <a id="flatshareenginedegraded"></a>`FlatshareEngineDegraded` | Page after 2 min | The engine answers `/health`, and three canaries in a row have failed | The engine's journal, and `flatshare_gateway_canary_probes_total`. A success clears it. Otherwise restart the engine |
-| <a id="flatshareenginewarming"></a>`FlatshareEngineWarming` | Ticket after 15 min | No request has succeeded since the gateway started | An engine takes 1.5 minutes to start, and 9 with cold compile caches. If it has started, treat it as degraded |
-| <a id="flatshareenginemetricsdown"></a>`FlatshareEngineMetricsDown` | Ticket after 5 min | The engine's metrics do not come through | As for not ready, then `gateway metrics/engine`, or `gateway 'metrics/engine?node=NODE'` with two nodes |
-| <a id="flatsharestreamsbroken"></a>`FlatshareStreamsBroken` | Ticket | Replies ended with the `upstream_unavailable` error event | The engine died or its tunnel dropped: their journals at those times |
-| <a id="flatsharekvpoolfullwithwaiting"></a>`FlatshareKvPoolFullWithWaiting` | Ticket after 10 min | The KV cache is over 95% full with requests waiting | Expected beside agents under `make-room-serve`. On plain vLLM the calls wait too, so switch the variant |
-| <a id="flatsharenodeunhealthy"></a>`FlatshareNodeUnhealthy` | Page after 1 min | A node's engine or a speech server does not answer. Its calls have moved | `gateway nodes` names the part. Read its journal and the tunnel's, and restart it if it has not restarted itself |
-| <a id="flatsharenodecovering"></a>`FlatshareNodeCovering` | Ticket after 5 min | A node carries calls that moved to it, and its agents wait | Expected until those calls end. `flatshare_gateway_node_failover_waiting` counts the waiting requests |
-| <a id="flatsharecallsrefused"></a>`FlatshareCallsRefused` | Ticket | Calls get 503 `no_call_slot`, or 502 after their node failed | Bring the failed node back, or let the worker take fewer calls |
+#### FlatshareRealtimeFirstByteBudgetBurn
+
+**Page.** Voice requests fail, are refused, or wait over 250 ms for their first content. Look at
+`flatshare:requests_terminal:rate5m` by outcome, then at `gateway nodes` and at the KV cache and the journal of the
+calls' engine. With more agents than the profile allows, lower the node's `max_agents` and reload.
+
+#### FlatshareRealtimeFirstByteBudgetSlowBurn
+
+**Ticket.** The same, slowly.
+
+#### FlatshareOverheadBudgetBurn
+
+**Page.** Over 1% of requests spend over 2 ms in the gateway. Something else runs on cyan's cores 0 to 7. The
+dashboard's "The gateway's own time, p99" gives the route.
+
+#### FlatshareOverheadBudgetSlowBurn
+
+**Ticket.** The same, slowly.
+
+#### FlatshareGatewayDown
+
+**Page after 2 min.** Prometheus cannot read `/metrics`. Look at `systemctl --user status flatshare-gateway
+flatshare-gateway.socket`. If the gateway serves, Prometheus has an old metrics key.
+
+#### FlatshareRequestsRefusedForCapacity
+
+**Ticket.** A bound is reached, and requests get 503 `in_flight_limit`, `class_in_flight_limit` or
+`body_budget_exhausted`, or 429 `tenant_in_flight_limit`. `flatshare_gateway_in_flight` counts them by class. After a
+reload the old process's requests count too. If the load is real, raise the bound and reload.
+
+#### FlatshareDeadlinesMissed
+
+**Ticket.** Requests end with 504 `upstream_timeout` or its error event, or with 408 `upload_timeout`. The request's log
+line names the deadline as `classes.CLASS.KEY`. Look at the engine's waiting requests next. With many agents on a card
+their longest waits exceed the default ([the number of sessions](../docs/PRODUCTION.md#the-engine)).
+
+#### FlatshareEngineNotReady
+
+**Page after 1 min.** The engine or its tunnel is down, and requests get 502 `upstream_unavailable`. Check
+[the tunnel](#tunnels-and-keys). An engine restarts by itself in about two minutes.
+
+#### FlatshareEngineDegraded
+
+**Page after 2 min.** The engine answers `/health`, but three canaries in a row have failed. Read the engine's journal
+and `flatshare_gateway_canary_probes_total`. A success clears the alert. Otherwise restart the engine.
+
+#### FlatshareEngineWarming
+
+**Ticket after 15 min.** No request has succeeded since the gateway started. An engine takes 1.5 minutes to start, and 9
+with cold compile caches. If it has started, treat it as [degraded](#flatshareenginedegraded).
+
+#### FlatshareEngineMetricsDown
+
+**Ticket after 5 min.** The engine's metrics do not come through. Do as for [not ready](#flatshareenginenotready), then
+try `gateway metrics/engine`, or `gateway 'metrics/engine?node=NODE'` with two nodes.
+
+#### FlatshareStreamsBroken
+
+**Ticket.** Replies ended with the error event `upstream_unavailable`. The engine died or its tunnel dropped, and their
+journals at those times say which.
+
+#### FlatshareKvPoolFullWithWaiting
+
+**Ticket after 10 min.** The KV cache is over 95% full with requests waiting. That is expected beside agents under
+`make-room-serve`. On plain vLLM the calls wait too, so switch the variant.
+
+#### FlatshareNodeUnhealthy
+
+**Page after 1 min.** A node's engine or a speech server does not answer, and its calls have moved. `gateway nodes`
+names the part. Read its journal and the tunnel's, and restart it if it has not restarted itself.
+
+#### FlatshareNodeCovering
+
+**Ticket after 5 min.** A node carries calls that moved to it, and its agents wait. That is expected until those calls
+end. `flatshare_gateway_node_failover_waiting` counts the waiting requests.
+
+#### FlatshareCallsRefused
+
+**Ticket.** Calls get 503 `no_call_slot`, or 502 after their node failed. Bring the failed node back, or let the worker
+take fewer calls.
 
 ### The gateway's errors
 
@@ -344,5 +410,5 @@ Every alert's `runbook_url` opens its row here.
 | "the voice worker still has N call(s) after S s" | Calls outlasted the drain | Later, or a longer `--drain-timeout`. `--force` cuts them |
 | The drain waits for a fresh status | The worker has not written `voice-worker.json` since the drain began | The worker's journal |
 | "a measurement (pid N) runs on this host" | A measurement or a drill runs | Wait. `--force` releases anyway |
-| "the units carry a measurement's drop-ins" | A measurement was stopped | `flatshare-bench e2 reset` on cyan |
+| "the units carry a measurement's drop-ins" | A measurement was stopped | `~/flatshare/venvs/bench/bin/flatshare-bench e2 reset` on cyan |
 | "the switch from A to B begun at … did not finish" | A release was killed | Deploy again |

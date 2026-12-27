@@ -73,7 +73,8 @@ is stopped at once by [`serving-check`](../deploy/bin/serving-check).
 **Three values are yours to set.** The window (`budget_cap_tokens`) covers your agent's first sentence at its longest;
 when in doubt take more, since a hold ends with its reply. The step cap is the largest that keeps late replies under 5%.
 The number of sessions is the largest that does the same, and it is also the agents' to judge: at 24 sessions one
-request in a hundred waits over two minutes.
+request in a hundred waits over two minutes. Past about 30 on a card the longest waits exceed the gateway's 600 s, so
+raise the agents' `headers_timeout_s` and `first_content_timeout_s` with them.
 
 ### Your own voice agent
 

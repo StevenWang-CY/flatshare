@@ -28,8 +28,8 @@ Reading records needs none of the replay's dependencies: AIPerf, which plays the
 
 The corpus is SemiAnalysis's [393 recorded
 sessions](https://huggingface.co/datasets/semianalysisai/cc-traces-weka-062126) of Claude Code, with their subagents and
-pauses. A request is a list of hashes, one for each block of 64 tokens, and its median prompt is 254,000 tokens.
-`scale-traces` keeps the hashes and makes the blocks smaller:
+pauses. A request is a list of hashes, one for each block of 64 tokens, and the main agents' median prompt is 254,000
+tokens. `scale-traces` keeps the hashes and makes the blocks smaller:
 
 ```sh
 curl -sSL --fail -o traces.jsonl \
@@ -38,7 +38,7 @@ flatshare-bench scale-traces traces.jsonl weka-x32 --factor 32
 ```
 
 Which requests share a prefix, and how much of it, stays exactly as recorded. Prompts and replies shrink by the same
-factor. At 32 the longest request is 31,144 tokens and the median 7,900, and at 64 they are half that.
+factor. At 32 the longest request is 31,144 tokens and the main agents' median 7,900, and at 64 they are half that.
 
 [AIPerf](https://github.com/ai-dynamo/aiperf) replays the sessions with its `agentic_replay`, set up in
 [`configs/agentic_replay.yaml`](configs/agentic_replay.yaml): it keeps a number of sessions running, each with its
@@ -92,13 +92,14 @@ measurement routes off (`variant.sh measure off`), and let the control host read
 `deploy/authorize-guard.sh cyan phastform`. Then measure the calls alone, whose p95 is `P95` below:
 
 ```sh
-soak() { systemd-run --user --unit flatshare-soak --collect -p KillMode=mixed -p TimeoutStopSec=900 \
-  flatshare-bench soak run "$@"; }
+soak() { systemd-run --user --unit flatshare-soak --collect -p KillMode=mixed \
+  -p TimeoutStopSec=900 ~/flatshare/venvs/bench/bin/flatshare-bench soak run "$@"; }
 soak --hours 2 --agents-sessions 0 --out ~/flatshare/runs/soak/alone
-soak --hours 24 --slo-reference P95 --agents-sessions 14 --agents-data weka-x32-long --out ~/flatshare/runs/soak/day
+soak --hours 24 --slo-reference P95 --agents-sessions 14 --agents-data weka-x32-long \
+  --out ~/flatshare/runs/soak/day
 journalctl --user -u flatshare-soak -f      # follow it
 systemctl --user stop flatshare-soak        # end it early, with its summary
-flatshare-bench soak report ~/flatshare/runs/soak/day
+~/flatshare/venvs/bench/bin/flatshare-bench soak report ~/flatshare/runs/soak/day
 ```
 
 The summary has a row for each hour. Calls refused by `capacity` are admission at work, `placement` means that no node

@@ -5,11 +5,12 @@ engine. [ARCHITECTURE.md](../../docs/ARCHITECTURE.md#the-engine) says what each 
 [PRODUCTION.md](../../docs/PRODUCTION.md#the-engine) how to set it.
 
 ```text
-src/flatshare_vllm/build.py      writes the scheduler's module from the installed vLLM and the patches
-src/flatshare_vllm/make-room/    the patches, for vLLM 0.32.0 and, in v0.33.0/, for 0.33.0
-src/flatshare_vllm/serve/        late planning, the agents' queue, the copy, and the scheduler class that starts them
-src/flatshare_vllm/probes/       clients that measure an engine under pressure
-src/flatshare_vllm/pr54530/      vLLM #54530 on 0.32.0, a configuration the evaluation compares with
+src/flatshare_vllm/
+  build.py      writes the scheduler from the installed vLLM and the patches
+  make-room/    the patches, for vLLM 0.32.0 and, in v0.33.0/, for 0.33.0
+  serve/        late planning, the agents' queue, the faster loads, and the class that starts them
+  probes/       clients that measure an engine under pressure
+  pr54530/      vLLM #54530 on 0.32.0, a configuration the evaluation compares with
 ```
 
 ## Build it
@@ -40,8 +41,9 @@ the hash of each module, to the file that `FLATSHARE_ENGINE_EFFECTIVE` names.
 A change to the first two rules is made on the pull requests' branches, on the fork
 [StevenWang-CY/vllm](https://github.com/StevenWang-CY/vllm), and cherry-picked onto its branches of v0.32.0 and v0.33.0.
 `scripts/make-room-patches.sh CLONE` writes the patches from those, with `BASE=v0.33.0` for the second. The headers of
-the patches say where a release made the port differ. The queue and the copy are proposed as the drafts
-[#66558](https://github.com/vllm-project/vllm/pull/66558) and [#66527](https://github.com/vllm-project/vllm/pull/66527).
+the patches say where a release made the port differ. Two drafts propose what the queue and the faster loads need from
+vLLM: [#66558](https://github.com/vllm-project/vllm/pull/66558) counts the CPU tier's hits, and
+[#66527](https://github.com/vllm-project/vllm/pull/66527) sends pages of any size through the compute kernel.
 
 `make test-trace` holds `variant.patch` to the two rules alone: it runs the patches with and without it over the same
 requests on vLLM's own scheduler, and every step must schedule, preempt and cache the same. `make compat-upstream` says
@@ -53,8 +55,9 @@ whether the pull requests still merge into vLLM's main, whether the patches appl
 The probes need only the engine's address, `unix:PATH` or `http://HOST:PORT`, and run in an environment of their own:
 
 ```sh
-uv run --project python/flatshare_vllm --extra probes flatshare-vllm-probe "unix:$node/engine.sock" kv
-uv run --project python/flatshare_vllm --extra probes flatshare-vllm-tail "unix:$node/engine.sock" 240 pool fresh --reply 48
+cd python/flatshare_vllm
+uv run --extra probes flatshare-vllm-probe "unix:$node/engine.sock" kv
+uv run --extra probes flatshare-vllm-tail "unix:$node/engine.sock" 240 pool fresh --reply 48
 ```
 
 `scripts/probe.py` and `scripts/tail.py` are the same two, run from the checkout with the engine's own Python.

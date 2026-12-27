@@ -131,35 +131,22 @@ def test_the_rules_name_their_records_and_alerts_as_the_docs_do() -> None:
     assert 'flatshare_gateway_overhead_seconds_bucket{le="0.002",' in gateway
 
 
-def test_every_alert_opens_its_row_in_the_runbook() -> None:
-    # An alert's runbook_url is the runbook on main at the alert's own anchor: an id on the row of its Failures table
-    # that names the alert. So a new alert needs its row, and every anchor there names an alert.
-    runbook = (OPS / "RUNBOOK.md").read_text()
-    failures = runbook.split("\n## Failures\n", 1)[1].split("\n## ", 1)[0]
-    rows = {}
-    for line in failures.splitlines():
-        for anchor in re.findall(r'<a id="([^"]+)"></a>', line):
-            rows[anchor] = line
+def test_every_alert_opens_its_entry_in_the_runbook() -> None:
+    """An alert's runbook_url is its entry's heading, which gives the severity and how long the alert waits."""
+    entries = re.findall(
+        r"^#### (\w+)\n\n\*\*([^*]+)\.\*\* ", (OPS / "RUNBOOK.md").read_text(), re.M
+    )
     base = "https://github.com/StevenWang-CY/flatshare/blob/main/ops/RUNBOOK.md#"
-    alerts = [rule for rule in rules() if "alert" in rule]
-    for rule in alerts:
-        alert = rule["alert"]
-        assert rule["annotations"]["runbook_url"] == base + alert.lower(), alert
-        assert f"`{alert}`" in rows.get(alert.lower(), ""), f"{alert}: no row names it"
-    assert set(rows) == {rule["alert"].lower() for rule in alerts}
-
-
-def test_the_runbooks_alert_table_gives_each_rules_severity_and_duration() -> None:
-    runbook = (OPS / "RUNBOOK.md").read_text()
-    table = runbook.split("\n### Alerts\n", 1)[1].split("\n### ", 1)[0]
-    rows = dict(re.findall(r"^\| <a id=.*</a>`(\w+)` \| ([^|]+) \|", table, re.M))
     wanted = {}
     for rule in rules():
-        if "alert" in rule:
-            minutes = re.fullmatch(r"(\d+)m", rule.get("for", "0m"))[1]
-            after = f" after {minutes} min" if minutes != "0" else ""
-            wanted[rule["alert"]] = rule["labels"]["severity"].capitalize() + after
-    assert rows == wanted
+        if "alert" not in rule:
+            continue
+        alert = rule["alert"]
+        assert rule["annotations"]["runbook_url"] == base + alert.lower(), alert
+        minutes = re.fullmatch(r"(\d+)m", rule.get("for", "0m"))[1]
+        after = f" after {minutes} min" if minutes != "0" else ""
+        wanted[alert] = rule["labels"]["severity"].capitalize() + after
+    assert dict(entries) == wanted and len(entries) == len(wanted)
 
 
 def test_the_rule_tests_feed_exported_series_and_test_the_objectives_alerts() -> None:

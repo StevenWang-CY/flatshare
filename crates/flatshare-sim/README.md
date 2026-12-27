@@ -17,8 +17,8 @@ cargo build --release -p flatshare-sim    # target/release/flatshare-sim
 # cache hits and times to first token, for each size of the CPU tier
 flatshare-sim run DATA/weka-x32 --cpu-ratio 0,2,4,8 --csv tiers.csv
 # the queue study, 72 runs
-flatshare-sim queue DATA/weka-x32-long --step-budget 256 --duration 1800 --grace 120 --csv queue.csv \
-  --orders arrival,deadline:120,deadline:inf,share:0.1,share:0.25,share:0.5
+flatshare-sim queue DATA/weka-x32-long --step-budget 256 --duration 1800 --grace 120 \
+  --orders arrival,deadline:120,deadline:inf,share:0.1,share:0.25,share:0.5 --csv queue.csv
 # a measured run, beside what the engine did
 flatshare-sim replay-log DATA/weka-x32 RUN/aiperf/profile_export.jsonl --timed --csv timed.csv
 ```
@@ -89,7 +89,7 @@ which writes `summary.json`. Then run AIPerf at two or more session counts, each
 where each prompt was cached:
 
 ```sh
-flatshare-sim replay-log DATA/weka-x32 s8.jsonl --pool-tokens N --cpu-gib G --csv s8.csv    # and s16
+flatshare-sim replay-log DATA/weka-x32 s8.jsonl --pool-tokens N --cpu-gib G --csv s8.csv  # and s16
 uv run --no-project python crates/flatshare-sim/scripts/fit_step_cost.py --costs summary.json \
   s8.jsonl s8.csv s16.jsonl s16.csv > steps.json
 ```

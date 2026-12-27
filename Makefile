@@ -94,10 +94,9 @@ perf-make-room: $(VLLM_SRC) ## What the patches cost a scheduling call, with TOR
 	$(ON_CPU) $(TORCH_PYTHON) tests/perf_schedule.py $(abspath $(PERF_BASELINE)) $(if $(filter 1,$(UPDATE)),--write)
 
 VLLM_UPSTREAM ?= $(HOME)/.cache/flatshare/vllm-upstream
-GIT ?= git
 compat-upstream: ## Whether the pull requests still merge into vLLM's main (git 2.38)
 	uv run -q --no-project --python 3.12 python python/flatshare_vllm/scripts/compat_upstream.py --clone $(VLLM_UPSTREAM) \
-	  --git $(GIT) $(if $(TORCH_PYTHON),--python $(TORCH_PYTHON))
+	  $(if $(TORCH_PYTHON),--python $(TORCH_PYTHON))
 
 # Generated files, each held to its source by a test -------------------------------------------------------------------
 

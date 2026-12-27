@@ -50,7 +50,8 @@ The start fails on an unknown key or a wrong value. `take_reservations` and `dec
 [`rtx-5060-ti-serve.toml`](../../profiles/rtx-5060-ti-serve.toml) states what the service runs, with the reason for each
 value. `make profiles UPDATE=1` renders it into the drop-in of `make-room-serve` and into
 [`serving.json`](../serving.json), which holds every setting, the hash of each module, the number of calls and the
-number of agents' sessions. A test holds every value to a configuration that was measured.
+number of agents' sessions. A test holds every value to a configuration that was measured, and the queue's share to
+[its own study](../../../benchmarks/results/2026-12-26-queue/README.md).
 
 At each start the engine writes the configuration it really runs to a file, and
 [`serving-check`](../../bin/serving-check) compares it with `serving.json`. On any difference the start fails, and the

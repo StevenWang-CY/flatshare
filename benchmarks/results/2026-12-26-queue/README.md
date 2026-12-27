@@ -51,8 +51,9 @@ in each pair. [`m5-max.csv`](m5-max.csv) has a row for each run and [`m5-max/`](
 the GPU during the last four runs, so they were run again on a GPU nobody else used, and the table has the second runs.
 
 ```sh
-python deploy/portable/serve.py NODE mlx-community/Qwen3-1.7B-4bit --max-model-len 8192 --kv-cache-memory 4G \
-  --additional-config.flatshare_queue.oldest_share 0.25 --enable-prompt-tokens-details
+python deploy/portable/serve.py NODE mlx-community/Qwen3-1.7B-4bit \
+  --max-model-len 8192 --kv-cache-memory 4G --enable-prompt-tokens-details \
+  --additional-config.flatshare_queue.oldest_share 0.25
 flatshare-vllm-tail unix:NODE/engine.sock 130 10 grow --seed 1
 ```
 

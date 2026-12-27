@@ -178,7 +178,8 @@ build/audio/bin/hf download mlx-community/Kokoro-82M-bf16 \
 build/audio/bin/hf download mlx-community/whisper-large-v3-turbo-asr-fp16 \
   --revision 624c19c9af5603fa73b83bce14d4aeea96156d18 --local-dir "$FLATSHARE_STT_MODEL"
 export FLATSHARE_STT_UDS="$node/speech.sock" FLATSHARE_TTS_UDS="$node/speech.sock"
-HF_HUB_OFFLINE=1 build/audio/bin/uvicorn --app-dir deploy/portable speech:app --uds "$node/speech.sock" --no-access-log
+HF_HUB_OFFLINE=1 build/audio/bin/uvicorn --app-dir deploy/portable speech:app \
+  --uds "$node/speech.sock" --no-access-log
 ```
 
 The MLX service synthesizes a short line and transcribes it during startup. Its `/health` answers after both
@@ -250,7 +251,8 @@ the three voice services. Use the model, socket and serving-profile exports from
 LiveKit executable path must be absolute.
 
 ```sh
-export FLATSHARE_ENGINE_ARGS="$FLATSHARE_ENGINE_ARGS --default-chat-template-kwargs '{\"enable_thinking\":false}'"
+export FLATSHARE_ENGINE_ARGS="$FLATSHARE_ENGINE_ARGS \
+  --default-chat-template-kwargs '{\"enable_thinking\":false}'"
 uv sync --project python/flatshare_voice --locked
 export FLATSHARE_AUDIO_PYTHON="$PWD/build/audio/bin/python"
 export FLATSHARE_LIVEKIT="$(command -v livekit-server)"
