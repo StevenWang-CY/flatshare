@@ -10,6 +10,7 @@
 //! means that nothing is held. A successor of another build takes what it knows of a line, and the rest as nothing. A
 //! gateway that hands over does not exit before it has written the line that closes it ([`told`]).
 
+use std::collections::HashSet;
 use std::io;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
@@ -36,7 +37,7 @@ pub(crate) struct Load {
     /// Whether it admits nothing more.
     pub closed: bool,
     /// With `[[nodes]]`, once it is closed: its nodes' verdicts and its sessions' placements, which the successor takes
-    /// over, so that a reload moves no session.
+    /// over, so that a reload moves no session. A request still uploading then is placed in a later line.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nodes: Option<Handed>,
 }
@@ -234,6 +235,7 @@ const MAX_LINE: usize = 4 << 20;
 async fn read(stream: UnixStream, shared: Weak<Shared>, closed: watch::Sender<bool>) {
     let mut pending = Vec::new();
     let mut buf = [0; 4096];
+    let mut named = HashSet::new();
     'stream: loop {
         let n = match read_some(&stream, &mut buf).await {
             Ok(0) | Err(_) => break,
@@ -247,9 +249,8 @@ async fn read(stream: UnixStream, shared: Weak<Shared>, closed: watch::Sender<bo
             };
             match serde_json::from_slice::<Load>(&line) {
                 Ok(mut load) => {
-                    // Every line after the closing one repeats the placements, and some have ended here since.
-                    if *closed.borrow() {
-                        load.nodes = None;
+                    if let Some(nodes) = &mut load.nodes {
+                        nodes.keep_new(&mut named);
                     }
                     shared.set_predecessor(&load);
                     if load.closed {

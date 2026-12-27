@@ -18,7 +18,6 @@ use super::metrics::{COMPONENTS, Series};
 use crate::config::{EngineConfig, NodeConfig, Placement, UpstreamAddr};
 use crate::engine::Engine;
 use crate::metrics::ByClass;
-use crate::types::EngineState;
 use crate::upstream::Upstream;
 
 /// A node's verdict.
@@ -221,10 +220,7 @@ impl Node {
                 None => true,
             }
         }
-        // `Drained` says that this gateway stops, not that the engine fails: its calls in flight may still need the node.
-        let state = self.engine.health.state();
-        let serving = matches!(state, EngineState::Serving | EngineState::Drained);
-        let engine = serving && self.engine.upstream.ready();
+        let engine = self.engine.health.serves() && self.engine.upstream.ready();
         let (stt, tts) = tokio::join!(answers(&self.stt, timeout), answers(&self.tts, timeout));
         [engine, stt, tts]
     }

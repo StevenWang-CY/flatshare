@@ -62,7 +62,8 @@ Each class has its own, in `[classes.C]`. A passed deadline cancels the engine's
 - **SIGTERM** stops the listeners and gives requests in flight `drain_timeout_s` (30 s), background ones
   `background_drain_s` (5 s).
 - **SIGHUP** reloads without a gap: a new process takes the open sockets, and the old one finishes its requests. If the
-  new one cannot start, the old one serves on. Placements move with the sockets.
+  new one cannot start, the old one serves on. Placements move with the sockets. A request that an admission policy or a
+  covering node holds back gets 503 `draining`, to be sent again.
 - **Exit codes:** 0 after a drain, 1 when a listener cannot bind, 2 for a configuration error, with the file and the
   cause.
 
@@ -82,6 +83,7 @@ An unknown key is an error at the start.
 | `upstream_priority` | `["vllm-header"]` | How the priority is sent: `vllm-header`, `body` (SGLang), `smg-header`, or `[]` |
 | `cache_salt_secret_file` | required | 32 random bytes in hex, mode 600. A new one empties every tenant's prefix cache |
 | `metrics_key_file` | required with a TCP listener | The key that `/metrics` asks for on TCP |
+| `headers_timeout_s` | 600 | What a class without its own uses |
 | `stream_buffer_frames`, `stall_timeout_s` | 64, 30 | The buffer to a client, and how long it may stay full |
 | `event_dedup_capacity`, `event_dedup_ttl_s` | 100,000, 600 | Which lifecycle events count as repeats |
 | `log_format`, `log_level` | `text`, `info` | `text` or `json` |
@@ -203,16 +205,16 @@ The evaluation compares Flatshare with what a gateway can do in front of an unch
 | `preempt-resubmit` | A call's turn drops the background requests that have no first byte, and they are sent again after it | |
 | `lifecycle` | Holds background requests back by the course of each call | below |
 
-All of them wait at most `queue_timeout_s` (60 s) in queues of `queue_limit` (1,024).
+Each class's queue holds `queue_limit` (1,024) requests, for at most `queue_timeout_s` (60 s), or with `lifecycle` for
+at most `max_defer_s`.
 
 ### The lifecycle policy
 
 It follows a call through its [events](../../docs/PROTOCOL.md#lifecycle-events) and has three switches, each on by
 default. `headroom` keeps `headroom_tokens` free from the moment the caller speaks (`trigger = "onset"`) or asks
 (`"request"`). `throttle` bounds the background prefill admitted during a turn to `critical_prefill_budget_ms` of
-predicted time. `degrade` caps a reply that finds too little room at `degrade_max_tokens`. A background request waits at
-most `max_defer_s`. In front of an unchanged vLLM none of this helped
-([why](../../docs/DECISIONS.md#the-room-for-a-call-is-made-in-the-engines-scheduler)).
+predicted time. `degrade` caps a reply that finds too little room at `degrade_max_tokens`. In front of an unchanged vLLM
+none of this helped ([why](../../docs/DECISIONS.md#the-room-for-a-call-is-made-in-the-engines-scheduler)).
 
 ## What it costs
 

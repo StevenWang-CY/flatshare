@@ -737,6 +737,35 @@ fn the_deploy_example_is_valid_once_its_placeholders_are_filled_in() {
     );
 }
 
+/// The keys are those that serde names when it refuses one it does not know.
+#[test]
+fn the_readme_describes_every_key() {
+    const README: &str = include_str!("../../README.md");
+    for table in [
+        "",
+        "[[listen]]",
+        "[tenants.a]",
+        "[classes.realtime]",
+        "[canary]",
+        "[[nodes]]",
+        "[placement]",
+    ] {
+        let refused = from_toml(&format!("{table}\nno_such_key = 1")).unwrap_err();
+        let (_, keys) = refused.split_once("expected one of ").expect(&refused);
+        for key in keys.split('`').skip(1).step_by(2) {
+            let named = [format!("`{key}`"), format!("{key}]`"), format!(" {key}`")];
+            let tables = [format!("[{key}]"), format!("[{key}.")];
+            assert!(
+                named
+                    .iter()
+                    .chain(&tables)
+                    .any(|name| README.contains(name)),
+                "{table} {key}"
+            );
+        }
+    }
+}
+
 /// Every configuration of the evaluation, merged into the deploy example as `flatshare-bench e2 run` merges it into
 /// the GPU node's own file, is one this build takes. A key renamed here would otherwise show only when the gateway
 /// failed to start there.

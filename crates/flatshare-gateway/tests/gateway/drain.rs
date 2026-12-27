@@ -60,6 +60,22 @@ async fn a_drain_cuts_background_streams_and_lets_realtime_and_interactive_ones_
     );
 }
 
+/// Its client had connected, but not yet sent its request.
+#[tokio::test]
+async fn a_request_on_a_connection_accepted_just_before_a_drain_is_answered() {
+    let mock = Mock::start(Script::Json("{}")).await;
+    let mut gw = Gateway::start(&mock, DRAIN).await;
+    let (mut client, _connection) = connect(&gw.tcp).await.unwrap();
+    // The gateway accepts it, and then begins to drain.
+    tokio::time::sleep(Duration::from_millis(20)).await;
+    gw.shut_down();
+    tokio::time::sleep(Duration::from_millis(10)).await;
+    let request = request("POST", COMPLETIONS, &[AGENTS_AUTH], CHAT);
+    let response = client.send_request(request).await.unwrap();
+    assert_eq!(response.status(), 200);
+    gw.stopped().await;
+}
+
 #[tokio::test]
 async fn background_requests_without_a_response_at_the_cut_get_503_with_retry_after() {
     let mut mock = Mock::start(Script::Json("{}")).await;

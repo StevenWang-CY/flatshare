@@ -404,19 +404,24 @@ impl Drop for Connection {
 
 type Failed = Box<dyn Error + Send + Sync>;
 
-/// Sends one request on a new connection, and gives the response's head once it comes.
-async fn open(
-    target: &Target,
-    request: http::Request<Full<Bytes>>,
-) -> Result<(Response<Incoming>, Connection), Failed> {
-    let (mut sender, connection) = match target {
+/// A new connection, on which nothing is sent before its first request.
+pub async fn connect(target: &Target) -> Result<(SendRequest<Full<Bytes>>, Connection), Failed> {
+    Ok(match target {
         Target::Tcp(addr) => {
             let stream = TcpStream::connect(addr).await?;
             stream.set_nodelay(true)?;
             handshake(stream).await?
         }
         Target::Unix(path) => handshake(UnixStream::connect(path).await?).await?,
-    };
+    })
+}
+
+/// Sends one request on a new connection, and gives the response's head once it comes.
+async fn open(
+    target: &Target,
+    request: http::Request<Full<Bytes>>,
+) -> Result<(Response<Incoming>, Connection), Failed> {
+    let (mut sender, connection) = connect(target).await?;
     Ok((sender.send_request(request).await?, connection))
 }
 
@@ -579,16 +584,16 @@ impl Ended {
     }
 }
 
-/// Sends a chat completion of the tenant `key` on a new TCP connection: its head, with `framing`, then each part of
-/// its body after its pause, for a client whose body comes slowly or never. Gives the answer, read for up to five
-/// seconds, and how long after the head it was whole.
+/// Sends a chat completion of the tenant `key` on a new connection to `tcp`: its head, with the headers `framing`, then
+/// each of `parts` of its body as soon as there is one, for a client whose body comes slowly or never. Gives the answer,
+/// read for up to five seconds, and how long after the head it was whole.
 pub async fn slow_chat(
-    gw: &Gateway,
+    tcp: &Target,
     key: &str,
     framing: &str,
-    parts: Vec<(Duration, Vec<u8>)>,
+    parts: impl Iterator<Item = Vec<u8>> + Send + 'static,
 ) -> (Reply, Duration) {
-    let Target::Tcp(addr) = gw.tcp else {
+    let Target::Tcp(addr) = *tcp else {
         unreachable!("the TCP listener")
     };
     let head = format!(
@@ -602,8 +607,7 @@ pub async fn slow_chat(
             .unwrap();
         let sent = Instant::now();
         stream.write_all(head.as_bytes()).unwrap();
-        for (pause, part) in parts {
-            std::thread::sleep(pause);
+        for part in parts {
             // The gateway may have answered and closed already.
             if stream.write_all(&part).is_err() {
                 break;

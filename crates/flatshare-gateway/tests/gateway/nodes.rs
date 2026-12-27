@@ -473,20 +473,34 @@ async fn a_realtime_request_whose_node_fails_before_its_first_content_is_sent_on
         .await;
 }
 
-/// A drain leaves the nodes' health as it is: a call's turn in flight still finds the other node when its own fails.
+/// A drain leaves the nodes' health as it is: a call's turn in flight whose own node fails goes to the other one, but
+/// not to an engine that has stalled.
 #[tokio::test]
-async fn a_realtime_request_whose_node_fails_during_a_drain_is_sent_once_more_elsewhere() {
-    let scripts = [Script::broken(Vec::new()), Script::Json("{}")];
-    let (a, b, mut gw) = two_nodes_of(scripts, [UNBOUNDED; 2], "", "").await;
-    let held = spawn_chat(&gw.unix, &[("x-session-id", "call-1"), (GATE, "1")]);
-    a.engine.await_requests(1).await;
-    gw.shut_down();
-    // Several checks of the nodes into the drain, the engine dies under the turn.
-    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-    b.engine.release(1);
-    a.engine.release(1);
-    all_ok([held]).await;
-    assert_eq!((a.requests(), b.requests()), (1, 1));
+async fn a_realtime_request_whose_node_fails_during_a_drain_goes_to_a_node_that_serves() {
+    let canary = "[canary]\ninterval_s = 0.05\ntimeout_s = 1\ndegraded_after = 1";
+    for serves in [true, false] {
+        let scripts = [Script::broken(Vec::new()), Script::Json(ONE_TOKEN)];
+        let (a, b, mut gw) = two_nodes_of(scripts, [UNBOUNDED; 2], canary, "").await;
+        if !serves {
+            b.engine.set_failing(true);
+            gw.await_metric(&node_series("healthy", "b"), 0.0).await;
+        }
+        let held = spawn_chat(&gw.unix, &[("x-session-id", "call-1"), (GATE, "1")]);
+        gw.await_metric(&in_flight("realtime"), 1.0).await;
+        gw.shut_down();
+        // Several checks of the nodes into the drain, the engine dies under the turn.
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        assert_eq!((a.requests(), b.requests()), (1, 0));
+        b.engine.release(1);
+        a.engine.release(1);
+        let reply = soon(held).await.unwrap();
+        if serves {
+            assert_eq!(reply.status, 200, "{:?}", reply.body);
+        } else {
+            reply.error(502, "upstream_unavailable");
+        }
+        assert_eq!((a.requests(), b.requests()), (1, usize::from(serves)));
+    }
 }
 
 #[tokio::test]

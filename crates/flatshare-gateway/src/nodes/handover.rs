@@ -1,6 +1,7 @@
 //! What a reload's predecessor hands its successor of the nodes: each node's verdict and every session's placement, so
 //! that a reload moves no session and finds its nodes as they were. It goes in the ledger ([`crate::ledger`]).
 
+use std::collections::HashSet;
 use std::time::Instant;
 
 use flatshare_proto::{SessionId, SloClass};
@@ -34,6 +35,15 @@ pub(crate) struct HandedSession {
     pub trusted: bool,
     #[serde(default)]
     pub moved_from: Option<String>,
+}
+
+impl Handed {
+    /// Keeps the sessions that no line of the ledger named before, and adds them to `named`. Every line repeats the
+    /// placements of the ones before it, and the successor may have ended some of those since.
+    pub fn keep_new(&mut self, named: &mut HashSet<(String, SessionId)>) {
+        self.sessions
+            .retain(|placed| named.insert((placed.tenant.clone(), placed.session.clone())));
+    }
 }
 
 impl Nodes {
@@ -89,10 +99,9 @@ impl Nodes {
             }
         }
         drop(table);
-        self.table_changed();
-        tracing::info!(
-            sessions = taken,
-            "took over the predecessor's placements and its nodes' verdicts"
-        );
+        if taken > 0 {
+            self.table_changed();
+            tracing::info!(sessions = taken, "took over the predecessor's placements");
+        }
     }
 }

@@ -1,12 +1,14 @@
 //! The engine's state as inference finds it, which `GET /ready` answers by. An engine's own `/health` says only that
 //! its process lives, so one that stalls would look healthy.
 //!
-//! An engine is `warming` until an inference succeeds, `serving` from then on, `degraded` once the canary has failed
-//! `degraded_after` times in a row with nothing succeeding between, and `drained` from the start of the gateway's
-//! drain. What succeeds is a client's request, or the canary: a one-token completion at the lowest class's priority,
-//! outside every bound and count of the gateway. It is sent only while nothing else succeeds, so it adds nothing to an
-//! engine that real traffic shows serving: `interval_s` after the last success, and every second while the engine is
-//! warming.
+//! An engine is `warming` until an inference succeeds, `serving` from then on, and `degraded` once the canary has failed
+//! `degraded_after` times in a row with nothing succeeding between. What succeeds is a client's request, or the canary:
+//! a one-token completion at the lowest class's priority, outside every bound and count of the gateway. It is sent only
+//! while nothing else succeeds, so it adds nothing to an engine that real traffic shows serving: `interval_s` after the
+//! last success, and every second while the engine is warming.
+//!
+//! From the start of the gateway's drain the state shown is `drained`, whatever the engine does. The nodes go on asking
+//! whether it serves ([`Health::serves`]), since the calls in flight may still need another node.
 //!
 //! With `[[nodes]]` a degraded node's engine is asked every second too: it takes no requests, so only its canary can
 //! show it serving again. Without a canary an engine is `serving` from the start.
@@ -50,7 +52,10 @@ pub(crate) struct Health {
 
 #[derive(Debug)]
 struct State {
+    /// What inference says of the engine: never `Drained`.
     engine: EngineState,
+    /// Whether the gateway drains.
+    drains: bool,
     /// The canaries that failed since the last success.
     failures: u32,
     last_success: Option<Instant>,
@@ -68,6 +73,7 @@ impl Health {
         let health = Self {
             state: Mutex::new(State {
                 engine,
+                drains: false,
                 failures: 0,
                 last_success: None,
                 last_probe: None,
@@ -76,12 +82,17 @@ impl Health {
             changed,
             node,
         };
-        health.show(engine);
+        health.show(&health.lock());
         health
     }
 
     pub fn state(&self) -> EngineState {
-        self.lock().engine
+        self.lock().shown()
+    }
+
+    /// Whether the engine serves, also while the gateway drains.
+    pub fn serves(&self) -> bool {
+        self.lock().engine == EngineState::Serving
     }
 
     /// An inference succeeded: a client's request or the canary.
@@ -89,7 +100,7 @@ impl Health {
         let mut state = self.lock();
         state.last_success = Some(Instant::now());
         state.failures = 0;
-        if matches!(state.engine, EngineState::Drained | EngineState::Serving) {
+        if state.engine == EngineState::Serving {
             return;
         }
         if state.engine == EngineState::Degraded {
@@ -97,7 +108,7 @@ impl Health {
             tracing::info!(node, "the engine serves again: an inference succeeded");
         }
         state.engine = EngineState::Serving;
-        self.show(state.engine);
+        self.show(&state);
     }
 
     /// The canary failed.
@@ -112,7 +123,7 @@ impl Health {
         state.failures = state.failures.saturating_add(1);
         if state.engine == EngineState::Serving && state.failures >= degraded_after {
             state.engine = EngineState::Degraded;
-            self.show(state.engine);
+            self.show(&state);
             let failures = state.failures;
             drop(state);
             tracing::warn!(
@@ -131,14 +142,14 @@ impl Health {
     /// The gateway drains.
     pub fn drain(&self) {
         let mut state = self.lock();
-        state.engine = EngineState::Drained;
-        self.show(state.engine);
+        state.drains = true;
+        self.show(&state);
     }
 
     /// How long until the canary is next to ask, from `now`; `None` once the gateway drains.
     fn next_probe(&self, canary: &Canary, now: Instant) -> Option<Duration> {
         let state = self.lock();
-        let without_requests = match state.engine {
+        let without_requests = match state.shown() {
             EngineState::Drained => return None,
             EngineState::Warming => true,
             EngineState::Degraded => self.node.is_some(),
@@ -158,16 +169,27 @@ impl Health {
         self.lock().last_probe = Some(now);
     }
 
-    /// Exports the state and tells of its change: under the state's lock, so that a drain always wins.
-    fn show(&self, engine: EngineState) {
-        for (state, gauge) in self.series.state.iter().enumerate() {
-            gauge.set(i64::from(state == engine as usize));
+    /// Exports the state and tells of its change, under the state's lock.
+    fn show(&self, state: &State) {
+        for (label, gauge) in self.series.state.iter().enumerate() {
+            gauge.set(i64::from(label == state.shown() as usize));
         }
         self.changed.notify_waiters();
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl State {
+    /// The state as `GET /ready`, the metrics and `GET /nodes` give it.
+    fn shown(&self) -> EngineState {
+        if self.drains {
+            EngineState::Drained
+        } else {
+            self.engine
+        }
     }
 }
 
@@ -304,25 +326,26 @@ mod tests {
             health.failed(2, "slow");
         };
         let drain = || health.drain();
-        for (step, (change, state)) in [
+        for (step, (change, state, serves)) in [
             // Failing while warming keeps it warming: it never served.
-            (&fail as &dyn Fn(), Warming),
-            (&fail, Warming),
-            (&succeed, Serving),
+            (&fail as &dyn Fn(), Warming, false),
+            (&fail, Warming, false),
+            (&succeed, Serving, true),
             // Two failures in a row with nothing succeeding between degrade it; one success serves again.
-            (&fail, Serving),
-            (&succeed, Serving),
-            (&fail, Serving),
-            (&fail, Degraded),
-            (&succeed, Serving),
-            (&drain, Drained),
-            (&succeed, Drained),
+            (&fail, Serving, true),
+            (&succeed, Serving, true),
+            (&fail, Serving, true),
+            (&fail, Degraded, false),
+            // The drain hides what the engine does and changes nothing of it.
+            (&drain, Drained, false),
+            (&succeed, Drained, true),
         ]
         .into_iter()
         .enumerate()
         {
             change();
             assert_eq!(health.state(), state, "step {step}");
+            assert_eq!(health.serves(), serves, "step {step}");
             let shown = health.series.state.each_ref().map(Gauge::get);
             assert_eq!(shown.iter().sum::<i64>(), 1);
             assert_eq!(shown[state as usize], 1);

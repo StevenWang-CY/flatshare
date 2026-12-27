@@ -474,9 +474,11 @@ async fn a_placement_that_ends_during_a_reload_stays_ended() {
     let (a, b, unit, first) = two_nodes(&format!("max_calls = 1\n{UNBOUNDED}"), "").await;
     let [tcp, unix] = unit.targets();
     assert_placed(&unix, "call-1", "a").await;
-    // Two agents' requests, one on each node, outlast the reload on the predecessor.
-    let replies = [held(&tcp, "one"), held(&tcp, "two")];
+    // Two agents' requests, one on each node, outlast the reload on the predecessor. The second goes to b because the
+    // first is in flight on a.
+    let one = held(&tcp, "one");
     a.engine.await_requests(1).await;
+    let two = held(&tcp, "two");
     b.engine.await_requests(1).await;
     let second = unit.reload(&first).await;
     await_metric(&unix, PREDECESSORS, 2.0).await;
@@ -485,8 +487,45 @@ async fn a_placement_that_ends_during_a_reload_stays_ended() {
     await_metric(&unix, PREDECESSORS, 1.0).await;
     assert_placed(&unix, "call-2", "a").await;
     b.engine.release(1);
-    all_ok(replies).await;
+    all_ok([one, two]).await;
     first.exited().await;
+    second.stop().await;
+}
+
+/// The predecessor places a request that is still uploading at the handover after it has handed its placements over.
+#[tokio::test]
+async fn a_session_whose_first_request_uploads_during_a_reload_keeps_its_node() {
+    let (a, b, unit, first) = two_nodes(UNBOUNDED, "").await;
+    let [tcp, unix] = unit.targets();
+    let agent = async |session| {
+        let reply = chat(&tcp, &[AGENTS_AUTH, ("x-session-id", session)]).await;
+        assert_eq!(reply.status, 200);
+        (a.requests(), b.requests())
+    };
+    assert_eq!(agent("agent-0").await, (1, 0));
+    // The late request's head, and its body once it may go on.
+    let (go_on, may_go_on) = std::sync::mpsc::channel::<()>();
+    let body = std::iter::once_with(move || {
+        let _ = may_go_on.recv();
+        CHAT.into()
+    });
+    let framing = format!("X-Session-Id: late\r\nContent-Length: {}", CHAT.len());
+    let late = async { slow_chat(&tcp, AGENTS_KEY, &framing, body).await.0 };
+    let reload = async {
+        await_metric(&unix, &in_flight("background"), 1.0).await;
+        let second = unit.reload(&first).await;
+        await_metric(&unix, PREDECESSORS, 1.0).await;
+        drop(go_on);
+        second
+    };
+    let (reply, second) = tokio::join!(late, reload);
+    assert_eq!(reply.status, 200, "{:?}", reply.body);
+    first.exited().await;
+    // It ran on b, beside agent-0 on a. Placed anew once agent-0 is gone, it would go to a.
+    assert_eq!((a.requests(), b.requests()), (1, 1));
+    let gone = call(&tcp, "DELETE", "/v1/sessions/agent-0", &[AGENTS_AUTH], "").await;
+    assert_eq!(gone.json()["ended"], true, "{:?}", gone.body);
+    assert_eq!(agent("late").await, (1, 2));
     second.stop().await;
 }
 

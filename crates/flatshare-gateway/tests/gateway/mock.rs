@@ -413,6 +413,8 @@ async fn answer(State(engine): State<Arc<Engine>>, request: Request) -> Response
         return (status, [(CONTENT_TYPE, JSON)], error).into_response();
     }
     match engine.script.clone() {
+        // The canary asks for no stream.
+        Script::Stream { .. } if canary => ([(CONTENT_TYPE, JSON)], ONE_TOKEN).into_response(),
         Script::Json(json) => {
             if gated {
                 engine.pass_the_gate().await;

@@ -110,7 +110,7 @@ the engine's internal loopback ports are visible too. Tenants never share cached
 | Failure | What happens |
 |---|---|
 | The engine crashes | Open streams end with an error event within 11 ms, new requests are refused at once or go to the spare, and the engine is back after about 100 s |
-| The gateway restarts or is reloaded | New requests wait on the open socket and none is refused |
+| The gateway restarts or is reloaded | New connections wait on the open socket and none is refused |
 | A GPU node is lost | Each of its sessions is placed again by its next request |
 | A client reads slowly or leaves | The buffer fills, and then the engine's work is cancelled |
 | Another user's work holds the GPU | The node refuses to start |

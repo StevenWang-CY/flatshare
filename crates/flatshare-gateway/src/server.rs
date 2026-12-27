@@ -7,6 +7,7 @@ use std::io;
 use std::os::fd::{AsFd, OwnedFd};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::Router;
 use axum::serve::ListenerExt;
@@ -26,6 +27,10 @@ use crate::nodes::Closing;
 use crate::routes;
 use crate::state::{App, Engines, Shared};
 use crate::systemd::Inherited;
+
+/// How long a gateway that has stopped accepting goes on serving its connections before it closes the idle ones: the
+/// last ones it accepted have yet to send their request.
+const SETTLE: Duration = Duration::from_millis(100);
 
 /// A gateway with every listener bound.
 #[derive(Debug)]
@@ -97,12 +102,13 @@ impl Server {
             .collect()
     }
 
-    /// Serves until `shutdown` says how the gateway stopped, then accepts nothing more and lets the requests in flight
-    /// end, for up to the drain timeout; the background ones are cut `background_drain_s` into it.
+    /// Serves until `shutdown` says how the gateway stopped, then accepts nothing more and, after [`SETTLE`], lets the
+    /// requests in flight end, for up to the drain timeout; the background ones are cut `background_drain_s` into it.
     pub async fn run(self, shutdown: impl Future<Output = Stopped>) {
         self.log_start();
         let shared = &self.shared;
-        // Dropping `stop` tells every listener to shut down.
+        // Dropping `accept` ends the accepting, and dropping `stop` closes each connection as its request ends.
+        let (accept, accepting) = watch::channel(());
         let (stop, stopped) = watch::channel(());
         let mut serving = JoinSet::new();
         for (listener, listener_tenant) in self.listeners {
@@ -111,10 +117,8 @@ impl Server {
                 listener_tenant,
                 private: matches!(listener, Listener::Unix(..)),
             });
-            let mut stopped = stopped.clone();
-            let signal = async move {
-                let _ = stopped.changed().await;
-            };
+            let accepting = accepting.clone();
+            let stopped = dropped(stopped.clone());
             match listener {
                 Listener::Tcp(listener) => {
                     let listener = listener.tap_io(|stream| {
@@ -122,10 +126,10 @@ impl Server {
                             tracing::debug!(error = %err, "cannot set TCP_NODELAY");
                         }
                     });
-                    serving.spawn(serve(listener, router, signal));
+                    serving.spawn(serve(listener, accepting, router, stopped));
                 }
                 Listener::Unix(listener, _) => {
-                    serving.spawn(serve(listener, router, signal));
+                    serving.spawn(serve(listener, accepting, router, stopped));
                 }
             }
         }
@@ -141,6 +145,8 @@ impl Server {
             background_drain_s = grace.as_secs_f64(),
             "shutting down: no new connections; draining in-flight requests"
         );
+        drop(accept);
+        tokio::time::sleep(SETTLE).await;
         drop(stop);
         match how {
             Stopped::HandedOver => {
@@ -249,16 +255,50 @@ async fn bind_listeners(
 
 fn serve<L>(
     listener: L,
+    accepting: watch::Receiver<()>,
     router: Router,
-    signal: impl Future<Output = ()> + Send + 'static,
+    stopped: impl Future<Output = ()> + Send + 'static,
 ) -> impl Future<Output = io::Result<()>> + Send
 where
     L: axum::serve::Listener,
     L::Addr: std::fmt::Debug,
 {
+    let listener = Accepting {
+        listener,
+        accepting,
+    };
     axum::serve(listener, router)
-        .with_graceful_shutdown(signal)
+        .with_graceful_shutdown(stopped)
         .into_future()
+}
+
+/// Completes once the channel's sender is dropped.
+async fn dropped(mut channel: watch::Receiver<()>) {
+    let _ = channel.changed().await;
+}
+
+/// A listener that accepts until the sender of `accepting` is dropped. axum's own shutdown ends the accepting and
+/// closes the connections without a request in one step, and so those it has just accepted.
+struct Accepting<L> {
+    listener: L,
+    accepting: watch::Receiver<()>,
+}
+
+impl<L: axum::serve::Listener> axum::serve::Listener for Accepting<L> {
+    type Io = L::Io;
+    type Addr = L::Addr;
+
+    async fn accept(&mut self) -> (L::Io, L::Addr) {
+        tokio::select! {
+            biased;
+            () = dropped(self.accepting.clone()) => std::future::pending().await,
+            accepted = self.listener.accept() => accepted,
+        }
+    }
+
+    fn local_addr(&self) -> io::Result<L::Addr> {
+        self.listener.local_addr()
+    }
 }
 
 /// A gateway's metrics, read in process ([`Server::metrics`]).

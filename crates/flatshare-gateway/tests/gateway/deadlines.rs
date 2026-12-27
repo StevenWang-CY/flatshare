@@ -106,8 +106,12 @@ async fn a_slow_upload_gets_408_and_never_goes_upstream() {
     let mock = Mock::start(Script::Json("{}")).await;
     let gw = Gateway::start(&mock, "[classes.background]\nupload_timeout_s = 0.3").await;
     // Forty bytes announced, one every 100 ms.
-    let parts = vec![(Duration::from_millis(100), b"x".to_vec()); 40];
-    let (reply, after) = slow_chat(&gw, AGENTS_KEY, "Content-Length: 40", parts).await;
+    let parts = std::iter::repeat_with(|| {
+        std::thread::sleep(Duration::from_millis(100));
+        b"x".to_vec()
+    });
+    let framing = "Content-Length: 40";
+    let (reply, after) = slow_chat(&gw.tcp, AGENTS_KEY, framing, parts.take(40)).await;
     reply.error(408, "upload_timeout");
     assert_took(after, 300..2000);
     assert!(mock.requests().is_empty());

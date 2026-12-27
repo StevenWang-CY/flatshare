@@ -50,7 +50,7 @@ async fn a_request_past_a_bound_is_refused_before_its_body_is_read_and_the_other
         gw.await_metric(&in_flight("background"), 1.0).await;
         let key = auth.1.trim_start_matches("Bearer ");
         for framing in ["Content-Length: 100000", "Transfer-Encoding: chunked"] {
-            let (reply, after) = slow_chat(&gw, key, framing, Vec::new()).await;
+            let (reply, after) = slow_chat(&gw.tcp, key, framing, std::iter::empty()).await;
             reply.refusal(status, code);
             assert_eq!(reply.json()["error"]["type"], kind);
             assert!(after < Duration::from_secs(1), "refused after {after:?}");
@@ -86,15 +86,20 @@ async fn bodies_take_their_bytes_from_one_budget_as_they_arrive() {
     let bytes = "flatshare_gateway_buffered_body_bytes";
     gw.await_metric(bytes, 600.0).await;
     // A declared length the budget cannot hold is refused before a byte of it is read.
-    let (reply, _) = slow_chat(&gw, AGENTS_KEY, "Content-Length: 600", Vec::new()).await;
+    let framing = "Content-Length: 600";
+    let (reply, _) = slow_chat(&gw.tcp, AGENTS_KEY, framing, std::iter::empty()).await;
     reply.refusal(503, "body_budget_exhausted");
     // A chunked body takes its bytes as they come: 300 fit beside the 600 held, 300 more do not.
     let chunk = format!("{:x}\r\n{}\r\n", 300, "y".repeat(300)).into_bytes();
-    let pause = Duration::from_millis(200);
-    let parts = vec![(Duration::ZERO, chunk.clone()), (pause, chunk)];
-    let (reply, after) = slow_chat(&gw, AGENTS_KEY, "Transfer-Encoding: chunked", parts).await;
+    let pause = Duration::from_millis(100);
+    let parts = std::iter::repeat_with(move || {
+        std::thread::sleep(pause);
+        chunk.clone()
+    });
+    let framing = "Transfer-Encoding: chunked";
+    let (reply, after) = slow_chat(&gw.tcp, AGENTS_KEY, framing, parts.take(2)).await;
     reply.refusal(503, "body_budget_exhausted");
-    assert!(after >= pause, "after the second chunk");
+    assert!(after >= 2 * pause, "after the second chunk");
     gw.await_metric(bytes, 600.0).await;
     // The held request's bytes come back when it ends, and a body of the same size fits again.
     mock.release(1);

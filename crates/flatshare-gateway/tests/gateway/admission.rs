@@ -2,6 +2,8 @@
 //! preempt-resubmit. `lifecycle.rs` holds the lifecycle policy's, `intake.rs` the queues' bounds and `deadlines.rs`
 //! their deadlines.
 
+use http_body_util::BodyExt;
+
 use crate::common::*;
 
 type Headers = Vec<(&'static str, &'static str)>;
@@ -129,12 +131,17 @@ async fn an_untrusted_flood_of_sessions_leaves_the_trusted_tenants_usage() {
         key_digest("flood-key")
     );
     let (mock, gw, prompt) = reservation(&flood).await;
-    // An untrusted tenant names 4,096 sessions, one prompt_cache_key each, as many as the table holds.
+    // An untrusted tenant names 4,096 sessions, one prompt_cache_key each, as many as the table holds. They go over one
+    // connection: macOS has 16,384 ports, and a closed connection keeps its own for half a minute.
+    let (mut client, _connection) = connect(&gw.tcp).await.unwrap();
     for n in 0..4096 {
-        let request = format!(r#"{{"model":"qwen","prompt":"x","prompt_cache_key":"k-{n}"}}"#);
+        let body = format!(r#"{{"model":"qwen","prompt":"x","prompt_cache_key":"k-{n}"}}"#);
         let auth = ("authorization", "Bearer flood-key");
-        let reply = post(&gw.tcp, "/v1/completions", &[auth], &request).await;
-        assert_eq!(reply.status, 200);
+        let request = request("POST", "/v1/completions", &[auth], &body);
+        client.ready().await.unwrap();
+        let response = client.send_request(request).await.unwrap();
+        assert_eq!(response.status(), 200);
+        response.into_body().collect().await.unwrap();
     }
     gw.await_metric(&outcome("background", "completed"), 4097.0)
         .await;

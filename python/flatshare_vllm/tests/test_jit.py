@@ -17,7 +17,7 @@ jit = importlib.util.module_from_spec(_SPEC)
 sys.modules["flatshare_jit"] = jit  # a dataclass resolves its annotations through its module
 _SPEC.loader.exec_module(jit)
 
-# StepCost::frozen_box() (crates/flatshare-core/src/step.rs).
+# StepCost::rtx_5060_ti() (crates/flatshare-core/src/step.rs).
 BOX = jit.StepCost(
     step_ms=11.56, us_per_token=47.99, ns_per_pair=14.17, ns_per_context=429.3, mixed_ms=7.6
 )
