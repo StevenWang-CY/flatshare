@@ -7,7 +7,8 @@
 //!
 //! The channel is a Unix socket in a fresh directory of mode 700, whose path the successor finds in its environment
 //! ([`crate::handover`]). The predecessor writes one line of JSON, a [`Load`], for each change; the connection closing
-//! means that nothing is held. A successor of another build takes what it knows of a line, and the rest as nothing.
+//! means that nothing is held. A successor of another build takes what it knows of a line, and the rest as nothing. A
+//! gateway that hands over does not exit before it has written the line that closes it ([`told`]).
 
 use std::io;
 use std::os::unix::fs::DirBuilderExt;
@@ -60,8 +61,46 @@ impl Ledger {
     pub fn open(&self, wait: Duration) -> io::Result<PathBuf> {
         let channel = Channel::bind()?;
         let path = channel.path.clone();
-        tokio::spawn(serve(channel, self.0.clone(), wait));
+        let untold = Untold::new(&self.0);
+        tokio::spawn(serve(channel, self.0.clone(), wait, untold));
         Ok(path)
+    }
+}
+
+/// How long a gateway that hands over waits, before it exits, for its successor to be told.
+const TELL_WAIT: Duration = Duration::from_secs(2);
+
+/// Completes once every successor with a channel has been told that the gateway is closed, or is gone, within
+/// [`TELL_WAIT`]. An idle gateway has nothing else to wait for, and its successor would find no placements.
+pub(crate) async fn told(shared: &Shared) {
+    let mut untold = shared.untold.subscribe();
+    let told = untold.wait_for(|&successors| successors == 0);
+    if tokio::time::timeout(TELL_WAIT, told).await.is_err() {
+        tracing::warn!(
+            wait_s = TELL_WAIT.as_secs_f64(),
+            "the successor did not read the ledger in time; it takes over no placements"
+        );
+    }
+}
+
+/// A successor that has not been told yet that the gateway is closed, counted until this is dropped.
+#[derive(Debug)]
+struct Untold(Weak<Shared>);
+
+impl Untold {
+    fn new(shared: &Weak<Shared>) -> Self {
+        if let Some(shared) = shared.upgrade() {
+            shared.untold.send_modify(|successors| *successors += 1);
+        }
+        Self(shared.clone())
+    }
+}
+
+impl Drop for Untold {
+    fn drop(&mut self) {
+        if let Some(shared) = self.0.upgrade() {
+            shared.untold.send_modify(|successors| *successors -= 1);
+        }
     }
 }
 
@@ -104,7 +143,7 @@ impl Drop for Channel {
 
 /// Sends the successor that connects within `wait` a [`Load`] whenever what the gateway holds changes, until the
 /// successor goes or the gateway exits.
-async fn serve(channel: Channel, shared: Weak<Shared>, wait: Duration) {
+async fn serve(channel: Channel, shared: Weak<Shared>, wait: Duration, untold: Untold) {
     let accepted = tokio::time::timeout(wait, channel.listener.accept()).await;
     drop(channel);
     let Ok(Ok((stream, _))) = accepted else {
@@ -113,6 +152,7 @@ async fn serve(channel: Channel, shared: Weak<Shared>, wait: Duration) {
     let Some(changed) = shared.upgrade().map(|shared| Arc::clone(&shared.changed)) else {
         return;
     };
+    let mut untold = Some(untold);
     let mut sent: Option<Load> = None;
     let mut buf = [0; 64];
     loop {
@@ -128,6 +168,9 @@ async fn serve(channel: Channel, shared: Weak<Shared>, wait: Duration) {
             line.push(b'\n');
             if write_all(&stream, &line).await.is_err() {
                 return;
+            }
+            if load.closed {
+                drop(untold.take());
             }
             sent = Some(load);
         }

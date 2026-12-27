@@ -172,6 +172,7 @@ impl Server {
             tracing::warn!("drain timeout reached; stopping with requests in flight");
         }
         if how == Stopped::HandedOver {
+            ledger::told(shared).await;
             self.sockets.into_iter().for_each(SocketFile::keep);
         }
     }

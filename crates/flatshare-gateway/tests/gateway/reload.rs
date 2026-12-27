@@ -11,6 +11,8 @@ use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use command_fds::{CommandFdExt, FdMapping};
+use flatshare_gateway::handover::Stopped;
+use flatshare_gateway::{Inherited, Server};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use tokio::net::UnixDatagram;
@@ -447,6 +449,23 @@ async fn a_reload_keeps_every_sessions_node_and_the_nodes_call_slots() {
     end(&unix, "call-2").await;
     assert_placed(&unix, "call-4", "b").await;
     second.stop().await;
+}
+
+/// An idle gateway has no request to wait for, but its successor has yet to read the placements.
+#[tokio::test]
+async fn a_gateway_that_hands_over_ends_only_once_its_successor_is_told() {
+    let mock = Mock::start(Script::Json("{}")).await;
+    let bind = async || {
+        let config = config(&socket_path(), &upstream(&mock, ""));
+        Server::bind(config, Inherited::default()).await.unwrap()
+    };
+    let (gateway, successor) = (bind().await, bind().await);
+    let ledger = gateway.ledger().open(Duration::from_secs(5)).unwrap();
+    let ended = tokio::spawn(gateway.run(async { Stopped::HandedOver }));
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(!ended.is_finished());
+    soon(successor.follow(&ledger)).await.unwrap();
+    soon(ended).await.unwrap();
 }
 
 /// The predecessor tells its successor of every request that ends, not again of the placements it handed over.

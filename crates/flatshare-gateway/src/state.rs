@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use flatshare_proto::LifecycleEvent;
 use prometheus_client::registry::Registry;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 
 use crate::auth::{Tenant, Tenants};
 use crate::config::{Config, Upstreams};
@@ -34,6 +34,8 @@ pub(crate) struct Shared {
     pub admission: Option<Arc<Admission>>,
     /// Told of every change to what the intake and the admission point hold, for a successor's ledger.
     pub changed: Arc<Notify>,
+    /// How many successors with a channel to the ledger have yet to be told that the gateway is closed.
+    pub untold: watch::Sender<usize>,
     pub events: Events,
     pub drain: Drain,
     pub metrics: Arc<Metrics>,
@@ -75,6 +77,7 @@ impl Shared {
             intake: Arc::new(intake),
             admission,
             changed,
+            untold: watch::Sender::new(0),
             events: Events::new(config.event_dedup_capacity, config.event_dedup_ttl),
             drain: Drain::new(config.background_drain),
             metrics,
