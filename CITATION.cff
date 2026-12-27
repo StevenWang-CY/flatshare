@@ -12,8 +12,8 @@ abstract: >-
   first sentence, and serves the agents while their context is still cached.
   Beside the same number of sessions the 95th percentile is then 1.9 s, and the
   agents are served twice the tokens. The repository holds the scheduler for
-  vLLM 0.32 and 0.33, a gateway, a voice worker, a simulator, the deployment,
-  and the records of every measurement.
+  vLLM 0.32, 0.33 and 0.36, a gateway, a voice worker, a simulator, the
+  deployment, and the records of every measurement.
 authors:
   - family-names: Wang
     given-names: Chuyue

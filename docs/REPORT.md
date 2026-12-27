@@ -185,15 +185,16 @@ step takes 6.1 ms.
 
 ## 4. Implementation
 
-**The engine.** A stock vLLM, version 0.32 or 0.33, loads the scheduler with `--scheduler-cls`. A build step makes it by
-applying our patches to a copy of the installed one, so the installed package stays as released. The queue, late
-planning and the faster loads are a module beside it. The tests run vLLM's own scheduler on a CPU and hold the patched
-one to the same schedules whenever the switches are off. With them on, the patches add at most 1.5 ms to a scheduling
-call on a 2.1 GHz Xeon, against steps of 12 ms and more. The queue counts what is cached for at most two waiting
-requests a step, at 1 to 2.5 ms each, and keeps the last count of the others. It counts nothing while a call is present.
-The two rules of §3.1 and §3.2 are proposed to vLLM in two open pull requests [[9](#ref-9), [10](#ref-10)]. Two by
-others propose what the queue and the loads need from vLLM: one counts the CPU tier's hits [[11](#ref-11)], and one
-copies a step's own data without the copy engine, so that no load delays it [[12](#ref-12)].
+**The engine.** A stock vLLM, version 0.32, 0.33 or 0.36, loads the scheduler with `--scheduler-cls` ([how far 0.36 is
+tested](../python/flatshare_vllm/README.md#build-it)). A build step makes the scheduler by applying our patches to a
+copy of the installed one, so the installed package stays as released. The queue, late planning and the faster loads are
+a module beside it. The tests run vLLM's own scheduler on a CPU and hold the patched one to the same schedules whenever
+the switches are off. With them on, the patches add at most 1.5 ms to a scheduling call on a 2.1 GHz Xeon, against steps
+of 12 ms and more. The queue counts what is cached for at most two waiting requests a step, at 1 to 2.5 ms each, and
+keeps the last count of the others. It counts nothing while a call is present. The two rules of §3.1 and §3.2 are
+proposed to vLLM in two open pull requests [[9](#ref-9), [10](#ref-10)], and our patches are their revision of 9
+November 2026. Two by others propose what the queue and the loads need from vLLM: one counts the CPU tier's hits
+[[11](#ref-11)], and one copies a step's own data without the copy engine, so that no load delays it [[12](#ref-12)].
 
 **The gateway.** A Rust gateway with an OpenAI-compatible interface gives each client its class, bounds what each class
 may have in flight, and places calls and sessions on the GPUs. It adds 0.12 ms to a call's first token at the median.

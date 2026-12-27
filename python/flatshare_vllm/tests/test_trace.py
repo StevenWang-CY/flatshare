@@ -1,21 +1,21 @@
-"""make-room against the PRs, step for step, on vLLM 0.32.0's real scheduler, on CPU: the variant schedules as #65282
-and #65283 propose.
+"""make-room against its first two patches alone, step for step, on vLLM's real scheduler, on CPU: the variant schedules
+as the revision of #65282 and #65283 that it carries, that of 9 November 2026.
 
-The PRs' module is v0.32.0's scheduler with the PRs' two patches alone (src/flatshare_vllm/make-room), their three
-SchedulerConfig fields read from the variant's ``make_room`` keys; the variant's has its own patch on top. Both run the
-same request traces, and every step's scheduled tokens by request, preempted, new, cached and resumed requests and
-free blocks must be equal, in each switch set E2 ran (the reserve, which the PRs do not have, off), synchronous and
-asynchronous, at watermarks 0 and 0.07. Four workloads: the behavior suite's, KV pressure (make-room preempting under
-the budget cap, past two victims, with shared prefixes), random ones with shared prefixes, and random ones with a KV
-connector loading asynchronously, answering "not yet" and holding frees (the untried rule). One-line mutants of the
-PRs' module are the negative control: each must make a trace diverge.
+The PRs' module is vLLM's scheduler with these two patches (src/flatshare_vllm/make-room), their three SchedulerConfig
+fields read from the variant's ``make_room`` keys; the variant's has its own patch on top. Both run the same request
+traces, and every step's scheduled tokens by request, preempted, new, cached and resumed requests and free blocks must
+be equal, in each switch set E2 ran (the reserve, which the PRs do not have, off), synchronous and asynchronous, at
+watermarks 0 and 0.07. Four workloads: the behavior suite's, KV pressure (make-room preempting under the budget cap,
+past two victims, with shared prefixes), random ones with shared prefixes, and random ones with a KV connector loading
+asynchronously, answering "not yet" and holding frees (the untried rule). One-line mutants of the PRs' module are the
+negative control: each must make a trace diverge.
 
 ``TRACE_SEEDS`` sets the random workloads' seeds (20; a review's identity check ran 100). ``TRACE_REFERENCE``, a generated
 module's path, compares the variant with that module instead, the reserve and the variant's counters included: for
 example main's module against a branch's. A module from before #63351 bounded a step's held tokens by its budget (the
 old build.py's, which W5's records ran) counted each held chunk against the step's whole budget, so with two chunks
 held in a step it counts more held tokens, never fewer: against such a module, the variant's held tokens need only be
-at most its. The scheduler needs torch and vLLM 0.32.0's dependencies, so these run as tests/test_make_room.py does:
+at most its. The scheduler needs torch and vLLM's dependencies, so these run as tests/test_make_room.py does:
 ``make test-trace TORCH_PYTHON=...``.
 """
 

@@ -12,4 +12,4 @@
 - [ ] A new measurement has a record of its own under `benchmarks/results`.
 - [ ] A changed wire type or metric is regenerated (`make schema`, `make metrics`).
 - [ ] A changed number in a document cites the record, test or script it comes from.
-- [ ] A change to make-room's scheduler patches comes from #65282 or #65283, as `python/flatshare_vllm/README.md` describes.
+- [ ] A change to make-room's patches comes from the fork's branches of each vLLM release, as `python/flatshare_vllm/README.md` describes.

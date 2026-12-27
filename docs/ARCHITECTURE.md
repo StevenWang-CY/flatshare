@@ -23,8 +23,9 @@ Each decision has one home, the lowest place that can see what it needs:
 The engine is vLLM with a scheduler of Flatshare's. [`build.py`](../python/flatshare_vllm/src/flatshare_vllm/build.py)
 reads the installed vLLM's `scheduler.py`, applies two sets of patches to a copy, and writes a module that vLLM loads
 with `--scheduler-cls`. The installed package is never changed. The first set is the pair of pull requests proposed to
-vLLM, ported to 0.32 and 0.33. The second adds what has no upstream flag yet. The build fails if a patch no longer
-applies, so a new vLLM version cannot change the scheduler silently.
+vLLM, in their revision of 9 November 2026, ported to 0.32, 0.33 and 0.36 ([how far 0.36 is
+tested](../python/flatshare_vllm/README.md#build-it)). The second adds what has no upstream flag yet. The build fails if
+a patch no longer applies, so a new vLLM version cannot change the scheduler silently.
 
 One call of the scheduler plans one step. With Flatshare it goes through these decisions in order:
 
@@ -131,7 +132,7 @@ each case in the [runbook](../ops/RUNBOOK.md).
 
 `make check` runs the Rust and Python tests, the build of the scheduler against vLLM 0.32, the lints and the docs'
 checks, without a GPU. CI adds vLLM 0.33. `make test-make-room-ci` runs vLLM's own scheduler on a CPU: its behavior with
-each part on, and step for step the same schedules as the pull requests' patches. The gateway is tested against mock
+each part on, and step for step the same schedules as the first two patches alone. The gateway is tested against mock
 engines, and the deployment's tools against stand-in hosts. [CONTRIBUTING.md](../CONTRIBUTING.md) says how to run each.
 
 ## Decisions

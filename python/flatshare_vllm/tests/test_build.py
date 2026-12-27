@@ -3,7 +3,7 @@ VLLM_SRC (VLLM_REF names it: v0.32.0, or v0.33.0 or v0.36.0 for make-room's port
 as git applies them, the module compiles and is the patched scheduler and the stock AsyncScheduler, a source the patches
 do not match fails the build naming the hunk, a source checkout is the release whose patches apply to it, and the build
 refuses a vLLM no patches are written against. tests/test_make_room.py checks make-room's behavior on the real
-scheduler, and tests/test_trace.py that it schedules as the PRs do."""
+scheduler, and tests/test_trace.py that it schedules as the first two patches alone do."""
 
 import errno
 import hashlib

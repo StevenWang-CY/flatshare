@@ -76,7 +76,7 @@ test-make-room: $(VLLM_SRC) ## The scheduler's behavior, with TORCH_PYTHON
 	  tests/test_gateway_caps.py tests/test_serve.py tests/test_queue.py tests/test_copy.py
 
 TRACE_SEEDS ?= 20
-test-trace: $(VLLM_SRC) ## Its schedules against the pull requests', with TORCH_PYTHON
+test-trace: $(VLLM_SRC) ## Its schedules against the first two patches alone, with TORCH_PYTHON
 	@$(CPU_READY)
 	$(ON_CPU) TRACE_SEEDS=$(TRACE_SEEDS) $(TORCH_PYTHON) -m pytest -q -p no:cacheprovider tests/test_trace.py
 

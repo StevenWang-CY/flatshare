@@ -59,7 +59,9 @@ target/release/flatshare-gateway --config "$node/gateway.toml"
 
 `serve.py` builds the scheduler for the installed vLLM and starts it with [`engine.yaml`](engine.yaml). What follows the
 model are vLLM's own flags. `--additional-config.make_room.budget_cap_tokens 64` changes that one rule and keeps the
-others. `--backend cuda` before `"$node"`, or `mlx`, `rocm` or `xpu`, tries the GPU before the model is loaded.
+others. `--backend cuda` before `"$node"`, or `mlx`, `rocm` or `xpu`, tries the GPU before the model is loaded. An
+engine on vLLM 0.36 also needs `--block-size 16`, except on an Intel GPU
+([why](../../python/flatshare_vllm/README.md#build-it)).
 
 The first start takes a few minutes. Then ask as an agent would:
 

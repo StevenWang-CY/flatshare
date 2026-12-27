@@ -67,8 +67,8 @@ A fix in a pinned dependency ships as a Flatshare release that moves the pin. Li
 and the release tool, whose checks hold the box to it ([PRODUCTION.md](docs/PRODUCTION.md#releasing-a-change)):
 
 - **A fix on the pinned line**, such as a vLLM 0.32.x, needs make-room's patches to apply to the new version first.
-- **A fix only in a later line** needs make-room's patches rebased onto that line first, as `make-room/v0.33.0` holds
-  them for vLLM 0.33.0.
+- **A fix only in a later line** needs make-room's patches rebased onto that line first, as `make-room/v0.33.0` and
+  `make-room/v0.36.0` hold them for those releases.
   - `make compat-upstream` says whether they still apply
     ([the engine's upkeep](python/flatshare_vllm/README.md#one-source-for-the-change)).
   - The rebased engine must pass the same checks before a release moves to it.

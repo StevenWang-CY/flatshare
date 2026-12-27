@@ -7,7 +7,7 @@ engine. [ARCHITECTURE.md](../../docs/ARCHITECTURE.md#the-engine) says what each 
 ```text
 src/flatshare_vllm/
   build.py      writes the scheduler from the installed vLLM and the patches
-  make-room/    the patches, for vLLM 0.32.0 and, in v0.33.0/, for 0.33.0
+  make-room/    the patches, for vLLM 0.32.0 and, in v0.33.0/ and v0.36.0/, for those releases
   serve/        late planning, the agents' queue, the faster loads, and the class that starts them
   probes/       clients that measure an engine under pressure
   pr54530/      vLLM #54530 on 0.32.0, a configuration the evaluation compares with
@@ -27,6 +27,10 @@ on Metal. `flatshare_make_room_scheduler` is the patched scheduler alone, withou
 A patch must apply at its exact lines, or the build fails and names the hunk. Each supported release has patches of its
 own, and the build refuses a vLLM it has none for. Labels such as `+cpu`, `+xpu` and `+rocm100` count as their release.
 
+vLLM 0.36.0 is tested on the CPU and not yet run on a GPU. Start it with `--block-size 16`: its default block is 64
+tokens, and every measurement of Flatshare used 16. Leave its `--async-scheduling-depth` at 2, the default: with more,
+an engine with late planning does not start, and any other can preempt more agents than a call needs.
+
 Every part is off until `--additional-config` turns it on. The serving class writes the configuration in effect, with
 the hash of each module, to the file that `FLATSHARE_ENGINE_EFFECTIVE` names.
 
@@ -38,10 +42,15 @@ the hash of each module, to the file that `FLATSHARE_ENGINE_EFFECTIVE` names.
 | `63351.patch` | Held prefill | [#65283](https://github.com/vllm-project/vllm/pull/65283), first opened as #63351 |
 | `variant.patch` | Held decodes, kept prefixes, announced turns, blocks before reservations, a reserve for the calls, and the switches as keys of `--additional-config` | Only here |
 
-A change to the first two rules is made on the pull requests' branches, on the fork
-[StevenWang-CY/vllm](https://github.com/StevenWang-CY/vllm), and cherry-picked onto its branches of v0.32.0 and v0.33.0.
-`scripts/make-room-patches.sh CLONE` writes the patches from those, with `BASE=v0.33.0` for the second. The headers of
-the patches say where a release made the port differ.
+On every release the first two patches are the pull requests' revision of 9 November 2026, which `variant.patch` builds
+on. The pull requests have since been cut to a smaller form. Flatshare stays with the earlier one, so that every release
+has the same rules.
+
+The fork [StevenWang-CY/vllm](https://github.com/StevenWang-CY/vllm) has a branch for each patch on each release:
+`v0.36.0-priority-kv-preemption`, `v0.36.0-priority-prefill-hold` and `v0.36.0-flatshare-make-room`, and the same for
+v0.32.0 and v0.33.0. A change to a rule is made there, on every release. `scripts/make-room-patches.sh CLONE` writes the
+patches from the branches, with `BASE=v0.33.0` or `BASE=v0.36.0` for the later two. The headers of the patches say where
+a release made the port differ.
 
 Two open pull requests by others propose what the queue and the faster loads need from vLLM.
 [#74251](https://github.com/vllm-project/vllm/pull/74251) counts the CPU tier's hits, and
@@ -79,9 +88,9 @@ The [portable guide](../../deploy/portable/README.md#compare-two-settings) says 
 |---|---|
 | `make test-vllm` | The build against both the patches and `git apply`, late planning, the probes against a stand-in engine, the portable node. No torch |
 | `make test-make-room TORCH_PYTHON=PY` | Every rule, the queue, the copy and the gateway's reply caps on vLLM's own scheduler, on a CPU |
-| `make test-trace TORCH_PYTHON=PY` | The schedules against the pull requests', with mutants that must differ |
+| `make test-trace TORCH_PYTHON=PY` | The schedules against the first two patches alone, with mutants that must differ |
 | `make test-make-room-ci` | The last two in the pinned environment, on Linux x86-64 |
 | `make perf-make-room TORCH_PYTHON=PY` | What the patches cost a scheduling call, against the committed baseline |
 
-`VLLM_REF=v0.33.0` runs each on vLLM 0.33.0. The baseline holds for the CPU it names. On another, measure one first with
-`UPDATE=1 PERF_BASELINE=build/perf-baseline.json`, and check against that.
+`VLLM_REF=v0.33.0` or `VLLM_REF=v0.36.0` runs each on that release. The baseline holds for the CPU it names. On another,
+measure one first with `UPDATE=1 PERF_BASELINE=build/perf-baseline.json`, and check against that.

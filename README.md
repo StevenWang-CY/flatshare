@@ -68,9 +68,9 @@ form of the agents' queue, which the [technical report](docs/REPORT.md) compares
 3. **The agents' queue.** The request with the least left to compute goes first, which keeps cached sessions cached. A
    quarter of the work goes to whoever has waited longest, so no session starves.
 
-The scheduler loads into a stock vLLM 0.32 or 0.33 with `--scheduler-cls`. The first two rules are proposed upstream as
-[#65282](https://github.com/vllm-project/vllm/pull/65282) and
-[#65283](https://github.com/vllm-project/vllm/pull/65283).
+The scheduler loads into a stock vLLM 0.32, 0.33 or 0.36 with `--scheduler-cls` ([how far 0.36 is
+tested](python/flatshare_vllm/README.md#build-it)). The first two rules are proposed upstream as
+[#65282](https://github.com/vllm-project/vllm/pull/65282) and [#65283](https://github.com/vllm-project/vllm/pull/65283).
 
 ## Quick start
 
@@ -94,6 +94,8 @@ PYTHONPATH=~/flatshare-scheduler vllm serve Qwen/Qwen3-4B-Instruct-2507 \
   --additional-config.make_room.decode_hold_tokens 48 \
   --additional-config.flatshare_queue.oldest_share 0.25
 ```
+
+On vLLM 0.36 add `--block-size 16` ([why](python/flatshare_vllm/README.md#build-it)).
 
 Send `"priority": 0` with a call's requests and `"priority": 2` with background work. To see the difference, run the
 probe against vLLM with and without the scheduler. It fills the KV cache with long requests and times a voice turn:

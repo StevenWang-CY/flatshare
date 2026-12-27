@@ -2,6 +2,20 @@
 
 Newest first. Each version links to its release, which has its full notes and files.
 
+## Unreleased
+
+**vLLM 0.36.** The scheduler builds on vLLM 0.36.0 beside 0.32.0 and 0.33.0, with the same rules and switches. The
+package's guide says [how far it is tested there, and how to start it](python/flatshare_vllm/README.md#build-it). The
+service still runs 0.32.0.
+
+**Smaller changes**
+
+- On every release the patches are the revision of 9 November 2026 of vLLM #65282 and #65283, which have since taken a
+  smaller form ([more](python/flatshare_vllm/README.md#one-source-for-the-change)).
+- With `flatshare_copy.sm_load_programs` above 0, the engine refuses vLLM's `sync_load_budget_bytes`, whose loads would
+  stay on the copy engine. Set one of the two to 0.
+- `profile.py check-vllm` runs on vLLM 0.33.0 and later, where it stopped before.
+
 ## [v2.0](https://github.com/StevenWang-CY/flatshare/releases/tag/v2.0) (2026-12-27): a queue that holds as sessions are added
 
 **The agents' queue** gives a quarter of the prefill to the request that has waited longest, where it used to serve any

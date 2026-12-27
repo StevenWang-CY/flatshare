@@ -45,6 +45,9 @@ deploy/phastform/variant.sh use make-room --additional-config.make_room.budget_c
 
 The start fails on an unknown key or a wrong value. `take_reservations` and `decode_hold_tokens` need `budget_cap`.
 
+The flags are those of the pull requests' [revision of 9 November
+2026](../../../python/flatshare_vllm/README.md#one-source-for-the-change), which the patches here carry.
+
 ## The serving profile
 
 [`rtx-5060-ti-serve.toml`](../../profiles/rtx-5060-ti-serve.toml) states what the service runs, with the reason for each
