@@ -53,6 +53,8 @@ Python project.
 
 The voice can say it is running a command while approval is still pending. Check the
 [card](../../benchmarks/results/2026-12-29-local/web-en1-migration.png) and the command output.
+If you speak or type a new instruction, the agent's pending action card disappears. With
+`--local` even a progress question can do this. The agent can propose the action again.
 If the CLI stops, use the exact `--local --resume SESSION` from that talk with the same repository
 and node. Another talk in that repository could be the most recent one.
 

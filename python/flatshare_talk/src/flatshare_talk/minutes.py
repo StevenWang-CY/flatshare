@@ -18,6 +18,9 @@ from .line import Said
 LINES_TOLD = 40
 """The most that an agent is told at once. Beside a television that is on, there is more."""
 
+type Decision = str | tuple[str, ...]
+"""The model's message id, or the calls seen together when the SDK omits that id."""
+
 
 class Entry(NamedTuple):
     """Something that you have said."""
@@ -36,11 +39,11 @@ class Minutes:
         self._entries: list[Entry] = []
         self._known: dict[str, int] = {}
         """How many of them each agent knows."""
-        self._message: dict[str, str] = {}
+        self._message: dict[str, Decision] = {}
         """The model's message that each call is in."""
-        self._recent: set[str] = set()
+        self._recent: set[Decision] = set()
         """Model messages seen since your last direct message."""
-        self._older: set[tuple[str, str]] = set()
+        self._older: set[tuple[str, Decision]] = set()
         """Which agent's decisions predate something it was told."""
         self.until = 0.0
         """When you had said the last word of it all."""
@@ -60,11 +63,16 @@ class Minutes:
         self._entries.append(entry)
         self.until = max(self.until, entry.said.at)
 
-    def decided(self, calls: list[str], message: str) -> None:
+    def decided(self, calls: list[str], message: str | None) -> None:
         """A model has decided on these calls in one message."""
-        if message:
-            self._message.update(dict.fromkeys(calls, message))
-            self._recent.add(message)
+        if decision := message or tuple(calls):
+            self._message.update(dict.fromkeys(calls, decision))
+            self._recent.add(decision)
+
+    def begins(self, call: str) -> None:
+        """The hook may be the first we hear of a call."""
+        if call not in self._message:
+            self.decided([call], None)
 
     def news(self, agent: str = "", call: str = "") -> str:
         """What ``agent`` does not know yet. It is told now, at its call ``call``."""

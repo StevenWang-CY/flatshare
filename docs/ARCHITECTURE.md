@@ -96,6 +96,7 @@ and every shell command, even `cat`.
 |---|---|
 | You speak, or your turn has not been handed on yet | It waits, 20 s at most. After a mere "okay" it waits a second more, since people begin with one and think |
 | Your words are on their way to the agent | It is turned back while Claude Code has yet to acknowledge the message, for up to 20 s from sending it |
+| The agent already proposed it and the card is still open | A new message to the agent withdraws the action and its reminder. The agent can propose it again |
 | The voice answered you itself | In the default mode it is turned back once with the exchange. With `--local` the agent receives your message directly |
 | It is a subagent's, which gets no messages | It is turned back once, with all that was said since it began |
 | It waited for your permission, and you have clicked | It checks the floor again. A message sent during a speech wait turns back the agent's old action even if its receipt arrives first |
@@ -106,6 +107,11 @@ itself does not count. The [floor](../python/flatshare_talk/src/flatshare_talk/f
 message its own deadline because a hook can drop a message without reporting it. Once that deadline passes,
 the missing acknowledgement alone cannot hold up work. The agent can still misunderstand an instruction
 that did arrive. A permission check is the place to control whether a tool may run.
+
+The [minutes](../python/flatshare_talk/src/flatshare_talk/minutes.py) remember which actions the
+agent had already decided on when a message went out. A receipt cannot make an old decision current.
+Calls with the same model message ID share that decision even if they arrive separately. Without
+that ID the talk can group only calls it sees together. A tool hook alone identifies its own call.
 
 ### Local inference
 

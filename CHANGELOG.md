@@ -35,7 +35,8 @@ A test environment error blocked SQLite in the other run. A general request to f
 unattended rehearsal refuses a request for a click. Its summary records the first observed change to the
 shop database and any missing or empty sample separately, even if the rehearsal is interrupted. In an
 ordinary talk, a tool waiting for permission shares one 20-second speech allowance across both sides
-of the click. The page shows when the tool is still waiting for you to finish speaking.
+of the click. The page shows when the tool is still waiting for you to finish speaking. A new message to
+the agent withdraws its pending actions and their approval cards. The agent can propose them again.
 
 ## [v3.0](https://github.com/StevenWang-CY/flatshare/releases/tag/v3.0) (2026-12-29): talk with your coding agent while it works
 

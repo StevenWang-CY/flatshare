@@ -76,6 +76,20 @@ def test_a_direct_message_dates_the_decision_even_without_a_hook() -> None:
     assert minutes.older("", "b") and minutes.older("", "c")
 
 
+def test_a_message_without_an_id_still_groups_its_own_tools() -> None:
+    minutes = Minutes()
+    minutes.decided(["a", "b"], None)
+    minutes.told("", "a")
+    assert minutes.older("", "b")
+    minutes.decided(["c"], None)
+    assert not minutes.older("", "c")
+    minutes.words(words("Wait."))
+    minutes.begins("c")
+    assert minutes.older("", "c")
+    minutes.begins("d")
+    assert not minutes.older("", "d")
+
+
 def test_a_long_talk_is_not_told_whole() -> None:
     minutes = Minutes()
     for n in range(LINES_TOLD + 5):

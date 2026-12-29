@@ -116,14 +116,18 @@ class FakeClaude(Transport):
         return (await self.hook("SubagentStart", None, agent)).get("additionalContext", "")
 
     async def makes(
-        self, message: str, id: str, tool: str, *, agent: str = "", **given: Any
+        self, message: str | None, id: str, tool: str, *, agent: str = "", **given: Any
     ) -> dict[str, Any]:
         """A call in one of the model's messages. The message comes first, and then the hook asks."""
         use = {"type": "tool_use", "id": id, "name": tool, "input": given}
         self.emit(
             {
                 "type": "assistant",
-                "message": {"id": message, "model": "claude-test", "content": [use]},
+                "message": {
+                    **({"id": message} if message is not None else {}),
+                    "model": "claude-test",
+                    "content": [use],
+                },
                 "parent_tool_use_id": "its task" if agent else None,
             }
         )

@@ -299,6 +299,10 @@ class Agent:
         self._minutes.words(said)
         self._words[message] = words = self._sends(said, by)
         self._floor.sends(words)
+        # The CLI may leave a request open after it has read the new instruction.
+        for id, request in self._needs.items():
+            if not request.click.done() and self._obsolete(id):
+                request.click.set_result(False)
         note = self._asked.note(said, typed=by == "key")
         meant = [f"{said.text}\n({note} {AGAIN})" if note else said.text]
         if aside:
@@ -450,6 +454,7 @@ class Agent:
             "by": agent,
         }
         wait = Wait()
+        self._minutes.begins(id)
         self._open[id] = Call(step, wait)
         with self._deciding(id) as pending:
             why = await self._holds_up(agent, step, wait) if acts else ""
@@ -488,17 +493,17 @@ class Agent:
         if verdict is Verdict.BACK:
             self._minutes.told(agent, id)
             return TURNED_BACK
-        if self._obsolete(agent, id):
+        if self._obsolete(id):
             return TURNED_BACK
         if clicked is not None and self._minutes.until <= clicked:
             return ""
         news = self._minutes.news(agent, id)
         return RECONSIDER.format(said=news) if news else ""
 
-    def _obsolete(self, agent: str, id: str) -> bool:
+    def _obsolete(self, id: str) -> bool:
         """An older action cannot run, even if permission is still to come."""
         call = self._open.get(id)
-        return call is not None and call.step["acts"] and self._minutes.older(agent, id)
+        return call is not None and call.step["acts"] and self._minutes.older(call.step["by"], id)
 
     async def _starts(self, start: Any, *_: Any) -> dict[str, Any]:
         """A subagent starts. What you said while its task was written is not in the task."""
@@ -567,14 +572,16 @@ class Agent:
         agent, id = context.agent_id or "", context.tool_use_id or str(uuid.uuid4())
         with self._deciding(id) as call:
             # Every local request has a step. A late callback cannot revive a withdrawn one.
-            if (self._local and call is None) or self._obsolete(agent, id):
+            if (self._local and call is None) or self._obsolete(id):
                 self._back(id)
                 return PermissionResultDeny(message=TURNED_BACK)
-            if not await self._ask(id, tool, given):
+            allowed = await self._ask(id, tool, given)
+            if self._open.get(id) is not call or self._obsolete(id):
+                self._back(id)
+                return PermissionResultDeny(message=TURNED_BACK)
+            if not allowed:
                 self._back(id)
                 return PermissionResultDeny(message="The user does not allow this.")
-            if self._open.get(id) is not call:
-                return PermissionResultDeny(message=TURNED_BACK)
             return await self._approved(id, agent, call)
 
     async def _ask(self, id: str, tool: str, given: dict[str, Any]) -> bool:
@@ -590,7 +597,7 @@ class Agent:
                 title=self._title(tool, given),
                 detail=detail(given),
             )
-            allowed = await click  # what you say meanwhile has Claude Code withdraw the call
+            allowed = await click
             return allowed
         finally:
             del self._needs[id]
@@ -655,7 +662,7 @@ class Agent:
                         self._end(block.tool_use_id, ok=False)  # refused: no hook tells of it
             case AssistantMessage(content=blocks, message_id=id):
                 calls = [block.id for block in blocks if isinstance(block, ToolUseBlock)]
-                self._minutes.decided(calls, id or "")  # their hooks ask only after this
+                self._minutes.decided(calls, id)
                 if message.parent_tool_use_id:  # a subagent's
                     return
                 # A turn of its own accord too, when a command in the background has ended.

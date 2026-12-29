@@ -103,7 +103,8 @@ Its question is the one with which its turn ends, or its answer to you. What it 
 The question is open until a message of yours reaches the agent. The voice also keeps answers to itself, and then the
 agent says whether they have decided the question: a "no, leave it" has, and a "hold on, I want to look at it first" has
 not. That is noted in one place, and the page, the sheet and the news all go by it. A click covers the action that you
-had before your eyes. What you asked about it earlier costs no second click, and what you say afterwards holds it up.
+had before your eyes. If the voice kept your question to itself before the click, the card stays open.
+A new message to the agent withdraws its pending action. In local mode that can be a progress question too.
 
 *Cost:* a mere "yes" to a question that you have only read on the page does not count. You hear the question, and a
 "yes" to that does.

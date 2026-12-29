@@ -553,6 +553,28 @@ def test_whoever_asks_while_a_subagent_wants_a_click_hears_once_more_for_what(
     play(tmp_path, act)
 
 
+def test_new_words_withdraw_an_action_and_its_reminder_without_a_click(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(talk, "ASKED_S", 0.0)
+
+    async def act(s: Scene) -> None:
+        await s.type("Push it.")
+        assert await s.claude.before("a", "Bash", command="git push") == {}
+        asked = asyncio.create_task(s.claude.permit("a", "Bash", command="git push"))
+        await until(lambda: s.news)
+        assert "a" in s.talk.desk.needs and "a" in s.talk._waits
+        await s.type("Don't push yet.")
+        assert not s.talk.desk.needs and "a" not in s.talk._waits
+        assert not s.news and not s.talk.agent.preview("a")
+        assert (await asked)["behavior"] == "deny"
+        assert s.talk.desk.steps["a"].state == "back"
+        await s.wait(0.5)
+        assert not s.news
+
+    play(tmp_path, act)
+
+
 def test_what_you_ask_about_a_call_before_you_allow_it_costs_no_second_click(
     tmp_path: Path,
 ) -> None:

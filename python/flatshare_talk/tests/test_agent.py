@@ -414,8 +414,9 @@ def test_speech_after_a_click_turns_back_the_other_actions_of_the_message(
         await until(lambda: not s.floor.unread)
 
         if pending:
-            s.agent.clicked("b", True)
-            assert (await second)["behavior"] == "deny"
+            await until(second.done, within=1)
+            assert (await second)["message"] == module.TURNED_BACK
+            assert not s.agent.preview("b")
         else:
             late = await s.claude.makes("m1", "b", "Bash", command="git push")
             assert late["permissionDecision"] == "deny"
@@ -431,6 +432,50 @@ def test_speech_after_a_click_turns_back_the_other_actions_of_the_message(
         assert (await fresh)["behavior"] == "allow"
 
     play(tmp_path, act, local=True)
+
+
+@pytest.mark.parametrize("when", ["before the card", "on the card", "at the click"])
+def test_a_command_without_a_message_id_cannot_outlive_an_instruction(
+    tmp_path: Path, when: str
+) -> None:
+    async def act(s: Scene) -> None:
+        await s.works("Push.")
+        assert await s.claude.makes(None, "a", "Bash", command="git push") == {}
+        if when == "before the card":
+            await s.works(PUSH)
+        task = asyncio.create_task(s.claude.permit("a", "Bash", command="git push"))
+        await until(lambda: "a" in s.agent._needs or task.done())
+        if when != "before the card":
+            assert s.agent.preview("a") == "git push"
+            if when == "at the click":
+                s.agent.clicked("a", True)
+            await s.works(PUSH)
+        s.agent.clicked("a", True)  # even a click in flight cannot revive it
+        answer = await task
+        assert answer["behavior"] == "deny" and answer["message"] == module.TURNED_BACK
+        assert len(s.noted("agent.needs")) == int(when != "before the card")
+        assert not s.agent._needs and not s.agent._open
+
+    play(tmp_path, act, local=True)
+
+
+def test_new_words_leave_a_pending_read_and_a_subagents_request_alone(tmp_path: Path) -> None:
+    async def act(s: Scene) -> None:
+        await s.works("Look at the changes.")
+        await s.claude.starts("sub-1")
+        assert await s.claude.makes(None, "r", "Read", file_path="README.md") == {}
+        assert await s.claude.makes("sub", "s", "Bash", agent="sub-1", command="git diff") == {}
+        read = asyncio.create_task(s.claude.permit("r", "Read", file_path="README.md"))
+        sub = asyncio.create_task(s.claude.permit("s", "Bash", agent="sub-1", command="git diff"))
+        await until(lambda: len(s.agent._needs) == 2)
+        await s.works(PUSH)
+        assert set(s.agent._needs) == {"r", "s"}
+        s.agent.clicked("r", True)
+        s.agent.clicked("s", False)
+        assert (await read)["behavior"] == "allow"
+        assert (await sub)["message"] == "The user does not allow this."
+
+    play(tmp_path, act)
 
 
 def test_a_late_permission_request_does_not_show_an_obsolete_command(tmp_path: Path) -> None:
