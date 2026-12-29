@@ -85,6 +85,8 @@ class Printout:
     _ran: int = 0
     _total: int = 0
     _partial: str = ""
+    _reporting: bool = False
+    """pytest has moved from progress marks to its tracebacks or failure summary."""
     _skipped: int = 0
     _pending: tuple[int, int, int] = (0, 0, 0)
     """Passes, failures and other outcomes on the line a carriage return can still replace."""
@@ -132,7 +134,9 @@ class Printout:
             self._line(line)
         # A line of dots grows for minutes before it ends.
         tail = self._clean(self._partial)
-        if self.tests and (marks := _DOTS.match(tail)):
+        # A read can stop at the E of an exception or the F of FAILED.
+        prefix = self._reporting and tail in ("E", "F")
+        if self.tests and not prefix and (marks := _DOTS.match(tail)):
             self._pending = _counts(marks["marks"])
         if tail and len(self._partial) < 4096:
             self.last = tail
@@ -141,7 +145,11 @@ class Printout:
     @staticmethod
     def _clean(line: str) -> str:
         # What a carriage return overwrote was never meant to stay.
-        return _ESCAPE.sub("", line).rstrip("\r").rpartition("\r")[2].rstrip()
+        line = _ESCAPE.sub("", line).rstrip("\r").rpartition("\r")[2]
+        # pytest prefixes even a blank line in an exception with E and indentation.
+        if line.startswith("E ") and line[1:].isspace():
+            return ""
+        return line.rstrip()
 
     def _line(self, raw: str) -> None:
         line = self._clean(raw)
@@ -159,9 +167,13 @@ class Printout:
             self._percent = self._progress()
 
     def _count(self, line: str) -> None:
+        if line.startswith("==="):
+            self._reporting = line.strip(" =") in ("ERRORS", "FAILURES", "short test summary info")
         if total := _TOTAL.match(line):
+            self._reporting = False
             self._total += int((_SELECTED.search(line) or total)[1])
         if marks := _DOTS.match(line):
+            self._reporting = False
             run = self._run()
             passed, bad, skipped = _counts(marks["marks"])
             run.passed += passed
@@ -203,6 +215,7 @@ class Printout:
 
     def _says(self, how: str, many: int) -> None:
         """The runner says how many tests have passed, how many have failed, or how many errors."""
+        self._reporting = False
         run = self._run(how)
         if how == "pass":
             run.passed = many

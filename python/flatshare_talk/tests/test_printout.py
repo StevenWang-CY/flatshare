@@ -209,6 +209,26 @@ def test_a_quiet_unittest_run_reports_errors_while_its_line_grows() -> None:
     assert (out.passed, out.failed) == (3, 2)
 
 
+@pytest.mark.parametrize("blank", ["E       ", "\x1b[1m\x1b[31mE       \x1b[0m"])
+def test_a_blank_line_in_a_pytest_exception_is_not_another_failure(blank: str) -> None:
+    # pytest -qq has no final count to correct a mistake in the traceback.
+    report = (
+        f"====== FAILURES ======\nE       ValueError: x\n{blank}\nE       y\n"
+        "====== short test summary info ======\nFAILED a.py::test_blank - ValueError: x\n"
+    )
+    out = Printout()
+    out.feed("F   [100%]\n")
+    for piece in report:
+        out.feed(piece)
+        assert out.failed == 1
+    assert out.names == ["test_blank"]
+    out.feed("1 failed in 0.1s\n")
+    out.feed("E")
+    assert out.failed == 2
+    out.feed("E...\n")
+    assert (out.passed, out.failed) == (3, 3)
+
+
 def test_progress_tracks_an_unfinished_line_and_its_replacement() -> None:
     out = Printout()
     out.feed("collected 10 items\n.....")
