@@ -37,9 +37,14 @@ The lower panel shows how the line and the agent also share a scheduler when bot
 | Node | Runs or borrows the portable node for a local agent and gives speech priority there | [`node.py`](../python/flatshare_talk/src/flatshare_talk/node.py) |
 | Talk | Joins the parts. What becomes news, and which words are a mere "stop" or a mere "okay" | [`talk.py`](../python/flatshare_talk/src/flatshare_talk/talk.py), [`cues.py`](../python/flatshare_talk/src/flatshare_talk/cues.py) |
 
-Everything that happens is one stream of events, the [journal](../python/flatshare_talk/src/flatshare_talk/journal.py).
-The desk, the page and the measurements read it and nothing else. So the voice cannot say what the page does not show,
-and a talk's file proves what was said and done, and when.
+The desk and page follow the same [journal](../python/flatshare_talk/src/flatshare_talk/journal.py).
+The voice answers from the desk's account. It can still say a command is running while the page
+[waits for a click](../benchmarks/results/2026-12-29-local/README.md#on-the-page). Check the card
+and the command's output.
+
+If a journal write fails, live readers still get the event. Instructions and receipts still travel
+between the talk and Claude Code. A tool whose start, wait or permission decision cannot be recorded
+is turned back. The talk reports an incomplete journal and exits with an error when it ends.
 
 ### One exchange
 
@@ -93,8 +98,8 @@ and every shell command, even `cat`.
 | Your words are on their way to the agent | It is turned back while Claude Code has yet to acknowledge the message, for up to 20 s from sending it |
 | The voice answered you itself | In the default mode it is turned back once with the exchange. With `--local` the agent receives your message directly |
 | It is a subagent's, which gets no messages | It is turned back once, with all that was said since it began |
-| It waited for your permission, and you have clicked | It starts, unless you have said something since |
-| It already runs | It goes on, in the background if need be. A mere "stop" ends all that runs, there too. "Stop the tests" and "if one fails, stop" are for the agent to carry out |
+| It waited for your permission, and you have clicked | It checks the floor again. A message sent during a speech wait turns back the agent's old action even if its receipt arrives first |
+| It already runs | It can continue in the background. A bare "stop" interrupts the agent and asks Claude Code to stop its background tasks. A request can fail. Check the result. "Stop the tests" and "if one fails, stop" go to the agent |
 
 Time waiting for speech before and after a click comes out of the same 20 seconds. Time waiting for the click
 itself does not count. The [floor](../python/flatshare_talk/src/flatshare_talk/floor.py) gives each sent

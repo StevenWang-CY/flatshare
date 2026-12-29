@@ -72,17 +72,18 @@ answer the model can only pass your words on, and then, as after news, it is sil
 
 *Cost:* a model that would correct itself is not heard.
 
-### An action waits for your words, and reading does not
+### An action waits for your words
 
-A command that has started cannot be taken back, so the time to stop it is before. From your first syllable until the
-agent has read what you said, no action starts. Reading and searching go on, since nothing is lost by them. What the
-voice keeps to itself holds an action up too, for it may be wrong about whom your words were for.
+A running command may already have changed a file. The [floor](ARCHITECTURE.md#the-floor) checks an
+action before it starts and again after a click. A call to `Read`, `Glob` or `Grep` can pass the speech
+check. The shell can do more than its first word suggests, so even `cat` counts as an action. The agent
+also gets to reconsider words the voice answered itself, in case those words were meant for it.
 
-One order does not wait for the agent. A "stop" that comes first and names nothing ends all that runs, whatever the
-voice makes of it. Any other the agent carries out, such as "stop the tests", "if one fails, stop", or the "stop it"
-that answers its question.
+A bare "stop" interrupts the agent and asks Claude Code to stop its background tasks. Check that they
+ended. The model handles "stop the tests", "if one fails, stop" and a "stop it" that answers its question.
 
-*Cost:* the agent sometimes decides on an action twice. In a room that never falls silent an action waits for 20 s.
+*Cost.* The agent sometimes decides on an action twice. A call can wait up to 20 seconds for speech.
+A sent message can turn it back for up to 20 seconds more while Claude Code has yet to acknowledge it.
 
 ### A word counts for what its speaker knew
 
