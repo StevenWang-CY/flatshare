@@ -1,0 +1,65 @@
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[project]
+name = "flatshare-talk"
+version = "3.0.0"
+description = "Talk with a coding agent while it works: a full-duplex voice on your Mac"
+readme = "README.md"
+license = "Apache-2.0"
+# The repository's LICENSE, copied here: a wheel built from the sdist cannot reach the root.
+license-files = ["LICENSE"]
+authors = [{ name = "Chuyue Wang" }]
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "claude-agent-sdk>=0.2.205,<0.3",
+    "numpy>=1.26",
+    "onnxruntime>=1.18",
+    "silero-vad==6.2.1",
+    "starlette>=0.45",
+    "uvicorn>=0.34",
+    "websockets>=14",
+]
+
+[project.optional-dependencies]
+# What AmphionLive's runtime for a Mac needs (mac/install.sh there), without its live client.
+voice = [
+    "fastapi>=0.115",
+    "misaki[en,zh]>=0.9.4",
+    "mlx==0.32.5",
+    "mlx-audio==0.6.9",
+    "mlx-lm>=0.32.2,<0.33",
+    "num2words>=0.5.14",
+    "safetensors>=0.5",
+    "scipy>=1.13",
+    "soundfile>=0.13",
+    "spacy>=3.8",
+    # spaCy's plug-in still uses torch.jit.script, which later versions have dropped.
+    "torch>=2.8,<2.12",
+    "torchaudio>=2.8,<2.12",
+    "transformers>=5.14,<6",
+    "en-core-web-sm @ https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl",
+]
+test = ["pytest==9.1.1"]
+
+[tool.hatch.metadata]
+allow-direct-references = true
+
+[project.scripts]
+flatshare-talk = "flatshare_talk.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-p no:cacheprovider -m 'not integration'"
+markers = ["integration: starts the real voice (Apple silicon, with the models)"]
+
+[tool.uv]
+# The wheel carries a copy of Claude Code, 150 MB. The talk uses the one you have installed.
+no-binary-package = ["claude-agent-sdk"]
+
+# Its model is an ONNX file that needs no PyTorch. The voice extra brings PyTorch for AmphionLive's own use of it.
+[[tool.uv.dependency-metadata]]
+name = "silero-vad"
+version = "6.2.1"
+requires-dist = []

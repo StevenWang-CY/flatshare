@@ -1,0 +1,135 @@
+/* One meaning for each color, the same as in the project's figures: ink is you, green the voice, gray the agent's work,
+   blue what Flatshare does with your words, and red only what failed. */
+:root {
+  --page: #ffffff; --raised: #f6f7f8; --ink: #1f2328; --soft: #57606a; --dim: #878e98; --rule: #e4e7ea; --line: #d0d5da;
+  --you: #3d434b; --voice: #138159; --agent: #878e98; --agent-ink: #3d434b; --words: #2563c8; --bad: #c8342f;
+  --you-pale: #eef0f2; --voice-pale: #e3f1ea; --pale: #e6e9ec;
+  --sans: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Segoe UI', sans-serif;
+  --mono: ui-monospace, 'SF Mono', Menlo, 'PingFang SC', monospace;
+  --out: cubic-bezier(.23, 1, .32, 1);
+  color-scheme: light dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --page: #0d1117; --raised: #151a21; --ink: #e6edf3; --soft: #a3abb5; --dim: #8b939d; --rule: #20262d; --line: #353c45;
+    --you: #c3c9d0; --voice: #4fbf8b; --agent: #6b737d; --agent-ink: #c3c9d0; --words: #6ea5ff; --bad: #f47069;
+    --you-pale: #1b2027; --voice-pale: #142a21; --pale: #252b33;
+  }
+}
+
+* { box-sizing: border-box; margin: 0; }
+html, body { height: 100%; }
+body {
+  display: flex; flex-direction: column;
+  background: var(--page); color: var(--ink); font: 14px/21px var(--sans); -webkit-font-smoothing: antialiased;
+  text-autospace: normal; overflow-wrap: anywhere;
+}
+ol { list-style: none; padding: 0; }
+button, input { font: inherit; color: inherit; }
+button { border: 0; background: none; cursor: pointer; }
+:focus { outline: none; }
+:focus-visible { outline: 2px solid var(--words); outline-offset: 2px; }
+.grow { flex: 1 !important; }
+.num { font-variant-numeric: tabular-nums; }
+[hidden] { display: none !important; }
+
+header { display: flex; align-items: center; gap: 10px; height: 52px; padding: 0 20px; }
+header > * { flex: none; }
+h1 { font-size: 14px; font-weight: 600; letter-spacing: -.005em; }
+#who { flex: 0 1 auto; overflow: hidden; color: var(--dim); text-overflow: ellipsis; white-space: nowrap; }
+
+#lost { padding: 0 20px 12px; color: var(--bad); }
+
+#score { padding: 0 20px 14px; border-bottom: 1px solid var(--rule); }
+#score { display: grid; grid-template-columns: 52px minmax(0, 1fr); }
+#score ul { list-style: none; padding: 6px 0 0; color: var(--dim); font-size: 12px; }
+#score li { height: 30px; margin-bottom: 10px; line-height: 30px; }
+#score canvas { display: block; width: 100%; }
+
+main { flex: 1; display: grid; grid-template-columns: minmax(0, 1fr) clamp(320px, 36%, 560px); grid-template-rows: minmax(0, 1fr); min-height: 0; }
+#talk { overflow-y: auto; padding: 24px 20px; overscroll-behavior: contain; }
+#lines { display: flex; flex-direction: column; gap: 18px; max-width: 672px; }
+#lines li { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; /* as the score's */ font-size: 16px; line-height: 25px; }
+#lines b { font-size: 13px; font-weight: 500; }
+#lines .you b { color: var(--you); }
+#lines .voice b { color: var(--voice); }
+#lines small { grid-column: 2; color: var(--dim); font-size: 13px; line-height: 20px; }
+#lines button { grid-area: 1 / 3; align-self: start; height: 25px; padding: 0 0 0 16px; color: var(--dim); font-size: 13px; opacity: 0; transition: opacity .15s; }
+#lines li:hover button, #lines button:focus-visible { opacity: 1; }
+#lines button:hover { color: var(--ink); }
+
+#work { overflow-y: auto; padding: 24px 20px; border-left: 1px solid var(--rule); overscroll-behavior: contain; }
+#work h2 { margin: 28px 0 8px; color: var(--dim); font-size: 12px; font-weight: 500; line-height: 18px; }
+#work > :first-child h2, #now h2 { margin-top: 0; }
+
+.card { margin-bottom: 24px; padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--raised); }
+.card h2 { margin: 0 0 4px !important; }
+.card p { font-weight: 500; }
+.card pre { max-height: 132px; margin: 10px 0 14px; overflow: auto; font: 12px/18px var(--mono); color: var(--soft); white-space: pre-wrap; }
+.card div { display: flex; gap: 8px; }
+
+.run { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; }
+.run + .run { margin-top: 16px; }
+.run > p { font-size: 17px; font-weight: 500; line-height: 24px; letter-spacing: -.01em; }
+.run time { color: var(--dim); line-height: 24px; }
+.run progress { grid-column: 1 / -1; width: 100%; height: 4px; margin: 10px 0 6px; appearance: none; border: 0; border-radius: 2px; background: var(--pale); overflow: hidden; }
+.run progress::-webkit-progress-bar { background: var(--pale); }
+.run progress::-webkit-progress-value { background: var(--agent-ink); transition: width .4s var(--out); }
+.run small { grid-column: 1 / -1; color: var(--soft); font-size: 13px; line-height: 19px; }
+.run > code { grid-column: 1 / -1; overflow: hidden; color: var(--dim); font: 12px/19px var(--mono); text-overflow: ellipsis; white-space: nowrap; }
+.text { grid-column: 1 / -1; display: grid; gap: 10px; margin-top: 8px; color: var(--soft); line-height: 22px; white-space: pre-line; }
+.text h3 { margin-top: 4px; color: var(--ink); font-size: 14px; font-weight: 600; }
+.text b { color: var(--ink); font-weight: 500; }
+.text :is(ul, ol) { display: grid; gap: 6px; padding-left: 18px; list-style: disc; }
+.text ol { list-style: decimal; }
+.text li::marker { color: var(--dim); }
+:is(.text, .card p) code { font-family: var(--mono); font-size: 12.5px; }
+.text pre { overflow-x: auto; padding: 10px 12px; border-radius: 8px; background: var(--raised); font: 12px/18px var(--mono); }
+.idle { color: var(--dim); }
+.bad { color: var(--bad); }
+
+#steps small { flex: none; color: var(--dim); font-size: 12px; }
+#steps li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; color: var(--soft); }
+#steps span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#steps .bad { color: var(--bad); }
+#steps .back span { text-decoration: line-through; text-decoration-color: var(--dim); }
+
+footer { display: flex; align-items: center; gap: 10px; padding: 14px 20px 18px; border-top: 1px solid var(--rule); }
+#type { flex: 1; }
+#text { width: 100%; height: 36px; padding: 0 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--page); }
+#text::placeholder { color: var(--dim); }
+#text:focus { border-color: var(--words); outline: none; }
+.button, #mic, .quiet { height: 36px; padding: 0 14px; border-radius: 8px; font-weight: 500; white-space: nowrap; transition: background-color .15s, transform .12s var(--out); }
+.button:active, #mic:active, .quiet:active { transform: scale(.97); }
+.quiet { color: var(--soft); }
+.quiet:disabled { opacity: .4; }
+.strong, #mic { background: var(--ink); color: var(--page); }
+.plain { box-shadow: inset 0 0 0 1px var(--line); }
+#mic.muted { background: var(--raised); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line); }
+@media (hover: hover) and (pointer: fine) {
+  .quiet:hover, .plain:hover { background: var(--raised); }
+}
+@media (hover: none) { #lines button { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* The small window that stays on top has the score, the present step and the microphone. */
+.small #score { padding: 10px 16px; }
+.small :is(#yours, #now) { padding: 0 16px; }
+.small :is(.card, .run):first-child { margin-top: 16px; }
+.small #mic { align-self: start; margin: auto 16px 16px; }
+
+/* Before the talk: one thing to do. */
+#welcome { flex: 1; display: grid; place-content: center; justify-items: center; gap: 14px; padding: 24px; text-align: center; }
+#welcome p { max-width: 420px; font-size: 20px; line-height: 30px; letter-spacing: -.01em; text-wrap: balance; }
+#welcome small { max-width: 420px; color: var(--dim); font-size: 13px; line-height: 20px; text-wrap: balance; }
+#welcome button { height: 44px; margin: 10px 0 2px; padding: 0 22px; border-radius: 10px; font-size: 15px; }
+body[data-state=closed] :is(#lost, #score, main, footer, #float) { display: none; }
+body:not([data-state=closed]) > #welcome { display: none; }
+
+@media (max-width: 760px) {
+  main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto; align-content: start; overflow-y: auto; }
+  #work { order: -1; border-left: 0; border-bottom: 1px solid var(--rule); }
+  #work, #talk { overflow: visible; padding: 20px 16px; }
+  header, #score, footer { padding-left: 16px; padding-right: 16px; }
+  #stop { padding: 0 6px; }
+}

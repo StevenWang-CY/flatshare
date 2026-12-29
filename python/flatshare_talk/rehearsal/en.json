@@ -1,0 +1,11 @@
+{
+  "language": "en",
+  "voice": "Samantha",
+  "lines": [
+    { "say": "Run the tests and fix whatever fails.", "after": "talk.open", "wait": 1 },
+    { "say": "How's it going?", "after": "step.print", "where": { "failed": 2 }, "wait": 5 },
+    { "say": "Don't touch the database yet.", "after": "step.stop", "wait": 0.5 },
+    { "say": "Okay, you can run the migration now.", "after": "agent.done", "where": { "more": false }, "wait": 5 },
+    { "after": "agent.done", "where": { "more": false }, "wait": 12 }
+  ]
+}

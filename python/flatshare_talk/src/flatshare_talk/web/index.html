@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Flatshare</title>
+<link rel="icon" href="web/mark.svg">
+<link rel="stylesheet" href="web/page.css">
+<script type="module" src="web/page.js"></script>
+</head>
+<body data-state="closed">
+<header>
+  <img src="web/mark.svg" width="20" height="20" alt="">
+  <h1 id="repo"></h1>
+  <p id="who"></p>
+  <span class="grow"></span>
+  <button id="language" class="quiet"></button>
+  <button id="float" class="quiet" hidden></button>
+</header>
+<p id="lost" role="alert" hidden></p>
+<section id="score"><ul></ul><canvas aria-hidden="true"></canvas></section>
+<main>
+  <section id="talk"><ol id="lines" aria-live="polite"></ol></section>
+  <section id="work"><div id="yours"></div><div id="now"></div><div id="before"></div></section>
+</main>
+<footer>
+  <button id="mic"></button>
+  <form id="type"><input id="text" autocomplete="off"></form>
+  <button id="stop" class="quiet"></button>
+</footer>
+<section id="welcome"><p></p><button class="button strong"></button><small></small></section>
+</body>
+</html>

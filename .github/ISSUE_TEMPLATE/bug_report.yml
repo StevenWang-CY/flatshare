@@ -12,6 +12,7 @@ body:
     attributes:
       label: Component
       options:
+        - The talk (python/flatshare_talk)
         - flatshare-gateway
         - The make-room variant (python/flatshare_vllm)
         - flatshare-sim
@@ -27,7 +28,7 @@ body:
     attributes:
       label: Version or commit
       description: The release, or `git describe --always` of your checkout.
-      placeholder: v2.0
+      placeholder: v3.0
     validations:
       required: true
   - type: textarea
@@ -57,15 +58,18 @@ body:
     attributes:
       label: Environment
       description: >-
-        OS and CPU; the GPU, driver and CUDA if one is involved; the vLLM, Python and Rust versions; how it is deployed
-        (the box's hosts, a hardware profile, single-host mode, or none).
+        For the talk: the Mac's chip and memory, macOS, the browser, and `claude --version`. For the service: OS and CPU;
+        the GPU, driver and CUDA if one is involved; the vLLM, Python and Rust versions; how it is deployed (the box's
+        hosts, a hardware profile, single-host mode, or none).
     validations:
       required: false
   - type: textarea
     id: logs
     attributes:
       label: Logs
-      description: The relevant lines of the unit's journal, the gateway's log or the test's output.
+      description: >-
+        The relevant lines of the unit's journal, the gateway's log or the test's output. A talk's file in
+        `~/.flatshare/talks` holds what you and the agent said: copy only the lines around the moment.
       render: text
     validations:
       required: false

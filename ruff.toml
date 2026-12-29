@@ -7,6 +7,8 @@ per-file-target-version = { "deploy/bin/*" = "py310" }
 [lint]
 select = ["E", "F", "W", "I", "B", "UP", "SIM", "RUF"]
 ignore = ["E501"]
+# Chinese punctuation, and the marks that test runners print.
+allowed-confusables = ["：", "，", "；", "？", "！", "（", "）", "×", "❯", "ℹ"]
 
 [lint.isort]
-known-first-party = ["flatshare_bench", "flatshare_stats", "flatshare_vllm", "flatshare_voice"]
+known-first-party = ["flatshare_bench", "flatshare_talk", "flatshare_stats", "flatshare_vllm", "flatshare_voice"]

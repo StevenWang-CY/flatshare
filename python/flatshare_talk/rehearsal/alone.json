@@ -1,0 +1,8 @@
+{
+  "language": "en",
+  "voice": "Samantha",
+  "lines": [
+    { "say": "Run the tests and fix whatever fails.", "after": "talk.open", "wait": 1 },
+    { "after": "agent.done", "where": { "more": false }, "wait": 12 }
+  ]
+}

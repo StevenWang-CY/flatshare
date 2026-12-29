@@ -5,8 +5,8 @@ Contributions are under the project's [Apache-2.0](LICENSE) licence, and everyon
 
 ## Build and test
 
-You need Rust 1.98, which `rust-toolchain.toml` pins, [uv](https://docs.astral.sh/uv/), Python 3.12, git and GNU Make
-3.81 or newer. Nothing here needs a GPU. `make help` lists every target.
+You need Rust 1.98, which `rust-toolchain.toml` pins, [uv](https://docs.astral.sh/uv/), Python 3.12, Node 22 for the
+talk's page, git and GNU Make 3.81 or newer. Nothing here needs a GPU. `make help` lists every target.
 
 | Command | What it does |
 |---|---|
@@ -25,10 +25,12 @@ own, with CPU torch 2.13 for vLLM 0.32.0 or 2.14 for the other two.
 
 CI runs `make check`, and `make test-make-room-ci` for vLLM 0.32.0 and 0.33.0, on Ubuntu. It also checks the install
 plans of the portable node for CUDA, ROCm and Intel, and loads the scheduler and the speech service on macOS. It has no
-GPU: the
-[portable guide](deploy/portable/README.md#compare-two-settings) says how to check one, and the
+GPU: the [portable guide](deploy/portable/README.md#compare-two-settings) says how to check one, and the
 [runbook](ops/RUNBOOK.md) how to deploy the reference hosts. The tests marked `integration` need a LiveKit server on
 Linux.
+
+A change to the talk needs a [rehearsal](python/flatshare_talk/README.md#rehearse) too, on a Mac: only there do the real
+voice model and the real Claude Code meet.
 
 ## Changes
 

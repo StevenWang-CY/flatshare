@@ -1,0 +1,248 @@
+"""How far a command is, by what it prints."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from flatshare_talk.printout import Growing, Printout
+
+RUNS = {
+    "pytest -v": (
+        "collected 8 items\n\n"
+        "tests/test_api.py::test_get PASSED      [ 12%]\n"
+        "tests/test_api.py::test_put PASSED      [ 25%]\n"
+        "tests/test_orders.py::Orders::test_discount[a/b] FAILED [ 37%]\n",
+        (37, 2, 1, ["test_discount[a/b]"]),
+    ),
+    "pytest": (
+        "tests/test_api.py ......                 [ 40%]\ntests/test_orders.py ..F.    [ 66%]\n",
+        (66, 9, 1, ["test_orders.py"]),
+    ),
+    "pytest -q": ("....................F.........   [ 72%]\n", (72, 29, 1, [])),
+    "cargo test": (
+        "running 4 tests\ntest gateway::tests::drains ... ok\ntest sim::replays ... FAILED\n",
+        (50, 1, 1, ["replays"]),
+    ),
+    "go test -v": (
+        "=== RUN   TestGet\n--- PASS: TestGet (0.00s)\n=== RUN   TestPut\n--- FAIL: TestPut (0.01s)\n",
+        (None, 1, 1, ["TestPut"]),
+    ),
+    "vitest": (
+        " ✓ src/cart.test.ts (12 tests) 31ms\n   × applies the discount 6ms\n",
+        (None, 1, 1, ["applies the discount"]),
+    ),
+    "jest": (
+        "FAIL src/orders.test.ts\n  ✓ adds a line (2 ms)\n  ✕ rounds and/or cuts (4 ms)\n",
+        (None, 1, 1, ["rounds and/or cuts"]),
+    ),
+    "unittest -v": (
+        "test_total (tests.test_orders.Orders.test_total) ... ERROR\n"
+        "test_price_00 (tests.test_prices.Prices.test_price_00) ... ok\n"
+        "ERROR: test_total (tests.test_orders.Orders.test_total)\n",
+        (None, 1, 1, ["test_total"]),
+    ),
+    "a build": ("[ 41/120] Compiling orders.c\n", (34, 0, 0, [])),
+    "a download": ("model.bin:  63.4% of 2.1 GB\n", (63, 0, 0, [])),
+}
+"""What has been printed when somebody asks: how far it is, how many tests have passed, how many have
+failed, and which."""
+
+PYTEST = """\
+============================= test session starts ==============================
+collected 8 items
+
+tests/test_cart.py ...FF                                                 [ 62%]
+tests/test_user.py ..F                                                   [100%]
+
+=========================== short test summary info ============================
+FAILED tests/test_cart.py::Cart::test_tax - AssertionError: 1 != 2
+FAILED tests/test_cart.py::Cart::test_total - AssertionError: 1 != 2
+FAILED tests/test_user.py::test_c - assert 1 == 2
+========================= 3 failed, 5 passed in 0.01s ==========================
+"""
+PYTEST_Q = """\
+...FF..F                                                                 [100%]
+=========================== short test summary info ============================
+FAILED tests/test_cart.py::Cart::test_tax - AssertionError: 1 != 2
+FAILED tests/test_cart.py::Cart::test_total - AssertionError: 1 != 2
+FAILED tests/test_user.py::test_c - assert 1 == 2
+3 failed, 5 passed in 0.00s
+"""
+UNITTEST = """\
+...FF
+======================================================================
+FAIL: test_tax (tests.test_cart.Cart.test_tax)
+----------------------------------------------------------------------
+AssertionError: 1 != 2
+
+======================================================================
+FAIL: test_total (tests.test_cart.Cart.test_total)
+----------------------------------------------------------------------
+AssertionError: 1 != 2
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.000s
+
+FAILED (failures=2)
+"""
+UNITTEST_V = """\
+test_add (tests.test_cart.Cart.test_add) ... ok
+test_drop (tests.test_cart.Cart.test_drop) ... ok
+test_sum (tests.test_cart.Cart.test_sum) ... ok
+test_tax (tests.test_cart.Cart.test_tax) ... FAIL
+test_total (tests.test_cart.Cart.test_total) ... FAIL
+
+======================================================================
+FAIL: test_tax (tests.test_cart.Cart.test_tax)
+----------------------------------------------------------------------
+AssertionError: 1 != 2
+
+----------------------------------------------------------------------
+Ran 5 tests in 0.000s
+
+FAILED (failures=2)
+"""
+MOCHA = """\
+
+  Cart
+    ✔ adds an item
+    ✔ drops an item
+    1) applies the discount
+    ✔ sums it up
+
+
+  3 passing (3ms)
+  1 failing
+
+  1) Cart
+       applies the discount:
+"""
+VITEST = """\
+
+ RUN  v4.1.11 /r
+
+ ❯ src/orders.test.ts (8 tests | 1 failed) 4ms
+   × applies the discount 2ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/orders.test.ts > applies the discount
+AssertionError: expected 1 to be 2 // Object.is equality
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+ Test Files  1 failed | 1 passed (2)
+      Tests  1 failed | 19 passed (20)
+   Start at  16:00:33
+"""
+"""Version 4 names no test that has passed when a program reads it."""
+NODE = """\
+✔ adds an item (0.471833ms)
+✔ drops an item (0.059875ms)
+✖ applies the discount (0.506584ms)
+✔ sums it up (0.04475ms)
+ℹ tests 4
+ℹ suites 0
+ℹ pass 3
+ℹ fail 1
+ℹ cancelled 0
+
+✖ failing tests:
+
+test at test/cart.test.mjs:5:1
+✖ applies the discount (0.506584ms)
+"""
+WHOLE = {
+    "pytest": (PYTEST, (100, 5, 3, ["test_tax", "test_total", "test_c"])),
+    "pytest -q": (PYTEST_Q, (100, 5, 3, ["test_tax", "test_total", "test_c"])),
+    "unittest": (UNITTEST, (None, 3, 2, ["test_tax", "test_total"])),
+    "unittest -v": (UNITTEST_V, (None, 3, 2, ["test_tax", "test_total"])),
+    "its last lines alone": ("\n-----\nRan 5 tests in 20.104s\n\nOK\n", (None, 5, 0, [])),
+    "mocha": (MOCHA, (None, 3, 1, [])),
+    "vitest": (VITEST, (100, 19, 1, ["applies the discount"])),
+    "node --test": (NODE, (None, 3, 1, ["applies the discount"])),
+    "and its last lines alone": ("ℹ pass 3\nℹ fail 1\nℹ cancelled 0\n", (None, 3, 1, [])),
+    "one twice in a command": ("3 passed in 0.1s\n2 passed in 0.1s\n", (None, 5, 0, [])),
+    "two in one command": (
+        PYTEST + VITEST,
+        (100, 24, 4, ["test_tax", "test_total", "test_c", "applies the discount"]),
+    ),
+}
+"""And when it has ended. A failure is named twice then, and mostly the runner says how many it were."""
+
+
+@pytest.mark.parametrize(
+    ("text", "counts"),
+    [*RUNS.values(), *WHOLE.values()],
+    ids=[*RUNS, *(f"{run}, to its end" for run in WHOLE)],
+)
+def test_a_run_is_read_line_by_line(text: str, counts: tuple) -> None:
+    whole, pieces = Printout(), Printout()
+    whole.feed(text)
+    for i in range(0, len(text), 7):  # it arrives in pieces that end anywhere
+        pieces.feed(text[i : i + 7])
+    for out in (whole, pieces):
+        assert (out.percent, out.passed, out.failed, out.names) == counts
+
+
+def test_what_is_no_test_run_counts_none() -> None:
+    built = "✓ 3 modules transformed.\nrendering chunks...\n✓ built in 32ms\n"
+    out = Printout(tests=False)
+    out.feed(built)
+    assert (out.passed, out.last) == (0, "✓ built in 32ms")
+
+
+def test_the_last_line_is_what_a_terminal_would_show() -> None:
+    out = Printout()
+    out.feed("\x1b[32mCompiling\x1b[0m orders\n")
+    assert out.last == "Compiling orders"
+    out.feed("10 of 40\r20 of 40\r30 of 40")
+    assert out.last == "30 of 40"
+    out.feed("\n==========\n")
+    assert out.last == "30 of 40"
+
+
+def test_it_says_whether_anything_new_was_printed() -> None:
+    out = Printout()
+    assert out.feed("....  [ 10%]\n")
+    assert not out.feed("")
+    assert not out.feed("\n")
+
+
+def test_a_file_that_grows_is_read_to_its_end_though_it_is_deleted(tmp_path: Path) -> None:
+    text = "test_总价 (tests.A.test_总价) ... ok\ntest_折扣 (tests.A.test_折扣) ... FAIL".encode()
+    path = tmp_path / "t1.output"
+    with path.open("wb") as file:
+        file.write(text[:6])  # in the middle of a character
+        file.flush()
+        growing = Growing(path, tests=True)
+        assert growing.reads() and growing.out.passed == 0
+        assert not growing.reads(), "there is nothing new"
+        path.unlink()
+        file.write(text[6:])
+    out = growing.ends()
+    assert (out.passed, out.failed, out.names) == (1, 1, ["test_折扣"])
+
+
+@pytest.mark.parametrize(
+    ("how", "counts"),
+    [
+        ("OK (expected failures=1)", (20, 0)),
+        ("OK (skipped=2, expected failures=1)", (18, 0)),
+        ("FAILED (failures=1, errors=2, expected failures=1)", (17, 3)),
+        ("FAILED (failures=1, unexpected successes=1)", (19, 1)),
+    ],
+)
+def test_a_failure_that_unittest_expects_is_none(how: str, counts: tuple) -> None:
+    out = Printout()
+    out.feed(f"Ran 20 tests in 0.1s\n\n{how}\n")
+    assert (out.passed, out.failed) == counts and out.said
+
+
+def test_many_failures_are_counted_and_the_first_are_named() -> None:
+    out = Printout()
+    out.feed("".join(f"FAILED tests/a.py::test_{i}\n" for i in range(40)))
+    assert out.failed == 40
+    assert out.names == [f"test_{i}" for i in range(5)]

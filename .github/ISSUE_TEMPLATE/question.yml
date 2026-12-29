@@ -1,5 +1,5 @@
 name: Question
-description: Ask about the measurements, the scheduler change, or running Flatshare.
+description: Ask about the talk, the service, the scheduler change or the measurements.
 labels: ["question"]
 body:
   - type: markdown
@@ -23,6 +23,6 @@ body:
     id: version
     attributes:
       label: Version or commit
-      placeholder: v2.0
+      placeholder: v3.0
     validations:
       required: false

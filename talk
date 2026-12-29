@@ -1,0 +1,14 @@
+#!/bin/sh
+# Talk with Claude Code while it works: ./talk [REPOSITORY] [--language zh] (./talk --help)
+#
+# The first start installs what it needs beside its code and downloads the voice model. Nothing outside this
+# repository, ~/.cache and ~/.flatshare is touched.
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+[ "$(uname -sm)" = "Darwin arm64" ] || { echo "The voice model runs on a Mac with Apple silicon." >&2; exit 1; }
+command -v uv >/dev/null || { echo "Install uv first: https://docs.astral.sh/uv/getting-started/installation" >&2; exit 1; }
+package=$here/python/flatshare_talk talk=$package/.venv/bin/flatshare-talk
+[ -x "$talk" ] && quiet=--quiet || quiet=
+# Not with `uv run`: the agent would inherit its environment, and take Flatshare's Python for the repository's.
+env -u VIRTUAL_ENV -u UV_PROJECT_ENVIRONMENT uv sync --project "$package" --frozen --no-dev --extra voice --inexact $quiet
+exec "$talk" "$@"
