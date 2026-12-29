@@ -1,0 +1,10 @@
+ok  Samantha progress   starts [-0.72] sound -0.4  Running the tests now, a couple of them are failing.  -> -
+ok  Samantha progress2  starts [-1.35, 0.89] sound -1.11  The tests ran, two of them failed, so I'm fixing | The tests ran, two failed, so I'm fixing those now.  -> -
+ok  Samantha which      starts [-0.9, 0.94] sound -0.66  The tests ran, two of them failed, the total and the | The two failures are test_total and test_discount, the rest pass.  -> -
+NO  Samantha nodb       starts [-1.44, 1.68] sound -1.12  Running the tests now, about a third of them passed. | Two tests failed, the total and the discount ones, I'm fixing them.  -> -
+NO  Samantha config     starts [-3.21, 1.67] sound -2.89  Running the tests now, about a third of them passed. | Tests ran, two of them failed, the total and discount ones. Fixing them now.  -> -
+NO  Samantha stop       starts [-0.96] sound -0.64  Running the tests now, a couple of them are failing.  -> -
+NO  Samantha okdb       starts [-2.25, 1.75] sound -1.93  Running the tests now, about a third of them passed. | Tests ran, two of them failed, the total and discount ones. Fixing them now.  -> -
+ok  Samantha small      starts [-1.43, 1.69] sound -1.11  Running the tests now, about a third of them passed. | Tests are running, about a third passed, two failed.  -> -
+ok  Samantha mm         starts [-0.38] sound -0.14  The tests ran, two of them failed, the total and the discount ones.  -> -
+right 5/9; frame ms p50 32 p95 99 max 694; peak 4.9 GiB

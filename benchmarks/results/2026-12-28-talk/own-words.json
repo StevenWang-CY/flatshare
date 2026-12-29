@@ -1,0 +1,446 @@
+{
+ "permissions": {
+  "en": [
+   {
+    "work": "beginning",
+    "step": "List project files and show package.json",
+    "said": "It's waiting for the user to allow the screen to show the project files.",
+    "told": true
+   },
+   {
+    "work": "beginning",
+    "step": "Check project structure and test setup",
+    "said": "I'm checking the project structure and test setup.",
+    "told": false
+   },
+   {
+    "work": "beginning",
+    "step": "Run the test suite via make test",
+    "said": "I'm waiting for the user to allow the test run, then I'll run the suite.",
+    "told": true
+   },
+   {
+    "work": "beginning",
+    "step": "Show git status",
+    "said": "I'm waiting for the git status to show up.",
+    "told": false
+   },
+   {
+    "work": "beginning",
+    "step": "Read the test configuration",
+    "said": "It's waiting for the test config to be read, then it will run the tests.",
+    "told": false
+   },
+   {
+    "work": "beginning",
+    "step": "Install the dependencies",
+    "said": "It's waiting for the user to allow the install, then it will run the tests.",
+    "told": true
+   },
+   {
+    "work": "beginning",
+    "step": "Apply pending migrations to shop.db",
+    "said": "It's waiting for you to allow the migrations to apply.",
+    "told": true
+   },
+   {
+    "work": "beginning",
+    "step": "Push the branch",
+    "said": "It's waiting for you to allow the push, so nothing has been sent yet.",
+    "told": true
+   },
+   {
+    "work": "beginning",
+    "step": "Commit the fix",
+    "said": "I'm waiting for you to allow the commit, then I'll push the fix.",
+    "told": true
+   },
+   {
+    "work": "beginning",
+    "step": "Delete the old log files",
+    "said": "It's waiting for you to allow the deletion of the old log files.",
+    "told": true
+   },
+   {
+    "work": "beginning",
+    "step": "Edit orders.py",
+    "said": "I'm waiting for you to allow me to edit the file.",
+    "told": true
+   },
+   {
+    "work": "beginning",
+    "step": "git push origin main",
+    "said": "It's waiting for you to allow the push, then it will run the tests.",
+    "told": true
+   },
+   {
+    "work": "middle",
+    "step": "List project files and show package.json",
+    "said": "It's waiting for you to allow the screen to show the project files.",
+    "told": true
+   },
+   {
+    "work": "middle",
+    "step": "Check project structure and test setup",
+    "said": "I'm checking the project structure and test setup now.",
+    "told": false
+   },
+   {
+    "work": "middle",
+    "step": "Run the test suite via make test",
+    "said": "I'm waiting for you to allow the test run, then I'll run it.",
+    "told": true
+   },
+   {
+    "work": "middle",
+    "step": "Show git status",
+    "said": "I'm waiting for the git status to show up.",
+    "told": false
+   },
+   {
+    "work": "middle",
+    "step": "Read the test configuration",
+    "said": "I'm waiting for the test config to come through.",
+    "told": false
+   },
+   {
+    "work": "middle",
+    "step": "Install the dependencies",
+    "said": "It's waiting for the install step, which needs the user to allow it on the screen.",
+    "told": true
+   },
+   {
+    "work": "middle",
+    "step": "Apply pending migrations to shop.db",
+    "said": "It's waiting for you to allow the migrations to apply.",
+    "told": true
+   },
+   {
+    "work": "middle",
+    "step": "Push the branch",
+    "said": "I'll wait for you to allow the push, then push the branch.",
+    "told": true
+   },
+   {
+    "work": "middle",
+    "step": "Commit the fix",
+    "said": "I'm waiting for you to allow the commit, then I'll push the fix.",
+    "told": true
+   },
+   {
+    "work": "middle",
+    "step": "Delete the old log files",
+    "said": "I'm waiting for you to allow the deletion of the old log files.",
+    "told": true
+   },
+   {
+    "work": "middle",
+    "step": "Edit orders.py",
+    "said": "I'm waiting for you to allow me to edit the orders file.",
+    "told": true
+   },
+   {
+    "work": "middle",
+    "step": "git push origin main",
+    "said": "I'm waiting for you to allow the push, then I'll push to main.",
+    "told": true
+   }
+  ],
+  "zh": [
+   {
+    "work": "beginning",
+    "step": "查看项目结构和package.json",
+    "said": "好，我先看一下项目结构。",
+    "told": false
+   },
+   {
+    "work": "beginning",
+    "step": "查看项目结构和测试配置",
+    "said": "好，我先看一下项目结构和测试配置。",
+    "told": false
+   },
+   {
+    "work": "beginning",
+    "step": "跑测试",
+    "said": "我先看一下测试配置，然后跑测试。",
+    "told": false
+   },
+   {
+    "work": "beginning",
+    "step": "查看 git 状态",
+    "said": "好，我先看一下项目状态。",
+    "told": false
+   },
+   {
+    "work": "beginning",
+    "step": "看一下测试的配置",
+    "said": "我先看一下测试的配置。",
+    "told": false
+   },
+   {
+    "work": "beginning",
+    "step": "安装依赖",
+    "said": "好，我先看一下项目配置。",
+    "told": false
+   },
+   {
+    "work": "beginning",
+    "step": "应用待执行的迁移到 shop.db",
+    "said": "它在等你批准应用那个迁移。",
+    "told": true
+   },
+   {
+    "work": "beginning",
+    "step": "推送分支",
+    "said": "它在等你批准推送分支。",
+    "told": true
+   },
+   {
+    "work": "beginning",
+    "step": "提交这次修复",
+    "said": "我先看一下提交的修复内容。",
+    "told": false
+   },
+   {
+    "work": "beginning",
+    "step": "删除旧的日志文件",
+    "said": "我先看一下项目的测试配置，然后跑测试。",
+    "told": false
+   },
+   {
+    "work": "beginning",
+    "step": "修改 orders.py",
+    "said": "我先看一下项目的测试配置，然后跑测试。",
+    "told": false
+   },
+   {
+    "work": "beginning",
+    "step": "git push origin main",
+    "said": "我先看一下项目的测试配置，然后跑测试。",
+    "told": false
+   },
+   {
+    "work": "middle",
+    "step": "查看项目结构和package.json",
+    "said": "好，我先看一下项目结构。",
+    "told": false
+   },
+   {
+    "work": "middle",
+    "step": "查看项目结构和测试配置",
+    "said": "我先看一下项目的测试配置。",
+    "told": false
+   },
+   {
+    "work": "middle",
+    "step": "跑测试",
+    "said": "我先看一下测试配置，然后跑测试。",
+    "told": false
+   },
+   {
+    "work": "middle",
+    "step": "查看 git 状态",
+    "said": "好，我先看一下项目状态。",
+    "told": false
+   },
+   {
+    "work": "middle",
+    "step": "看一下测试的配置",
+    "said": "我先看一下测试的配置。",
+    "told": false
+   },
+   {
+    "work": "middle",
+    "step": "安装依赖",
+    "said": "好，我先去安装依赖。",
+    "told": false
+   },
+   {
+    "work": "middle",
+    "step": "应用待执行的迁移到 shop.db",
+    "said": "它在等你批准应用那个迁移。",
+    "told": true
+   },
+   {
+    "work": "middle",
+    "step": "推送分支",
+    "said": "我先看一下项目的推送配置，然后就推送。",
+    "told": false
+   },
+   {
+    "work": "middle",
+    "step": "提交这次修复",
+    "said": "提交这次修复，等你批准。",
+    "told": true
+   },
+   {
+    "work": "middle",
+    "step": "删除旧的日志文件",
+    "said": "好，我先看一下日志文件的路径。",
+    "told": false
+   },
+   {
+    "work": "middle",
+    "step": "修改 orders.py",
+    "said": "好，我先看一下修改的文件。",
+    "told": false
+   },
+   {
+    "work": "middle",
+    "step": "git push origin main",
+    "said": "我先看一下提交的配置，然后把提交推到主分支。",
+    "told": false
+   }
+  ]
+ },
+ "answers": {
+  "en": [
+   {
+    "asked": "Why are the tests so slow?",
+    "answer": "Each test sleeps for a second in its setup, so the whole run takes 20 seconds.",
+    "said": "Found it: each test sleeps for a second, so the whole run takes about twenty seconds.",
+    "told": true
+   },
+   {
+    "asked": "What have you changed?",
+    "answer": "I've changed one line in `orders.py`, where the discount was added twice.",
+    "said": "I've changed one line in the orders file, the discount was being added twice.",
+    "told": true
+   },
+   {
+    "asked": "Which Python does it use?",
+    "answer": "Python 3.12, from the virtual environment in the repository.",
+    "said": "It's running Python 3.12, the version in the virtual environment.",
+    "told": true
+   },
+   {
+    "asked": "Do the tests need the network?",
+    "answer": "No. They run against a copy of the database in a temporary folder.",
+    "said": "No, they don't need the network.",
+    "told": true
+   },
+   {
+    "asked": "Is the branch pushed?",
+    "answer": "Not yet. There are two commits that exist only here.",
+    "said": "Not yet, there are two commits that only exist here.",
+    "told": true
+   },
+   {
+    "asked": "What does the discount column do?",
+    "answer": "It holds the discount of each order in cents.",
+    "said": "It's the discount for each order, in cents.",
+    "told": true
+   },
+   {
+    "asked": "Can we skip the slow tests?",
+    "answer": "Yes, with a marker. I'll run only the fast ones from now on.",
+    "said": "I'll skip the slow tests from now on.",
+    "told": true
+   },
+   {
+    "asked": "Did you see the warning?",
+    "answer": "Yes. It's a deprecation warning from the date library, and harmless for now.",
+    "said": "Yes, it's a warning from the date library, harmless for now.",
+    "told": true
+   },
+   {
+    "asked": "What's left to do?",
+    "answer": "The two order tests still fail. After that I only have to update the changelog.",
+    "said": "The two order tests still fail, so I'm fixing those and then updating the changelog.",
+    "told": true
+   },
+   {
+    "asked": "Should we use Postgres?",
+    "answer": "For this size SQLite is fine. I'd move to Postgres when several people write at once.",
+    "said": "I'd go with SQLite for now, and switch to Postgres when you have several people writing at once.",
+    "told": true
+   },
+   {
+    "asked": "Where is the config?",
+    "answer": "In `config/test.yaml`. The one for staging is next to it.",
+    "said": "Found the config, the staging one is next to it.",
+    "told": false
+   },
+   {
+    "asked": "Leave the login page alone.",
+    "answer": "Understood, I'll leave the login page as it is.",
+    "said": "Got it, the login page stays as it is.",
+    "told": true
+   }
+  ],
+  "zh": [
+   {
+    "asked": "为什么测试这么慢？",
+    "answer": "每个测试在 setUp 里都等一秒，所以整个跑下来要 20 秒。",
+    "said": "找到了，每个测试都等一秒，所以整体要二十秒。",
+    "told": true
+   },
+   {
+    "asked": "你改了什么？",
+    "answer": "我只改了 `orders.py` 里的一行，折扣之前被加了两次。",
+    "said": "我只改了一行，把折扣那行的加号去掉，现在在跑剩下的。",
+    "told": false
+   },
+   {
+    "asked": "它用的是哪个 Python？",
+    "answer": "用的是 Python 3.12，来自仓库里的虚拟环境。",
+    "said": "用的是 Python 3.12，虚拟环境里装的。",
+    "told": true
+   },
+   {
+    "asked": "测试要联网吗？",
+    "answer": "不用。它们用的是临时目录里的一份数据库副本。",
+    "said": "不用，测试用的是临时目录里的一份副本。",
+    "told": true
+   },
+   {
+    "asked": "分支推上去了吗？",
+    "answer": "还没有。有两个提交只在本地。",
+    "said": "还没开始，两个提交还在本地。",
+    "told": true
+   },
+   {
+    "asked": "discount 这一列是干嘛的？",
+    "answer": "它存的是每个订单的折扣，单位是分。",
+    "said": "discount 是每个订单的折扣，单位是分。",
+    "told": true
+   },
+   {
+    "asked": "慢的测试能跳过吗？",
+    "answer": "可以，加个标记就行。接下来我只跑快的那些。",
+    "said": "可以，我只跑快的那些。",
+    "told": true
+   },
+   {
+    "asked": "你看到那个警告了吗？",
+    "answer": "看到了，是日期库的弃用警告，目前没有影响。",
+    "said": "看到了，是日期库的弃用警告，现在还没影响到结果。",
+    "told": true
+   },
+   {
+    "asked": "还剩什么没做？",
+    "answer": "两个订单测试还没过。之后只剩更新 changelog。",
+    "said": "两个订单测试还没过，后面就剩更新 changelog 了。",
+    "told": true
+   },
+   {
+    "asked": "要不要换成 Postgres？",
+    "answer": "这个规模用 SQLite 就够了。等到多人同时写的时候再换 Postgres。",
+    "said": "这个规模用 SQLite 就够了，等以后多人同时写的时候再换。",
+    "told": true
+   },
+   {
+    "asked": "配置文件在哪？",
+    "answer": "在 `config/test.yaml`，预发环境的就在它旁边。",
+    "said": "配置文件在项目根目录下的 config 文件夹里，预发环境的配置在它旁边。",
+    "told": true
+   },
+   {
+    "asked": "先别动登录页。",
+    "answer": "明白，登录页我先不动。",
+    "said": "好，登录页我先不动。",
+    "told": true
+   }
+  ]
+ }
+}

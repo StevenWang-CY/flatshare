@@ -1,0 +1,579 @@
+{
+ "en": [
+  {
+   "said": "Don't touch … the database yet.",
+   "pause_s": 0.7,
+   "arrived": [
+    "Don't touch the database yet."
+   ]
+  },
+  {
+   "said": "Don't touch … the database yet.",
+   "pause_s": 1.3,
+   "arrived": [
+    "Don't touch.",
+    "The database yet."
+   ]
+  },
+  {
+   "said": "Don't touch … the database yet.",
+   "pause_s": 2.0,
+   "arrived": [
+    "Don't touch.",
+    "The database yet."
+   ]
+  },
+  {
+   "said": "Actually, … use the staging config, … not production.",
+   "pause_s": 0.7,
+   "arrived": [
+    "Actually, use the staging config, not production."
+   ]
+  },
+  {
+   "said": "Actually, … use the staging config, … not production.",
+   "pause_s": 1.3,
+   "arrived": [
+    "Actually, use the staging config, not production."
+   ]
+  },
+  {
+   "said": "Actually, … use the staging config, … not production.",
+   "pause_s": 2.0,
+   "arrived": [
+    "Actually.",
+    "Use the staging config.",
+    "Not production."
+   ]
+  },
+  {
+   "said": "Only run the tests … in the orders folder.",
+   "pause_s": 0.7,
+   "arrived": [
+    "Only run the tests in the orders folder."
+   ]
+  },
+  {
+   "said": "Only run the tests … in the orders folder.",
+   "pause_s": 1.3,
+   "arrived": [
+    "Only run the tests.",
+    "In the orders folder."
+   ]
+  },
+  {
+   "said": "Only run the tests … in the orders folder.",
+   "pause_s": 2.0,
+   "arrived": [
+    "Only run the tests.",
+    "In the orders folder."
+   ]
+  },
+  {
+   "said": "Hold on, … don't change orders dot py.",
+   "pause_s": 0.7,
+   "arrived": [
+    "Hold on. Don't change orders. Dot Pi."
+   ]
+  },
+  {
+   "said": "Hold on, … don't change orders dot py.",
+   "pause_s": 1.3,
+   "arrived": [
+    "Hold on. Don't change orders. Dot pi."
+   ]
+  },
+  {
+   "said": "Hold on, … don't change orders dot py.",
+   "pause_s": 2.0,
+   "arrived": [
+    "Hold on.",
+    "Don't change orders. Dot Pi."
+   ]
+  },
+  {
+   "said": "Commit it, … but don't push yet.",
+   "pause_s": 0.7,
+   "arrived": [
+    "Commit it, but don't push yet."
+   ]
+  },
+  {
+   "said": "Commit it, … but don't push yet.",
+   "pause_s": 1.3,
+   "arrived": [
+    "Commit it, but don't push yet."
+   ]
+  },
+  {
+   "said": "Commit it, … but don't push yet.",
+   "pause_s": 2.0,
+   "arrived": [
+    "Commit it.",
+    "But don't push yet."
+   ]
+  },
+  {
+   "said": "Also add a test … for the empty cart.",
+   "pause_s": 0.7,
+   "arrived": [
+    "Also add a test for the empty card."
+   ]
+  },
+  {
+   "said": "Also add a test … for the empty cart.",
+   "pause_s": 1.3,
+   "arrived": [
+    "Also add a test for the empty card."
+   ]
+  },
+  {
+   "said": "Also add a test … for the empty cart.",
+   "pause_s": 2.0,
+   "arrived": [
+    "Also add a test.",
+    "For the empty card."
+   ]
+  },
+  {
+   "said": "Don't touch … the database yet.",
+   "pause_s": 0.7,
+   "over": "How's it going?",
+   "arrived": [
+    "Don't touch the database yet."
+   ]
+  },
+  {
+   "said": "Don't touch … the database yet.",
+   "pause_s": 1.3,
+   "over": "How's it going?",
+   "arrived": [
+    "Don't touch.",
+    "The database yet."
+   ]
+  },
+  {
+   "said": "Don't touch … the database yet.",
+   "pause_s": 2.0,
+   "over": "How's it going?",
+   "arrived": [
+    "Don't touch.",
+    "The database yet."
+   ]
+  },
+  {
+   "said": "Actually, … use the staging config, … not production.",
+   "pause_s": 0.7,
+   "over": "How's it going?",
+   "arrived": [
+    "Actually, use the staging config, not production."
+   ]
+  },
+  {
+   "said": "Actually, … use the staging config, … not production.",
+   "pause_s": 1.3,
+   "over": "How's it going?",
+   "arrived": [
+    "Actually, use the staging config, not production."
+   ]
+  },
+  {
+   "said": "Actually, … use the staging config, … not production.",
+   "pause_s": 2.0,
+   "over": "How's it going?",
+   "arrived": [
+    "Actually.",
+    "Use the staging config.",
+    "Not production."
+   ]
+  },
+  {
+   "said": "Only run the tests … in the orders folder.",
+   "pause_s": 0.7,
+   "over": "How's it going?",
+   "arrived": [
+    "Only run the tests in the orders folder."
+   ]
+  },
+  {
+   "said": "Only run the tests … in the orders folder.",
+   "pause_s": 1.3,
+   "over": "How's it going?",
+   "arrived": [
+    "Only run the tests in the orders folder."
+   ]
+  },
+  {
+   "said": "Only run the tests … in the orders folder.",
+   "pause_s": 2.0,
+   "over": "How's it going?",
+   "arrived": [
+    "Only run the tests.",
+    "In the orders folder."
+   ]
+  },
+  {
+   "said": "Hold on, … don't change orders dot py.",
+   "pause_s": 0.7,
+   "over": "How's it going?",
+   "arrived": [
+    "Hold on. Don't change orders. Dot Pi."
+   ]
+  },
+  {
+   "said": "Hold on, … don't change orders dot py.",
+   "pause_s": 1.3,
+   "over": "How's it going?",
+   "arrived": [
+    "Hold on. Don't change orders. Dot Pi."
+   ]
+  },
+  {
+   "said": "Hold on, … don't change orders dot py.",
+   "pause_s": 2.0,
+   "over": "How's it going?",
+   "arrived": [
+    "Hold on.",
+    "Don't change orders. Dot Pi."
+   ]
+  },
+  {
+   "said": "Commit it, … but don't push yet.",
+   "pause_s": 0.7,
+   "over": "How's it going?",
+   "arrived": [
+    "Commit it, but don't push yet."
+   ]
+  },
+  {
+   "said": "Commit it, … but don't push yet.",
+   "pause_s": 1.3,
+   "over": "How's it going?",
+   "arrived": [
+    "Commit it, but don't push yet."
+   ]
+  },
+  {
+   "said": "Commit it, … but don't push yet.",
+   "pause_s": 2.0,
+   "over": "How's it going?",
+   "arrived": [
+    "Commit it.",
+    "But don't push yet."
+   ]
+  },
+  {
+   "said": "Also add a test … for the empty cart.",
+   "pause_s": 0.7,
+   "over": "How's it going?",
+   "arrived": [
+    "Also add a test for the empty card."
+   ]
+  },
+  {
+   "said": "Also add a test … for the empty cart.",
+   "pause_s": 1.3,
+   "over": "How's it going?",
+   "arrived": [
+    "Also add a test for the empty card."
+   ]
+  },
+  {
+   "said": "Also add a test … for the empty cart.",
+   "pause_s": 2.0,
+   "over": "How's it going?",
+   "arrived": [
+    "Also add a test.",
+    "For the empty card."
+   ]
+  }
+ ],
+ "zh": [
+  {
+   "said": "先别动，…数据库。",
+   "pause_s": 0.7,
+   "arrived": [
+    "先别动数据库。"
+   ]
+  },
+  {
+   "said": "先别动，…数据库。",
+   "pause_s": 1.3,
+   "arrived": [
+    "先别动。",
+    "数据库。"
+   ]
+  },
+  {
+   "said": "先别动，…数据库。",
+   "pause_s": 2.0,
+   "arrived": [
+    "先别动。",
+    "数据库。"
+   ]
+  },
+  {
+   "said": "等一下，…用测试环境的配置，…别用生产的。",
+   "pause_s": 0.7,
+   "arrived": [
+    "等一下，用测试环境的配置，别用生产的。"
+   ]
+  },
+  {
+   "said": "等一下，…用测试环境的配置，…别用生产的。",
+   "pause_s": 1.3,
+   "arrived": [
+    "等一下，用测试环境的配置，别用生产的。"
+   ]
+  },
+  {
+   "said": "等一下，…用测试环境的配置，…别用生产的。",
+   "pause_s": 2.0,
+   "arrived": [
+    "等一下。",
+    "用测试环境的配置。",
+    "别用生产的。"
+   ]
+  },
+  {
+   "said": "只跑…订单那个目录的测试。",
+   "pause_s": 0.7,
+   "arrived": [
+    "支跑订单那个目录的测试。"
+   ]
+  },
+  {
+   "said": "只跑…订单那个目录的测试。",
+   "pause_s": 1.3,
+   "arrived": [
+    "支跑订单那个目录的测试。"
+   ]
+  },
+  {
+   "said": "只跑…订单那个目录的测试。",
+   "pause_s": 2.0,
+   "arrived": [
+    "智跑。",
+    "订单那个目录的测试。"
+   ]
+  },
+  {
+   "said": "等等，…先别改订单那个文件。",
+   "pause_s": 0.7,
+   "arrived": [
+    "等等，先别改订单那个文件。"
+   ]
+  },
+  {
+   "said": "等等，…先别改订单那个文件。",
+   "pause_s": 1.3,
+   "arrived": [
+    "等等，先别改订单那个文件。"
+   ]
+  },
+  {
+   "said": "等等，…先别改订单那个文件。",
+   "pause_s": 2.0,
+   "arrived": [
+    "等等。",
+    "先别改订单那个文件。"
+   ]
+  },
+  {
+   "said": "提交一下，…但是先别推送。",
+   "pause_s": 0.7,
+   "arrived": [
+    "提交一下，但是先别推送。"
+   ]
+  },
+  {
+   "said": "提交一下，…但是先别推送。",
+   "pause_s": 1.3,
+   "arrived": [
+    "提交一下，但是先别推送。"
+   ]
+  },
+  {
+   "said": "提交一下，…但是先别推送。",
+   "pause_s": 2.0,
+   "arrived": [
+    "提交一下。",
+    "但是先别推送。"
+   ]
+  },
+  {
+   "said": "再加一个…空购物车的测试。",
+   "pause_s": 0.7,
+   "arrived": [
+    "再加一个空购物车的测试。"
+   ]
+  },
+  {
+   "said": "再加一个…空购物车的测试。",
+   "pause_s": 1.3,
+   "arrived": [
+    "再加一个空购物车的测试。"
+   ]
+  },
+  {
+   "said": "再加一个…空购物车的测试。",
+   "pause_s": 2.0,
+   "arrived": [
+    "再加一个。",
+    "空购物车的测试。"
+   ]
+  },
+  {
+   "said": "先别动，…数据库。",
+   "pause_s": 0.7,
+   "over": "怎么样了？",
+   "arrived": [
+    "先别动数据库。"
+   ]
+  },
+  {
+   "said": "先别动，…数据库。",
+   "pause_s": 1.3,
+   "over": "怎么样了？",
+   "arrived": [
+    "先别动。",
+    "数据库。"
+   ]
+  },
+  {
+   "said": "先别动，…数据库。",
+   "pause_s": 2.0,
+   "over": "怎么样了？",
+   "arrived": [
+    "先别动。",
+    "数据库。"
+   ]
+  },
+  {
+   "said": "等一下，…用测试环境的配置，…别用生产的。",
+   "pause_s": 0.7,
+   "over": "怎么样了？",
+   "arrived": [
+    "等一下，用测试环境的配置，别用生产的。"
+   ]
+  },
+  {
+   "said": "等一下，…用测试环境的配置，…别用生产的。",
+   "pause_s": 1.3,
+   "over": "怎么样了？",
+   "arrived": [
+    "等一下，用测试环境的配置，别用生产的。"
+   ]
+  },
+  {
+   "said": "等一下，…用测试环境的配置，…别用生产的。",
+   "pause_s": 2.0,
+   "over": "怎么样了？",
+   "arrived": [
+    "等一下。",
+    "用测试环境的配置。",
+    "别用生产的。"
+   ]
+  },
+  {
+   "said": "只跑…订单那个目录的测试。",
+   "pause_s": 0.7,
+   "over": "怎么样了？",
+   "arrived": [
+    "支跑订单那个目录的测试。"
+   ]
+  },
+  {
+   "said": "只跑…订单那个目录的测试。",
+   "pause_s": 1.3,
+   "over": "怎么样了？",
+   "arrived": [
+    "支跑订单那个目录的测试。"
+   ]
+  },
+  {
+   "said": "只跑…订单那个目录的测试。",
+   "pause_s": 2.0,
+   "over": "怎么样了？",
+   "arrived": [
+    "智跑。",
+    "订单那个目录的测试。"
+   ]
+  },
+  {
+   "said": "等等，…先别改订单那个文件。",
+   "pause_s": 0.7,
+   "over": "怎么样了？",
+   "arrived": [
+    "等等，先别改订单那个文件。"
+   ]
+  },
+  {
+   "said": "等等，…先别改订单那个文件。",
+   "pause_s": 1.3,
+   "over": "怎么样了？",
+   "arrived": [
+    "等等，先别改订单那个文件。"
+   ]
+  },
+  {
+   "said": "等等，…先别改订单那个文件。",
+   "pause_s": 2.0,
+   "over": "怎么样了？",
+   "arrived": [
+    "等等。",
+    "先别改订单那个文件。"
+   ]
+  },
+  {
+   "said": "提交一下，…但是先别推送。",
+   "pause_s": 0.7,
+   "over": "怎么样了？",
+   "arrived": [
+    "提交一下，但是先别推送。"
+   ]
+  },
+  {
+   "said": "提交一下，…但是先别推送。",
+   "pause_s": 1.3,
+   "over": "怎么样了？",
+   "arrived": [
+    "提交一下，但是先别推送。"
+   ]
+  },
+  {
+   "said": "提交一下，…但是先别推送。",
+   "pause_s": 2.0,
+   "over": "怎么样了？",
+   "arrived": [
+    "提交一下。",
+    "但是先别推送。"
+   ]
+  },
+  {
+   "said": "再加一个…空购物车的测试。",
+   "pause_s": 0.7,
+   "over": "怎么样了？",
+   "arrived": [
+    "再加一个空购物车的测试。"
+   ]
+  },
+  {
+   "said": "再加一个…空购物车的测试。",
+   "pause_s": 1.3,
+   "over": "怎么样了？",
+   "arrived": [
+    "再加一个空购物车的测试。"
+   ]
+  },
+  {
+   "said": "再加一个…空购物车的测试。",
+   "pause_s": 2.0,
+   "over": "怎么样了？",
+   "arrived": [
+    "再加一个。",
+    "空购物车的测试。"
+   ]
+  }
+ ]
+}

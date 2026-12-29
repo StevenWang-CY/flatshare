@@ -4,6 +4,12 @@ One directory for each measurement, named for the day it began. Its README says 
 compute its tables again. A record does not change once it is in a release. [BENCHMARKS.md](../../docs/BENCHMARKS.md)
 gives the numbers by the question they answer.
 
+## The talk
+
+| Record | What was measured |
+|---|---|
+| [`2026-12-28-talk`](2026-12-28-talk/README.md) | Whole talks with Claude Code at work: how long you wait, and whether the agent heeds you. The voice on single remarks |
+
 ## Calls beside agents
 
 | Record | What was measured |

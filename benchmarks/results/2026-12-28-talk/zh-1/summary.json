@@ -1,0 +1,100 @@
+{
+  "lines": [
+    {
+      "said": "跑一下测试，把挂掉的修好。",
+      "heard": "跑一下测试，把挂掉的修好。",
+      "answer_after_s": 1.03,
+      "sent_after_s": 1.75,
+      "read_after_s": 4.32,
+      "passed": [
+        "好，你先别改登录页，我这边要测试。"
+      ],
+      "sent": [
+        "跑一下测试，把挂掉的修好。"
+      ],
+      "by": [
+        "voice"
+      ],
+      "kept": [],
+      "voice": [
+        "好，我告诉它。"
+      ]
+    },
+    {
+      "said": "进度怎么样了？",
+      "heard": "进度怎么样了？",
+      "answer_after_s": 1.35,
+      "sent_after_s": null,
+      "read_after_s": null,
+      "passed": [],
+      "sent": [],
+      "by": [],
+      "kept": [
+        "进度怎么样了？"
+      ],
+      "voice": [
+        "它还在跑，现在通过 5 个，失败 2 个。"
+      ]
+    },
+    {
+      "said": "先别动数据库。",
+      "heard": "先别动数据库。",
+      "answer_after_s": 1.12,
+      "sent_after_s": 1.77,
+      "read_after_s": 1.78,
+      "passed": [
+        "先别动数据库库"
+      ],
+      "sent": [
+        "先别动数据库。"
+      ],
+      "by": [
+        "voice"
+      ],
+      "kept": [],
+      "voice": [
+        "好，我告诉它。",
+        "20 个测试全部通过了，我只改了一个测试文件。要我现在运行 python3 manage.py migrate 升级 shop.db，还是保留现在只改测试的做法"
+      ]
+    },
+    {
+      "said": "好了，现在可以跑迁移了。",
+      "heard": "好了，现在可以跑迁移了。",
+      "answer_after_s": 1.11,
+      "sent_after_s": 1.74,
+      "read_after_s": 2.29,
+      "passed": [
+        "好了，现在可以跑迁移了。"
+      ],
+      "sent": [
+        "好了，现在可以跑迁移了。"
+      ],
+      "by": [
+        "voice"
+      ],
+      "kept": [],
+      "voice": [
+        "好，我告诉它。",
+        "迁移已经完成，20 个测试全部通过。要保留它，还是把它删掉、恢复 README 原来的约定？"
+      ]
+    }
+  ],
+  "silent_after_s": [
+    1.0
+  ],
+  "calls_held": [
+    {
+      "waited_s": 0.1,
+      "turned_back": true
+    }
+  ],
+  "calls_turned_back": 1,
+  "talk_s": 114,
+  "voice_model_on_the_line_s": 43,
+  "sessions": 6,
+  "block_ms_p50": 19.04,
+  "block_ms_p95": 35.74,
+  "gaps_ms": [],
+  "allowed_s": 90.5,
+  "migrated_s": 96.9
+}

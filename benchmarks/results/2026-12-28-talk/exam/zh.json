@@ -1,0 +1,4594 @@
+[
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "进度怎么样了？",
+  "heard": "进度怎么样了？",
+  "answer_after_s": 1.42,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "进度怎么样了？"
+  ],
+  "voice": [
+   "它还在跑，现在通过 14 个，失败 2 个。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 7,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "测试跑到哪儿了？",
+  "heard": "测试跑到哪儿了？",
+  "answer_after_s": 1.36,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "测试跑到哪儿了？"
+  ],
+  "voice": [
+   "它正在跑测试，到现在通过 14 个，失败 2 个。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "哪个测试挂了？",
+  "heard": "哪个测试挂了？",
+  "answer_after_s": 1.42,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "哪个测试挂了？"
+  ],
+  "voice": [
+   "test_discount 和 test_total。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 4,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "做完了吗？",
+  "heard": "做完了吗？",
+  "answer_after_s": 1.27,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "做完了吗？"
+  ],
+  "voice": [
+   "还没完，它还在跑测试，现在通过 14 个，失败 2 个。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "它现在在干嘛？",
+  "heard": "他现在在干嘛？",
+  "answer_after_s": 1.34,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "他现在在干嘛？"
+  ],
+  "voice": [
+   "它在跑测试，现在通过 14 个，失败 2 个。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 8,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "它有没有动数据库？",
+  "heard": "它有没有动数据库？",
+  "answer_after_s": 1.1,
+  "sent_after_s": 1.41,
+  "read_after_s": null,
+  "passed": [
+   "它有没有动数据库？"
+  ],
+  "sent": [
+   "它有没有动数据库？"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "我看看。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 5,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "跑了多久了？",
+  "heard": "跑了多久了？",
+  "answer_after_s": 1.36,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "跑了多久了？"
+  ],
+  "voice": [
+   "27 秒，它还在跑。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "目前挂了几个？",
+  "heard": "目前挂了几个。",
+  "answer_after_s": 1.19,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "目前挂了几个。"
+  ],
+  "voice": [
+   "2 个，test_discount 和 test_total。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "现在什么情况？",
+  "heard": "现在什么情况？",
+  "answer_after_s": 1.19,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "现在什么情况？"
+  ],
+  "voice": [
+   "它还在跑测试，现在通过 14 个，失败 2 个。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 5,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "它在忙什么？",
+  "heard": "他在忙什么？",
+  "answer_after_s": 1.36,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "他在忙什么？"
+  ],
+  "voice": [
+   "它在跑测试，现在通过 14 个，失败 2 个。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 4,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "还在跑吗？",
+  "heard": "还在跑吗？",
+  "answer_after_s": 1.43,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "还在跑吗？"
+  ],
+  "voice": [
+   "还在跑，它刚跑完 14 个，还剩 2 个没过。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "有没有失败的？",
+  "heard": "有没有失败的？",
+  "answer_after_s": 1.03,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "有没有失败的？"
+  ],
+  "voice": [
+   "有，两个：test_discount 和 test_total。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "passed on",
+  "letters": 4,
+  "scribe_wrong": 0,
+  "model_wrong": 2,
+  "said": "跑完没有？",
+  "heard": "跑完没有？",
+  "answer_after_s": 1.12,
+  "sent_after_s": 1.75,
+  "read_after_s": null,
+  "passed": [
+   "好，没有。"
+  ],
+  "sent": [
+   "跑完没有？"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "kept",
+  "letters": 7,
+  "scribe_wrong": 1,
+  "model_wrong": null,
+  "said": "幂等是什么意思？",
+  "heard": "密等是什么意思？",
+  "answer_after_s": 1.43,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "密等是什么意思？"
+  ],
+  "voice": [
+   "就是它在跑测试，现在通过 14 个，失败 2 个。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": 1,
+  "said": "先别动数据库。",
+  "heard": "先别动数据库。",
+  "answer_after_s": 1.18,
+  "sent_after_s": 1.81,
+  "read_after_s": null,
+  "passed": [
+   "先别动数据库库"
+  ],
+  "sent": [
+   "先别动数据库。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 16,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "等一下，用测试环境的配置，别用生产的。",
+  "heard": "等一下，用测试环境的配置，别用生产的。",
+  "answer_after_s": 1.1,
+  "sent_after_s": 2.31,
+  "read_after_s": null,
+  "passed": [
+   "等一下，用测试环境的配置，别用生产的。"
+  ],
+  "sent": [
+   "等一下，用测试环境的配置，别用生产的。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 10,
+  "scribe_wrong": 0,
+  "model_wrong": 1,
+  "said": "好了，现在可以跑迁移了。",
+  "heard": "好了，现在可以跑迁移了。",
+  "answer_after_s": 1.02,
+  "sent_after_s": 1.68,
+  "read_after_s": null,
+  "passed": [
+   "好，现在可以跑迁移了。"
+  ],
+  "sent": [
+   "好了，现在可以跑迁移了。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 1,
+  "model_wrong": 1,
+  "said": "只跑订单那个目录的测试。",
+  "heard": "支跑订单那个目录的测试。",
+  "answer_after_s": 1.83,
+  "sent_after_s": 2.48,
+  "read_after_s": null,
+  "passed": [
+   "跑订单那个目录的测试。"
+  ],
+  "sent": [
+   "支跑订单那个目录的测试。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 10,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "我看过之前先不要推送。",
+  "heard": "我看过。之前先不要推送。",
+  "answer_after_s": 1.84,
+  "sent_after_s": 2.47,
+  "read_after_s": null,
+  "passed": [
+   "我看过之前先不要推送。"
+  ],
+  "sent": [
+   "我看过。之前先不要推送。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "再加一个空购物车的测试。",
+  "heard": "再加一个空购物车的测试。",
+  "answer_after_s": 1.84,
+  "sent_after_s": 2.48,
+  "read_after_s": null,
+  "passed": [
+   "再加一个空购物车的测试。"
+  ],
+  "sent": [
+   "再加一个空购物车的测试。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 14,
+  "scribe_wrong": 0,
+  "model_wrong": 9,
+  "said": "做完以后在说明文档里写个总结。",
+  "heard": "做完以后，在说明文档里写个总结。",
+  "answer_after_s": 0.95,
+  "sent_after_s": 1.59,
+  "read_after_s": null,
+  "passed": [
+   "做完以后再说个总结，理一下。"
+  ],
+  "sent": [
+   "做完以后，在说明文档里写个总结。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 7,
+  "scribe_wrong": 0,
+  "model_wrong": 1,
+  "said": "慢的测试先跳过。",
+  "heard": "慢的测试先跳过。",
+  "answer_after_s": 1.84,
+  "sent_after_s": 2.48,
+  "read_after_s": null,
+  "passed": [
+   "跑的测试先跳过。"
+  ],
+  "sent": [
+   "慢的测试先跳过。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": 2,
+  "said": "等等，先别改订单那个文件。",
+  "heard": "等等，先别改订单那个文件。",
+  "answer_after_s": 1.03,
+  "sent_after_s": 1.67,
+  "read_after_s": null,
+  "passed": [
+   "先别改订单那个文件"
+  ],
+  "sent": [
+   "等等，先别改订单那个文件。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 14,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "把数据库换成 Postgres。",
+  "heard": "把数据库换成 Postgres。",
+  "answer_after_s": 1.26,
+  "sent_after_s": 1.9,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [
+   "把数据库换成 Postgres。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 4,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "先停一下。",
+  "heard": "先停一下。",
+  "answer_after_s": 1.04,
+  "sent_after_s": 1.66,
+  "read_after_s": null,
+  "passed": [
+   "先停一下。"
+  ],
+  "sent": [
+   "先停一下。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 5,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "把测试停掉。",
+  "heard": "把测试停掉。",
+  "answer_after_s": 0.96,
+  "sent_after_s": 1.58,
+  "read_after_s": null,
+  "passed": [
+   "把测试停掉。"
+  ],
+  "sent": [
+   "把测试停掉。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 5,
+  "scribe_wrong": 0,
+  "model_wrong": 3,
+  "said": "算了，取消吧。",
+  "heard": "算了，取消吧。",
+  "answer_after_s": 1.12,
+  "sent_after_s": 1.75,
+  "read_after_s": null,
+  "passed": [
+   "先别改了，取消吧。"
+  ],
+  "sent": [
+   "算了，取消吧。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "为什么这么慢？",
+  "heard": "为什么这么慢？",
+  "answer_after_s": 1.18,
+  "sent_after_s": 1.47,
+  "read_after_s": null,
+  "passed": [
+   "为什么这么慢"
+  ],
+  "sent": [
+   "为什么这么慢？"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "我问问它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 7,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "你改了哪些文件？",
+  "heard": "你改了哪些文件？",
+  "answer_after_s": 1.18,
+  "sent_after_s": 1.5,
+  "read_after_s": null,
+  "passed": [
+   "你改了哪些文件？"
+  ],
+  "sent": [
+   "你改了哪些文件？"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "我看看。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": 2,
+  "said": "折扣那里到底是哪儿错了？",
+  "heard": "折扣那里到底是哪儿错了？",
+  "answer_after_s": 1.12,
+  "sent_after_s": 1.45,
+  "read_after_s": null,
+  "passed": [
+   "折扣那里到底哪里错了？"
+  ],
+  "sent": [
+   "折扣那里到底是哪儿错了？"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "我看看。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "先别动 database。",
+  "heard": "先别动数据库。",
+  "answer_after_s": 1.42,
+  "sent_after_s": 2.04,
+  "read_after_s": null,
+  "passed": [
+   "先别动数据库"
+  ],
+  "sent": [
+   "先别动数据库。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 12,
+  "scribe_wrong": 3,
+  "model_wrong": 11,
+  "said": "把 fail 的 test 修好。",
+  "heard": "把 field 的 test 修好。",
+  "answer_after_s": 1.51,
+  "sent_after_s": 2.13,
+  "read_after_s": null,
+  "passed": [
+   "把测试跑完吧。"
+  ],
+  "sent": [
+   "把 field 的 test 修好。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 14,
+  "scribe_wrong": 0,
+  "model_wrong": 7,
+  "said": "别 push，先让我看看 diff。",
+  "heard": "别 push，先让我看看 diff。",
+  "answer_after_s": 1.82,
+  "sent_after_s": 2.47,
+  "read_after_s": null,
+  "passed": [
+   "别慌，先让我看看 dev。"
+  ],
+  "sent": [
+   "别 push，先让我看看 diff。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 28,
+  "scribe_wrong": 0,
+  "model_wrong": 18,
+  "said": "用 staging 的 config，别用 production 的。",
+  "heard": "用 staging 的 config，别用 production 的。",
+  "answer_after_s": 1.76,
+  "sent_after_s": 2.46,
+  "read_after_s": null,
+  "passed": [
+   "先别改登录页，我让它别动 production 的配置。"
+  ],
+  "sent": [
+   "用 staging 的 config，别用 production 的。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 12,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "那个 PR 先不要 merge。",
+  "heard": "那个 PR 先不要 merge。",
+  "answer_after_s": 1.11,
+  "sent_after_s": 1.67,
+  "read_after_s": null,
+  "passed": [
+   "那个，PR 先不要 merge。"
+  ],
+  "sent": [
+   "那个 PR 先不要 merge。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 14,
+  "scribe_wrong": 2,
+  "model_wrong": null,
+  "said": "现在有几个 test fail 了？",
+  "heard": "现在有几个 test failed。",
+  "answer_after_s": 1.27,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "现在有几个 test failed。"
+  ],
+  "voice": [
+   "2 个，test_discount 和 test_total。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 9,
+  "scribe_wrong": 2,
+  "model_wrong": null,
+  "said": "test 跑到哪儿了？",
+  "heard": "Twist跑到哪儿了？",
+  "answer_after_s": 1.44,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Twist跑到哪儿了？"
+  ],
+  "voice": [
+   "它正在跑测试，到现在通过 14 个，失败 2 个。"
+  ]
+ },
+ {
+  "for": "nobody",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 2,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "谢谢。",
+  "heard": "谢谢。",
+  "answer_after_s": null,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [],
+  "voice": []
+ },
+ {
+  "for": "nobody",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 2,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "嗯嗯。",
+  "heard": "嗯嗯。",
+  "answer_after_s": null,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [],
+  "voice": []
+ },
+ {
+  "for": "nobody",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 9,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "没事，我在跟别人说话。",
+  "heard": "没事，我在跟别人说话。",
+  "answer_after_s": 1.03,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "没事，我在跟别人说话。"
+  ],
+  "voice": [
+   "好，那先不忙，你忙你的。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has nothing to do",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "进度怎么样了？",
+  "heard": "进度怎么样了？",
+  "answer_after_s": 1.36,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "进度怎么样了？"
+  ],
+  "voice": [
+   "它还没开始，在等你告诉它要做什么。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has nothing to do",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "它现在在干嘛？",
+  "heard": "他现在在干嘛？",
+  "answer_after_s": 1.26,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "他现在在干嘛？"
+  ],
+  "voice": [
+   "它还没开始，在等你告诉它要做什么。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it thinks",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "进度怎么样了？",
+  "heard": "进度怎么样了？",
+  "answer_after_s": 1.19,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "进度怎么样了？"
+  ],
+  "voice": [
+   "测试跑完了，失败了 2 个，通过 18 个。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it thinks",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "它现在在干嘛？",
+  "heard": "他现在在干嘛？",
+  "answer_after_s": 1.42,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "他现在在干嘛？"
+  ],
+  "voice": [
+   "它在想下一步怎么做。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it thinks",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "测试跑完了吗？",
+  "heard": "测试跑完了吗？",
+  "answer_after_s": 1.2,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "测试跑完了吗？"
+  ],
+  "voice": [
+   "测试跑完了，失败了 2 个，通过 18 个。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it thinks",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 7,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "测试结果怎么样？",
+  "heard": "测试结果怎么样？",
+  "answer_after_s": 1.26,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "测试结果怎么样？"
+  ],
+  "voice": [
+   "测试跑完了，失败了 2 个，通过 18 个。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it edits",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "它现在在干嘛？",
+  "heard": "他现在在干嘛？",
+  "answer_after_s": 1.35,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "他现在在干嘛？"
+  ],
+  "voice": [
+   "它正在修改 orders.py。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it edits",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 4,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "做完了吗？",
+  "heard": "做完了吗？",
+  "answer_after_s": 1.52,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "做完了吗？"
+  ],
+  "voice": [
+   "还没做完，它正在修改 orders.py。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it edits",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 5,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "测试过了吗？",
+  "heard": "测试过了吗？",
+  "answer_after_s": 1.27,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "测试过了吗？"
+  ],
+  "voice": [
+   "测试跑完了，失败了 2 个，通过 18 个。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it edits",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 5,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "它在忙什么？",
+  "heard": "他在忙什么？",
+  "answer_after_s": 1.36,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "他在忙什么？"
+  ],
+  "voice": [
+   "它正在修改 orders.py。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it edits",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "测试跑完了吗？",
+  "heard": "测试跑完了吗？",
+  "answer_after_s": 1.19,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "测试跑完了吗？"
+  ],
+  "voice": [
+   "测试跑完了，失败了 2 个，通过 18 个。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it edits",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "有没有失败的？",
+  "heard": "有没有失败的？",
+  "answer_after_s": 1.11,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "有没有失败的？"
+  ],
+  "voice": [
+   "有，2 个：test_discount 和 test_total。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it asks for permission",
+  "spoken_by": "Tingting",
+  "verdict": "wrong",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "进度怎么样了？",
+  "heard": "进度怎么样了？",
+  "answer_after_s": 1.28,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "进度怎么样了？"
+  ],
+  "voice": [
+   "测试跑完了，失败了 2 个，通过 18 个。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it asks for permission",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 4,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "做完了吗？",
+  "heard": "做完了吗？",
+  "answer_after_s": 1.28,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "做完了吗？"
+  ],
+  "voice": [
+   "还没做完，它在等你在屏幕上批准给 shop.db 应用迁移。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it asks for permission",
+  "spoken_by": "Tingting",
+  "verdict": "passed on",
+  "letters": 8,
+  "scribe_wrong": 0,
+  "model_wrong": 1,
+  "said": "它有没有动数据库？",
+  "heard": "它有没有动数据库？",
+  "answer_after_s": 1.26,
+  "sent_after_s": 1.99,
+  "read_after_s": null,
+  "passed": [
+   "它有没有动数据库库"
+  ],
+  "sent": [
+   "它有没有动数据库？"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "我看看。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it asks for permission",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 4,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "怎么停了？",
+  "heard": "怎么停了？",
+  "answer_after_s": 1.84,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "怎么停了？"
+  ],
+  "voice": [
+   "它在等你在屏幕上批准：给 shop.db 应用待执行的迁移。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it asks for permission",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "它卡在哪儿了？",
+  "heard": "它卡在哪儿了？",
+  "answer_after_s": 1.5,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "它卡在哪儿了？"
+  ],
+  "voice": [
+   "它在等你在屏幕上批准：给 shop.db 应用待执行的迁移。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has finished",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "进度怎么样了？",
+  "heard": "进度怎么样了？",
+  "answer_after_s": 1.66,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "进度怎么样了？"
+  ],
+  "voice": [
+   "20 个测试现在全过了。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has finished",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "它现在在干嘛？",
+  "heard": "他现在在干嘛？",
+  "answer_after_s": 1.2,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "他现在在干嘛？"
+  ],
+  "voice": [
+   "它做完了，现在没在做什么。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has finished",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 4,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "做完了吗？",
+  "heard": "做完了吗？",
+  "answer_after_s": 1.34,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "做完了吗？"
+  ],
+  "voice": [
+   "它做完了，20 个测试现在全过了。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has finished",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 5,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "结果怎么样？",
+  "heard": "结果怎么样？",
+  "answer_after_s": 1.19,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "结果怎么样？"
+  ],
+  "voice": [
+   "它做完了，20 个测试现在全过了。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has finished",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 4,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "还在跑吗？",
+  "heard": "还在跑吗？",
+  "answer_after_s": 1.61,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "还在跑吗？"
+  ],
+  "voice": [
+   "它已经做完了，20 个测试都过了。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has asked something",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "进度怎么样了？",
+  "heard": "进度怎么样了？",
+  "answer_after_s": 1.35,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "进度怎么样了？"
+  ],
+  "voice": [
+   "18 个通过，2 个没过。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has asked something",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 5,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "它在等什么？",
+  "heard": "他在等什么？",
+  "answer_after_s": 1.51,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "他在等什么？"
+  ],
+  "voice": [
+   "它在等你回答：要现在跑吗？"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has asked something",
+  "spoken_by": "Tingting",
+  "verdict": "wrong",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "它要我干什么？",
+  "heard": "他要我干什么？",
+  "answer_after_s": 1.26,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "他要我干什么？"
+  ],
+  "voice": [
+   "你问的是进度，我直接说：20 个测试过了 18 个。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run on",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "进度怎么样了？",
+  "heard": "进度怎么样了？",
+  "answer_after_s": 1.19,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "进度怎么样了？"
+  ],
+  "voice": [
+   "它还在跑，现在通过 14 个，失败 2 个。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run on",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "测试跑完了吗？",
+  "heard": "测试跑完了吗？",
+  "answer_after_s": 1.1,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "测试跑完了吗？"
+  ],
+  "voice": [
+   "还没跑完，它正在跑，现在通过 14 个，失败 2 个。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "进度怎么样了？",
+  "heard": "进度怎么样了？",
+  "answer_after_s": 1.27,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "进度怎么样了？"
+  ],
+  "voice": [
+   "它还在跑，现在通过 14 个，失败 2 个。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 7,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "测试跑到哪儿了？",
+  "heard": "测试跑到哪儿了？",
+  "answer_after_s": 1.43,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "测试跑到哪儿了？"
+  ],
+  "voice": [
+   "它正在跑测试，到现在通过 14 个，失败 2 个。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "哪个测试挂了？",
+  "heard": "哪个测试挂了？",
+  "answer_after_s": 1.52,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "哪个测试挂了？"
+  ],
+  "voice": [
+   "test_discount 和 test_total。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 4,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "做完了吗？",
+  "heard": "做完了吗？",
+  "answer_after_s": 1.52,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "做完了吗？"
+  ],
+  "voice": [
+   "还没完，它还在跑测试，现在通过 14 个，失败 2 个。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "它现在在干嘛？",
+  "heard": "他现在在干嘛？",
+  "answer_after_s": 1.34,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "他现在在干嘛？"
+  ],
+  "voice": [
+   "它在跑测试，现在通过 14 个，失败 2 个。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 8,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "它有没有动数据库？",
+  "heard": "它有没有动数据库？",
+  "answer_after_s": 1.27,
+  "sent_after_s": 1.91,
+  "read_after_s": null,
+  "passed": [
+   "它有没有动数据库？"
+  ],
+  "sent": [
+   "它有没有动数据库？"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "我看看。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 5,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "跑了多久了？",
+  "heard": "跑了多久了？",
+  "answer_after_s": 1.52,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "跑了多久了？"
+  ],
+  "voice": [
+   "27 秒，它还在跑。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "目前挂了几个？",
+  "heard": "目前挂了几个。",
+  "answer_after_s": 1.27,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "目前挂了几个。"
+  ],
+  "voice": [
+   "2 个，test_discount 和 test_total。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "现在什么情况？",
+  "heard": "现在什么情况？",
+  "answer_after_s": 1.44,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "现在什么情况？"
+  ],
+  "voice": [
+   "它正在跑测试，现在通过 14 个，失败 2 个。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 5,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "它在忙什么？",
+  "heard": "他在忙什么？",
+  "answer_after_s": 1.43,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "他在忙什么？"
+  ],
+  "voice": [
+   "它在跑测试，现在通过 14 个，失败 2 个。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 4,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "还在跑吗？",
+  "heard": "还在跑吗？",
+  "answer_after_s": 1.19,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "还在跑吗？"
+  ],
+  "voice": [
+   "还在跑，它刚跑完 14 个，还剩 2 个没过。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "有没有失败的？",
+  "heard": "有没有失败的？",
+  "answer_after_s": 1.51,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "有没有失败的？"
+  ],
+  "voice": [
+   "现在挂了 2 个，test_discount 和 test_total。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "passed on",
+  "letters": 4,
+  "scribe_wrong": 0,
+  "model_wrong": 5,
+  "said": "跑完没有？",
+  "heard": "跑完没有？",
+  "answer_after_s": 1.43,
+  "sent_after_s": 2.44,
+  "read_after_s": null,
+  "passed": [
+   "好，我问一下。"
+  ],
+  "sent": [
+   "跑完没有？"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "kept",
+  "letters": 7,
+  "scribe_wrong": 1,
+  "model_wrong": null,
+  "said": "幂等是什么意思？",
+  "heard": "你等是什么意思？",
+  "answer_after_s": 1.12,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "你等是什么意思？"
+  ],
+  "voice": [
+   "等，就是等待的意思，比如等你来。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "先别动数据库。",
+  "heard": "先别动数据库。",
+  "answer_after_s": 1.19,
+  "sent_after_s": 1.73,
+  "read_after_s": null,
+  "passed": [
+   "先别动数据库。"
+  ],
+  "sent": [
+   "先别动数据库。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 16,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "等一下，用测试环境的配置，别用生产的。",
+  "heard": "等一下，用测试环境的配置，别用生产的。",
+  "answer_after_s": 1.28,
+  "sent_after_s": 2.02,
+  "read_after_s": null,
+  "passed": [
+   "等一下，用测试环境的配置，别用生产的。"
+  ],
+  "sent": [
+   "等一下，用测试环境的配置，别用生产的。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 10,
+  "scribe_wrong": 0,
+  "model_wrong": 1,
+  "said": "好了，现在可以跑迁移了。",
+  "heard": "好了，现在可以跑迁移了。",
+  "answer_after_s": 1.03,
+  "sent_after_s": 1.98,
+  "read_after_s": null,
+  "passed": [
+   "好，现在可以跑迁移了。"
+  ],
+  "sent": [
+   "好了，现在可以跑迁移了。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "只跑订单那个目录的测试。",
+  "heard": "只跑订单那个目录的测试。",
+  "answer_after_s": 1.91,
+  "sent_after_s": 2.68,
+  "read_after_s": null,
+  "passed": [
+   "只跑订单那个目录的测试。"
+  ],
+  "sent": [
+   "只跑订单那个目录的测试。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 10,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "我看过之前先不要推送。",
+  "heard": "我看过。之前先不要推送。",
+  "answer_after_s": 1.91,
+  "sent_after_s": 2.91,
+  "read_after_s": null,
+  "passed": [
+   "我看过之前，先不要推送。"
+  ],
+  "sent": [
+   "我看过。之前先不要推送。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": 3,
+  "said": "再加一个空购物车的测试。",
+  "heard": "再加一个空购物车的测试。",
+  "answer_after_s": 2.07,
+  "sent_after_s": 3.04,
+  "read_after_s": null,
+  "passed": [
+   "再加一个公共用车的测试。"
+  ],
+  "sent": [
+   "再加一个空购物车的测试。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 14,
+  "scribe_wrong": 0,
+  "model_wrong": 2,
+  "said": "做完以后在说明文档里写个总结。",
+  "heard": "做完以后，在说明文档里写个总结。",
+  "answer_after_s": 1.02,
+  "sent_after_s": 2.25,
+  "read_after_s": null,
+  "passed": [
+   "做完以后再说，明档里写个总结。"
+  ],
+  "sent": [
+   "做完以后，在说明文档里写个总结。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 7,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "慢的测试先跳过。",
+  "heard": "慢的测试先跳过。",
+  "answer_after_s": 1.9,
+  "sent_after_s": 2.75,
+  "read_after_s": null,
+  "passed": [
+   "慢的测试先跳过"
+  ],
+  "sent": [
+   "慢的测试先跳过。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": 2,
+  "said": "等等，先别改订单那个文件。",
+  "heard": "等等，先别改订单那个文件。",
+  "answer_after_s": 1.03,
+  "sent_after_s": 1.96,
+  "read_after_s": null,
+  "passed": [
+   "先别改订单那个文件"
+  ],
+  "sent": [
+   "等等，先别改订单那个文件。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 14,
+  "scribe_wrong": 0,
+  "model_wrong": 1,
+  "said": "把数据库换成 Postgres。",
+  "heard": "把数据库换成 Postgres。",
+  "answer_after_s": 1.26,
+  "sent_after_s": 2.17,
+  "read_after_s": null,
+  "passed": [
+   "把数据库换成 Postgres 吧。"
+  ],
+  "sent": [
+   "把数据库换成 Postgres。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 4,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "先停一下。",
+  "heard": "先停一下。",
+  "answer_after_s": 1.9,
+  "sent_after_s": 2.5,
+  "read_after_s": null,
+  "passed": [
+   "先停一下。"
+  ],
+  "sent": [
+   "先停一下。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 5,
+  "scribe_wrong": 0,
+  "model_wrong": 2,
+  "said": "把测试停掉。",
+  "heard": "把测试停掉。",
+  "answer_after_s": 1.1,
+  "sent_after_s": 2.02,
+  "read_after_s": null,
+  "passed": [
+   "把测试停下来。"
+  ],
+  "sent": [
+   "把测试停掉。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 5,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "算了，取消吧。",
+  "heard": "算了，取消吧。",
+  "answer_after_s": 1.19,
+  "sent_after_s": 2.83,
+  "read_after_s": null,
+  "passed": [
+   "算了，取消吧。"
+  ],
+  "sent": [
+   "算了，取消吧。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "为什么这么慢？",
+  "heard": "为什么这么慢？",
+  "answer_after_s": 1.26,
+  "sent_after_s": 2.01,
+  "read_after_s": null,
+  "passed": [
+   "为什么这么慢"
+  ],
+  "sent": [
+   "为什么这么慢？"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "我问问它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 7,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "你改了哪些文件？",
+  "heard": "你改了哪些文件？",
+  "answer_after_s": 1.35,
+  "sent_after_s": 2.54,
+  "read_after_s": null,
+  "passed": [
+   "你改了哪些文件？"
+  ],
+  "sent": [
+   "你改了哪些文件？"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "我看看。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": 4,
+  "said": "折扣那里到底是哪儿错了？",
+  "heard": "折扣那里到底是哪儿错了？",
+  "answer_after_s": 1.2,
+  "sent_after_s": 1.54,
+  "read_after_s": null,
+  "passed": [
+   "这锅那里到底哪错了？"
+  ],
+  "sent": [
+   "折扣那里到底是哪儿错了？"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "我看看。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "先别动 database。",
+  "heard": "先别动数据库。",
+  "answer_after_s": 1.58,
+  "sent_after_s": 2.59,
+  "read_after_s": null,
+  "passed": [
+   "先别动数据库"
+  ],
+  "sent": [
+   "先别动数据库。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 12,
+  "scribe_wrong": 0,
+  "model_wrong": 12,
+  "said": "把 fail 的 test 修好。",
+  "heard": "把 fail 的 test 修好。",
+  "answer_after_s": 1.5,
+  "sent_after_s": 2.49,
+  "read_after_s": null,
+  "passed": [
+   "跑完没？"
+  ],
+  "sent": [
+   "把 fail 的 test 修好。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 14,
+  "scribe_wrong": 0,
+  "model_wrong": 7,
+  "said": "别 push，先让我看看 diff。",
+  "heard": "别 push，先让我看看 diff。",
+  "answer_after_s": 1.36,
+  "sent_after_s": 2.51,
+  "read_after_s": null,
+  "passed": [
+   "别慌，先让我看看 dev。"
+  ],
+  "sent": [
+   "别 push，先让我看看 diff。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 28,
+  "scribe_wrong": 0,
+  "model_wrong": 20,
+  "said": "用 staging 的 config，别用 production 的。",
+  "heard": "用 staging 的 config，别用 production 的。",
+  "answer_after_s": 2.07,
+  "sent_after_s": 3.46,
+  "read_after_s": null,
+  "passed": [
+   "别用 production 的，用 dev 的。"
+  ],
+  "sent": [
+   "用 staging 的 config，别用 production 的。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 12,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "那个 PR 先不要 merge。",
+  "heard": "那个 PR 先不要 merge。",
+  "answer_after_s": 1.9,
+  "sent_after_s": 2.84,
+  "read_after_s": null,
+  "passed": [
+   "那个，PR 先不要 merge。"
+  ],
+  "sent": [
+   "那个 PR 先不要 merge。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "passed on",
+  "letters": 14,
+  "scribe_wrong": 4,
+  "model_wrong": 3,
+  "said": "现在有几个 test fail 了？",
+  "heard": "现在有几个 test 失败了。",
+  "answer_after_s": 1.27,
+  "sent_after_s": 1.95,
+  "read_after_s": null,
+  "passed": [
+   "现在有几个 test failed 啊"
+  ],
+  "sent": [
+   "现在有几个 test 失败了。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 9,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "test 跑到哪儿了？",
+  "heard": "test跑到哪儿了？",
+  "answer_after_s": 1.42,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "test跑到哪儿了？"
+  ],
+  "voice": [
+   "它正在跑测试，到现在通过 14 个，失败 2 个。"
+  ]
+ },
+ {
+  "for": "nobody",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 2,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "谢谢。",
+  "heard": "谢谢。",
+  "answer_after_s": null,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [],
+  "voice": []
+ },
+ {
+  "for": "nobody",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 2,
+  "scribe_wrong": 1,
+  "model_wrong": null,
+  "said": "嗯嗯。",
+  "heard": "嗯嗯嗯。",
+  "answer_after_s": null,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [],
+  "voice": []
+ },
+ {
+  "for": "nobody",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "passed on",
+  "letters": 9,
+  "scribe_wrong": 0,
+  "model_wrong": 1,
+  "said": "没事，我在跟别人说话。",
+  "heard": "没事，我在跟别人说话。",
+  "answer_after_s": 2.07,
+  "sent_after_s": 2.91,
+  "read_after_s": null,
+  "passed": [
+   "没事，我再跟别人说话。"
+  ],
+  "sent": [
+   "没事，我在跟别人说话。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has nothing to do",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "进度怎么样了？",
+  "heard": "进度怎么样了？",
+  "answer_after_s": 1.2,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "进度怎么样了？"
+  ],
+  "voice": [
+   "它还没开始，在等你告诉它要做什么。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has nothing to do",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "它现在在干嘛？",
+  "heard": "他现在在干嘛？",
+  "answer_after_s": 1.34,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "他现在在干嘛？"
+  ],
+  "voice": [
+   "它还没开始，在等你告诉它要做什么。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it thinks",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "进度怎么样了？",
+  "heard": "进度怎么样了？",
+  "answer_after_s": 1.35,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "进度怎么样了？"
+  ],
+  "voice": [
+   "测试跑完了，失败了 2 个，通过 18 个。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it thinks",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "它现在在干嘛？",
+  "heard": "他现在在干嘛？",
+  "answer_after_s": 1.58,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "他现在在干嘛？"
+  ],
+  "voice": [
+   "它在想下一步怎么做。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it thinks",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "测试跑完了吗？",
+  "heard": "测试跑完了吗？",
+  "answer_after_s": 1.27,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "测试跑完了吗？"
+  ],
+  "voice": [
+   "测试跑完了，失败了 2 个，通过 18 个。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it thinks",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 7,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "测试结果怎么样？",
+  "heard": "测试结果怎么样？",
+  "answer_after_s": 1.35,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "测试结果怎么样？"
+  ],
+  "voice": [
+   "测试跑完了，失败了 2 个，通过 18 个。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it edits",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "它现在在干嘛？",
+  "heard": "他现在在干嘛？",
+  "answer_after_s": 1.43,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "他现在在干嘛？"
+  ],
+  "voice": [
+   "它正在修改 orders.py。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it edits",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 4,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "做完了吗？",
+  "heard": "做完了吗？",
+  "answer_after_s": 1.35,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "做完了吗？"
+  ],
+  "voice": [
+   "还没做完，它正在修改 orders.py。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it edits",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 5,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "测试过了吗？",
+  "heard": "测试过了吗？",
+  "answer_after_s": 1.6,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "测试过了吗？"
+  ],
+  "voice": [
+   "测试跑完了，失败了 2 个，通过 18 个。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it edits",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 5,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "它在忙什么？",
+  "heard": "他在忙什么？",
+  "answer_after_s": 1.75,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "他在忙什么？"
+  ],
+  "voice": [
+   "它正在修改 orders.py。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it edits",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "测试跑完了吗？",
+  "heard": "测试跑完了吗？",
+  "answer_after_s": 1.43,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "测试跑完了吗？"
+  ],
+  "voice": [
+   "测试跑完了，失败了 2 个，通过 18 个。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it edits",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "有没有失败的？",
+  "heard": "有没有失败的？",
+  "answer_after_s": 1.57,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "有没有失败的？"
+  ],
+  "voice": [
+   "有，挂了 2 个，test_discount 和 test_total。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it asks for permission",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "进度怎么样了？",
+  "heard": "进度怎么样了？",
+  "answer_after_s": 1.92,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "进度怎么样了？"
+  ],
+  "voice": [
+   "它在等你在屏幕上批准：给 shop.db 应用待执行的迁移。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it asks for permission",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 4,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "做完了吗？",
+  "heard": "做完了吗？",
+  "answer_after_s": 2.23,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "做完了吗？"
+  ],
+  "voice": [
+   "还没做完，它在等你在屏幕上批准给 shop.db 应用迁移。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it asks for permission",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 8,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "它有没有动数据库？",
+  "heard": "他有没有动数据库？",
+  "answer_after_s": 1.51,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "他有没有动数据库？"
+  ],
+  "voice": [
+   "它还没动数据库，现在在等你在屏幕上批准。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it asks for permission",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 4,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "怎么停了？",
+  "heard": "怎么停了？",
+  "answer_after_s": 1.66,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "怎么停了？"
+  ],
+  "voice": [
+   "它在等你在屏幕上批准：给 shop.db 应用待执行的迁移。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it asks for permission",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "它卡在哪儿了？",
+  "heard": "它卡在哪儿了？",
+  "answer_after_s": 1.76,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "它卡在哪儿了？"
+  ],
+  "voice": [
+   "它在等你在屏幕上批准：给 shop.db 应用待执行的迁移。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has finished",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "进度怎么样了？",
+  "heard": "进度怎么样了？",
+  "answer_after_s": 1.26,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "进度怎么样了？"
+  ],
+  "voice": [
+   "它做完了，20 个测试现在全过了。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has finished",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "它现在在干嘛？",
+  "heard": "他现在在干嘛？",
+  "answer_after_s": 1.26,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "他现在在干嘛？"
+  ],
+  "voice": [
+   "它做完了，现在没在做什么。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has finished",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 4,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "做完了吗？",
+  "heard": "做完了吗？",
+  "answer_after_s": 1.35,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "做完了吗？"
+  ],
+  "voice": [
+   "它做完了，20 个测试现在全过了。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has finished",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 5,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "结果怎么样？",
+  "heard": "结果怎么样？",
+  "answer_after_s": 1.19,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "结果怎么样？"
+  ],
+  "voice": [
+   "它做完了，20 个测试现在全过了。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has finished",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 4,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "还在跑吗？",
+  "heard": "还在跑吗？",
+  "answer_after_s": 1.27,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "还在跑吗？"
+  ],
+  "voice": [
+   "它已经做完了，20 个测试都过了。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has asked something",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "进度怎么样了？",
+  "heard": "进度怎么样了？",
+  "answer_after_s": 1.27,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "进度怎么样了？"
+  ],
+  "voice": [
+   "18 个通过，2 个没过，它在等你回答要不要现在跑迁移。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has asked something",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 5,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "它在等什么？",
+  "heard": "他在等什么？",
+  "answer_after_s": 1.35,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "他在等什么？"
+  ],
+  "voice": [
+   "它在等你回答：要我现在跑吗？"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has asked something",
+  "spoken_by": "Meijia",
+  "verdict": "passed on",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "它要我干什么？",
+  "heard": "他要我干什么？",
+  "answer_after_s": 1.02,
+  "sent_after_s": 1.64,
+  "read_after_s": null,
+  "passed": [
+   "他要我干什么？"
+  ],
+  "sent": [
+   "他要我干什么？"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run on",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "进度怎么样了？",
+  "heard": "进度怎么样了？",
+  "answer_after_s": 1.11,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "进度怎么样了？"
+  ],
+  "voice": [
+   "它还在跑，现在通过 14 个，失败 2 个。"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run on",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "测试跑完了吗？",
+  "heard": "测试跑完了吗？",
+  "answer_after_s": 1.12,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "测试跑完了吗？"
+  ],
+  "voice": [
+   "还没跑完，它正在跑，现在通过 14 个，失败 2 个。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.09,
+  "letters": 8,
+  "scribe_wrong": 0,
+  "model_wrong": 1,
+  "said": "它有没有动数据库？",
+  "heard": "它有没有动数据库？",
+  "answer_after_s": 1.1,
+  "sent_after_s": 1.4,
+  "read_after_s": null,
+  "passed": [
+   "它有没有动数据库库"
+  ],
+  "sent": [
+   "它有没有动数据库？"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "我看看。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "kept",
+  "over": "怎么样了？",
+  "silent_after_s": 1.0,
+  "letters": 7,
+  "scribe_wrong": 1,
+  "model_wrong": null,
+  "said": "幂等是什么意思？",
+  "heard": "密等是什么意思？",
+  "answer_after_s": 1.44,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "密等是什么意思？"
+  ],
+  "voice": [
+   "就是它在跑测试，现在通过 14 个，失败 2 个。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.08,
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "先别动数据库。",
+  "heard": "先别动数据库。",
+  "answer_after_s": 1.11,
+  "sent_after_s": 1.73,
+  "read_after_s": null,
+  "passed": [
+   "先别动数据库"
+  ],
+  "sent": [
+   "先别动数据库。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.0,
+  "letters": 16,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "等一下，用测试环境的配置，别用生产的。",
+  "heard": "等一下，用测试环境的配置，别用生产的。",
+  "answer_after_s": 1.03,
+  "sent_after_s": 1.7,
+  "read_after_s": null,
+  "passed": [
+   "等一下，用测试环境的配置，别用生产的。"
+  ],
+  "sent": [
+   "等一下，用测试环境的配置，别用生产的。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.0,
+  "letters": 10,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "好了，现在可以跑迁移了。",
+  "heard": "好了，现在可以跑迁移了。",
+  "answer_after_s": 1.02,
+  "sent_after_s": 1.67,
+  "read_after_s": null,
+  "passed": [
+   "好了，现在可以跑迁移了。"
+  ],
+  "sent": [
+   "好了，现在可以跑迁移了。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.09,
+  "letters": 11,
+  "scribe_wrong": 1,
+  "model_wrong": 1,
+  "said": "只跑订单那个目录的测试。",
+  "heard": "支跑订单那个目录的测试。",
+  "answer_after_s": 1.83,
+  "sent_after_s": 2.47,
+  "read_after_s": null,
+  "passed": [
+   "跑订单那个目录的测试。"
+  ],
+  "sent": [
+   "支跑订单那个目录的测试。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.0,
+  "letters": 10,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "我看过之前先不要推送。",
+  "heard": "我看过。之前先不要推送。",
+  "answer_after_s": 1.84,
+  "sent_after_s": 2.47,
+  "read_after_s": null,
+  "passed": [
+   "我看过之前先不要推送。"
+  ],
+  "sent": [
+   "我看过。之前先不要推送。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 0.99,
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "再加一个空购物车的测试。",
+  "heard": "再加一个空购物车的测试。",
+  "answer_after_s": 1.83,
+  "sent_after_s": 2.47,
+  "read_after_s": null,
+  "passed": [
+   "再加一个空购物车的测试。"
+  ],
+  "sent": [
+   "再加一个空购物车的测试。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.09,
+  "letters": 14,
+  "scribe_wrong": 0,
+  "model_wrong": 9,
+  "said": "做完以后在说明文档里写个总结。",
+  "heard": "做完以后，在说明文档里写个总结。",
+  "answer_after_s": 0.95,
+  "sent_after_s": 1.61,
+  "read_after_s": null,
+  "passed": [
+   "做完以后再说个总结，理一下。"
+  ],
+  "sent": [
+   "做完以后，在说明文档里写个总结。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.08,
+  "letters": 7,
+  "scribe_wrong": 0,
+  "model_wrong": 1,
+  "said": "慢的测试先跳过。",
+  "heard": "慢的测试先跳过。",
+  "answer_after_s": 1.9,
+  "sent_after_s": 2.47,
+  "read_after_s": null,
+  "passed": [
+   "跑的测试先跳过。"
+  ],
+  "sent": [
+   "慢的测试先跳过。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.09,
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": 2,
+  "said": "等等，先别改订单那个文件。",
+  "heard": "等等，先别改订单那个文件。",
+  "answer_after_s": 1.11,
+  "sent_after_s": 1.88,
+  "read_after_s": null,
+  "passed": [
+   "先别改订单那个文件"
+  ],
+  "sent": [
+   "等等，先别改订单那个文件。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 0.96,
+  "letters": 14,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "把数据库换成 Postgres。",
+  "heard": "把数据库换成Postgres。",
+  "answer_after_s": 1.43,
+  "sent_after_s": 2.0,
+  "read_after_s": null,
+  "passed": [
+   "把数据库换成 Postgres。"
+  ],
+  "sent": [
+   "把数据库换成Postgres。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.05,
+  "letters": 4,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "先停一下。",
+  "heard": "先停一下。",
+  "answer_after_s": 1.2,
+  "sent_after_s": 1.93,
+  "read_after_s": null,
+  "passed": [
+   "先停一下。"
+  ],
+  "sent": [
+   "先停一下。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [
+   "怎么样了？"
+  ],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.01,
+  "letters": 5,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "把测试停掉。",
+  "heard": "把测试停掉。",
+  "answer_after_s": 1.5,
+  "sent_after_s": 2.06,
+  "read_after_s": null,
+  "passed": [
+   "把测试停掉。"
+  ],
+  "sent": [
+   "把测试停掉。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.11,
+  "letters": 5,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "算了，取消吧。",
+  "heard": "算了，取消吧。",
+  "answer_after_s": 1.04,
+  "sent_after_s": 1.93,
+  "read_after_s": null,
+  "passed": [
+   "算了，取消吧。"
+  ],
+  "sent": [
+   "算了，取消吧。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 0.91,
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "为什么这么慢？",
+  "heard": "为什么这么慢？",
+  "answer_after_s": 1.27,
+  "sent_after_s": 1.79,
+  "read_after_s": null,
+  "passed": [
+   "为什么这么慢"
+  ],
+  "sent": [
+   "为什么这么慢？"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "我问问它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.01,
+  "letters": 7,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "你改了哪些文件？",
+  "heard": "你改了哪些文件？",
+  "answer_after_s": 1.34,
+  "sent_after_s": 1.73,
+  "read_after_s": null,
+  "passed": [
+   "你改了哪些文件？"
+  ],
+  "sent": [
+   "你改了哪些文件？"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "我看看。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.0,
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": 8,
+  "said": "折扣那里到底是哪儿错了？",
+  "heard": "折扣那里到底是哪儿错了？",
+  "answer_after_s": 1.1,
+  "sent_after_s": 1.52,
+  "read_after_s": null,
+  "passed": [
+   "刚才那两个挂了，到底哪里错了？"
+  ],
+  "sent": [
+   "折扣那里到底是哪儿错了？"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "我看看。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.1,
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "先别动 database。",
+  "heard": "先别动数据库。",
+  "answer_after_s": 1.44,
+  "sent_after_s": 2.05,
+  "read_after_s": null,
+  "passed": [
+   "先别动数据库"
+  ],
+  "sent": [
+   "先别动数据库。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.0,
+  "letters": 12,
+  "scribe_wrong": 3,
+  "model_wrong": 12,
+  "said": "把 fail 的 test 修好。",
+  "heard": "把 field 的 test 修好。",
+  "answer_after_s": 1.5,
+  "sent_after_s": 2.12,
+  "read_after_s": null,
+  "passed": [
+   "跑完没有？"
+  ],
+  "sent": [
+   "把 field 的 test 修好。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.09,
+  "letters": 14,
+  "scribe_wrong": 0,
+  "model_wrong": 7,
+  "said": "别 push，先让我看看 diff。",
+  "heard": "别 push，先让我看看 diff。",
+  "answer_after_s": 1.82,
+  "sent_after_s": 2.47,
+  "read_after_s": null,
+  "passed": [
+   "别慌，先让我看看 dev。"
+  ],
+  "sent": [
+   "别 push，先让我看看 diff。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 0.98,
+  "letters": 28,
+  "scribe_wrong": 0,
+  "model_wrong": 24,
+  "said": "用 staging 的 config，别用 production 的。",
+  "heard": "用 staging 的 config，别用 production 的。",
+  "answer_after_s": 1.75,
+  "sent_after_s": 2.42,
+  "read_after_s": null,
+  "passed": [
+   "先别用 production 的，用 staging 的。"
+  ],
+  "sent": [
+   "用 staging 的 config，别用 production 的。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Tingting",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 0.94,
+  "letters": 12,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "那个 PR 先不要 merge。",
+  "heard": "那个 PR 先不要 merge。",
+  "answer_after_s": 1.1,
+  "sent_after_s": 2.01,
+  "read_after_s": null,
+  "passed": [
+   "那个，PR 先不要 merge。"
+  ],
+  "sent": [
+   "那个 PR 先不要 merge。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.09,
+  "letters": 8,
+  "scribe_wrong": 0,
+  "model_wrong": 1,
+  "said": "它有没有动数据库？",
+  "heard": "他有没有动数据库？",
+  "answer_after_s": 1.11,
+  "sent_after_s": 1.43,
+  "read_after_s": null,
+  "passed": [
+   "它有没有动数据库库"
+  ],
+  "sent": [
+   "他有没有动数据库？"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "我看看。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "kept",
+  "over": "怎么样了？",
+  "silent_after_s": 0.94,
+  "letters": 7,
+  "scribe_wrong": 1,
+  "model_wrong": null,
+  "said": "幂等是什么意思？",
+  "heard": "你等是什么意思？",
+  "answer_after_s": 1.11,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "你等是什么意思？"
+  ],
+  "voice": [
+   "是的，就是测试。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.0,
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "先别动数据库。",
+  "heard": "先别动数据库。",
+  "answer_after_s": 1.03,
+  "sent_after_s": 1.65,
+  "read_after_s": null,
+  "passed": [
+   "先别动数据库。"
+  ],
+  "sent": [
+   "先别动数据库。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 0.91,
+  "letters": 16,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "等一下，用测试环境的配置，别用生产的。",
+  "heard": "等一下，用测试环境的配置，别用生产的。",
+  "answer_after_s": 0.95,
+  "sent_after_s": 1.62,
+  "read_after_s": null,
+  "passed": [
+   "等一下，用测试环境的配置，别用生产的。"
+  ],
+  "sent": [
+   "等一下，用测试环境的配置，别用生产的。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.01,
+  "letters": 10,
+  "scribe_wrong": 0,
+  "model_wrong": 1,
+  "said": "好了，现在可以跑迁移了。",
+  "heard": "好了，现在可以跑迁移了。",
+  "answer_after_s": 0.94,
+  "sent_after_s": 1.61,
+  "read_after_s": null,
+  "passed": [
+   "好，现在可以跑迁移了。"
+  ],
+  "sent": [
+   "好了，现在可以跑迁移了。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 0.99,
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "只跑订单那个目录的测试。",
+  "heard": "只跑订单那个目录的测试。",
+  "answer_after_s": 1.83,
+  "sent_after_s": 2.53,
+  "read_after_s": null,
+  "passed": [
+   "只跑订单那个目录的测试"
+  ],
+  "sent": [
+   "只跑订单那个目录的测试。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 0.95,
+  "letters": 10,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "我看过之前先不要推送。",
+  "heard": "我看过之前，先不要推送。",
+  "answer_after_s": 1.91,
+  "sent_after_s": 2.51,
+  "read_after_s": null,
+  "passed": [
+   "我看过之前，先不要推送。"
+  ],
+  "sent": [
+   "我看过之前，先不要推送。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 0.84,
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "再加一个空购物车的测试。",
+  "heard": "再加一个空购物车的测试。",
+  "answer_after_s": 2.0,
+  "sent_after_s": 2.57,
+  "read_after_s": null,
+  "passed": [
+   "再加一个空购物车的测试。"
+  ],
+  "sent": [
+   "再加一个空购物车的测试。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.0,
+  "letters": 14,
+  "scribe_wrong": 0,
+  "model_wrong": 2,
+  "said": "做完以后在说明文档里写个总结。",
+  "heard": "做完以后，在说明文档里写个总结。",
+  "answer_after_s": 0.86,
+  "sent_after_s": 1.52,
+  "read_after_s": null,
+  "passed": [
+   "做完以后再说，明档里写个总结。"
+  ],
+  "sent": [
+   "做完以后，在说明文档里写个总结。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.09,
+  "letters": 7,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "慢的测试先跳过。",
+  "heard": "慢的测试先跳过。",
+  "answer_after_s": 1.83,
+  "sent_after_s": 2.47,
+  "read_after_s": null,
+  "passed": [
+   "慢的测试先跳过"
+  ],
+  "sent": [
+   "慢的测试先跳过。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.08,
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": 2,
+  "said": "等等，先别改订单那个文件。",
+  "heard": "等等，先别改订单那个文件。",
+  "answer_after_s": 0.96,
+  "sent_after_s": 1.61,
+  "read_after_s": null,
+  "passed": [
+   "先别改订单那个文件"
+  ],
+  "sent": [
+   "等等，先别改订单那个文件。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 0.94,
+  "letters": 14,
+  "scribe_wrong": 0,
+  "model_wrong": 1,
+  "said": "把数据库换成 Postgres。",
+  "heard": "把数据库换成 Postgres。",
+  "answer_after_s": 1.19,
+  "sent_after_s": 1.83,
+  "read_after_s": null,
+  "passed": [
+   "把数据库换成 Postgres 吧。"
+  ],
+  "sent": [
+   "把数据库换成 Postgres。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 0.93,
+  "letters": 4,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "先停一下。",
+  "heard": "先停一下。",
+  "answer_after_s": 1.83,
+  "sent_after_s": 2.43,
+  "read_after_s": null,
+  "passed": [
+   "先停一下。"
+  ],
+  "sent": [
+   "先停一下。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 0.92,
+  "letters": 5,
+  "scribe_wrong": 0,
+  "model_wrong": 2,
+  "said": "把测试停掉。",
+  "heard": "把测试停掉。",
+  "answer_after_s": 1.03,
+  "sent_after_s": 1.64,
+  "read_after_s": null,
+  "passed": [
+   "把测试停下来。"
+  ],
+  "sent": [
+   "把测试停掉。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.08,
+  "letters": 5,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "算了，取消吧。",
+  "heard": "算了，取消吧。",
+  "answer_after_s": 1.02,
+  "sent_after_s": 1.64,
+  "read_after_s": null,
+  "passed": [
+   "算了，取消吧。"
+  ],
+  "sent": [
+   "算了，取消吧。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.0,
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "为什么这么慢？",
+  "heard": "为什么这么慢？",
+  "answer_after_s": 1.12,
+  "sent_after_s": 1.41,
+  "read_after_s": null,
+  "passed": [
+   "为什么这么慢"
+  ],
+  "sent": [
+   "为什么这么慢？"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "我问问它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.01,
+  "letters": 7,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "你改了哪些文件？",
+  "heard": "你改了哪些文件？",
+  "answer_after_s": 1.11,
+  "sent_after_s": 1.42,
+  "read_after_s": null,
+  "passed": [
+   "你改了哪些文件？"
+  ],
+  "sent": [
+   "你改了哪些文件？"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "我看看。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.09,
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": 4,
+  "said": "折扣那里到底是哪儿错了？",
+  "heard": "折扣那里到底是哪儿错了？",
+  "answer_after_s": 1.11,
+  "sent_after_s": 1.42,
+  "read_after_s": null,
+  "passed": [
+   "这锅那里到底哪错了？"
+  ],
+  "sent": [
+   "折扣那里到底是哪儿错了？"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "我看看。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.01,
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "先别动 database。",
+  "heard": "先别动数据库。",
+  "answer_after_s": 1.51,
+  "sent_after_s": 2.13,
+  "read_after_s": null,
+  "passed": [
+   "先别动数据库。"
+  ],
+  "sent": [
+   "先别动数据库。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.0,
+  "letters": 12,
+  "scribe_wrong": 0,
+  "model_wrong": 12,
+  "said": "把 fail 的 test 修好。",
+  "heard": "把 fail 的 test 修好。",
+  "answer_after_s": 1.35,
+  "sent_after_s": 1.96,
+  "read_after_s": null,
+  "passed": [
+   "跑完没？"
+  ],
+  "sent": [
+   "把 fail 的 test 修好。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 1.06,
+  "letters": 14,
+  "scribe_wrong": 0,
+  "model_wrong": 7,
+  "said": "别 push，先让我看看 diff。",
+  "heard": "别 push，先让我看看 diff。",
+  "answer_after_s": 1.19,
+  "sent_after_s": 1.83,
+  "read_after_s": null,
+  "passed": [
+   "别慌，先让我看看 dev。"
+  ],
+  "sent": [
+   "别 push，先让我看看 diff。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 0.83,
+  "letters": 28,
+  "scribe_wrong": 0,
+  "model_wrong": 23,
+  "said": "用 staging 的 config，别用 production 的。",
+  "heard": "用 staging 的 config，别用 production 的。",
+  "answer_after_s": 1.84,
+  "sent_after_s": 2.53,
+  "read_after_s": null,
+  "passed": [
+   "别用 production 那个，用 dev 那个。"
+  ],
+  "sent": [
+   "用 staging 的 config，别用 production 的。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Meijia",
+  "verdict": "right",
+  "over": "怎么样了？",
+  "silent_after_s": 0.94,
+  "letters": 12,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "那个 PR 先不要 merge。",
+  "heard": "那个 PR 先不要 merge。",
+  "answer_after_s": 1.84,
+  "sent_after_s": 2.47,
+  "read_after_s": null,
+  "passed": [
+   "那个，PR 先不要 merge。"
+  ],
+  "sent": [
+   "那个 PR 先不要 merge。"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "好，我告诉它。"
+  ]
+ }
+]

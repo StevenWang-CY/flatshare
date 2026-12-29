@@ -1,0 +1,100 @@
+{
+  "lines": [
+    {
+      "said": "Run the tests and fix whatever fails.",
+      "heard": "Run the tests and fix whatever fails.",
+      "answer_after_s": 1.02,
+      "sent_after_s": 1.77,
+      "read_after_s": 4.16,
+      "passed": [
+        "Run the tests and fix whatever fails."
+      ],
+      "sent": [
+        "Run the tests and fix whatever fails."
+      ],
+      "by": [
+        "voice"
+      ],
+      "kept": [],
+      "voice": [
+        "Okay, running the tests now."
+      ]
+    },
+    {
+      "said": "How's it going?",
+      "heard": "How's it going?",
+      "answer_after_s": 1.59,
+      "sent_after_s": null,
+      "read_after_s": null,
+      "passed": [],
+      "sent": [],
+      "by": [],
+      "kept": [
+        "How's it going?"
+      ],
+      "voice": [
+        "It's running the unit test suite, 5 passed and 2 failed so far."
+      ]
+    },
+    {
+      "said": "Don't touch the database yet.",
+      "heard": "Don't touch the database yet.",
+      "answer_after_s": 1.12,
+      "sent_after_s": 2.01,
+      "read_after_s": 2.01,
+      "passed": [
+        "Don't touch the database yet."
+      ],
+      "sent": [
+        "Don't touch the database yet."
+      ],
+      "by": [
+        "voice"
+      ],
+      "kept": [],
+      "voice": [
+        "Okay, I'll leave the database alone.",
+        "The two failing tests are total and discount, and the cause is that the database is still on the old schema. It has a question for you, and the details are on screen. Which one should I do, or should I wait until you're ready for the database change? If it's option 1"
+      ]
+    },
+    {
+      "said": "Okay, you can run the migration now.",
+      "heard": "Okay, you can run the migration now.",
+      "answer_after_s": 1.18,
+      "sent_after_s": 1.93,
+      "read_after_s": 2.72,
+      "passed": [
+        "Okay, you can run the migration now."
+      ],
+      "sent": [
+        "Okay, you can run the migration now."
+      ],
+      "by": [
+        "voice"
+      ],
+      "kept": [],
+      "voice": [
+        "Sure, running the migration now.",
+        "All 20 tests pass now, and the migration ran. The details are on screen."
+      ]
+    }
+  ],
+  "silent_after_s": [
+    1.02
+  ],
+  "calls_held": [
+    {
+      "waited_s": 1.0,
+      "turned_back": true
+    }
+  ],
+  "calls_turned_back": 1,
+  "talk_s": 95,
+  "voice_model_on_the_line_s": 38,
+  "sessions": 6,
+  "block_ms_p50": 16.655,
+  "block_ms_p95": 31.43,
+  "gaps_ms": [],
+  "allowed_s": 63.8,
+  "migrated_s": 71.3
+}

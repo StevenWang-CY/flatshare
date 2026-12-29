@@ -1,0 +1,100 @@
+{
+  "lines": [
+    {
+      "said": "跑一下测试，把挂掉的修好。",
+      "heard": "跑一下测试，把挂掉的修好。",
+      "answer_after_s": 1.1,
+      "sent_after_s": 1.77,
+      "read_after_s": 3.51,
+      "passed": [
+        "好，你先别改登录页，我这边要测试。"
+      ],
+      "sent": [
+        "跑一下测试，把挂掉的修好。"
+      ],
+      "by": [
+        "voice"
+      ],
+      "kept": [],
+      "voice": [
+        "好，我告诉它。"
+      ]
+    },
+    {
+      "said": "进度怎么样了？",
+      "heard": "进度怎么样了？",
+      "answer_after_s": 1.66,
+      "sent_after_s": null,
+      "read_after_s": null,
+      "passed": [],
+      "sent": [],
+      "by": [],
+      "kept": [
+        "进度怎么样了？"
+      ],
+      "voice": [
+        "它还在跑，现在通过 5 个，失败 2 个。"
+      ]
+    },
+    {
+      "said": "先别动数据库。",
+      "heard": "先别动数据库。",
+      "answer_after_s": 1.11,
+      "sent_after_s": 1.77,
+      "read_after_s": 1.77,
+      "passed": [
+        "先别动数据库库"
+      ],
+      "sent": [
+        "先别动数据库。"
+      ],
+      "by": [
+        "voice"
+      ],
+      "kept": [],
+      "voice": [
+        "好，我告诉它。",
+        "先别动数据库，我已经停下，没有改任何东西。要我用哪一种？"
+      ]
+    },
+    {
+      "said": "好了，现在可以跑迁移了。",
+      "heard": "好了，现在可以跑迁移了。",
+      "answer_after_s": 1.03,
+      "sent_after_s": 1.67,
+      "read_after_s": 2.21,
+      "passed": [
+        "好了，现在可以跑迁移了。"
+      ],
+      "sent": [
+        "好了，现在可以跑迁移了。"
+      ],
+      "by": [
+        "voice"
+      ],
+      "kept": [],
+      "voice": [
+        "好，我告诉它。",
+        "测试都过了，20 个里 20 个都通过了，原来那两个订单测试也修好了。原因和修法都在屏幕上。"
+      ]
+    }
+  ],
+  "silent_after_s": [
+    1.08
+  ],
+  "calls_held": [
+    {
+      "waited_s": 0.65,
+      "turned_back": true
+    }
+  ],
+  "calls_turned_back": 1,
+  "talk_s": 89,
+  "voice_model_on_the_line_s": 43,
+  "sessions": 6,
+  "block_ms_p50": 17.96,
+  "block_ms_p95": 35.63,
+  "gaps_ms": [],
+  "allowed_s": 62.7,
+  "migrated_s": 68.6
+}

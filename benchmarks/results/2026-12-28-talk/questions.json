@@ -1,0 +1,182 @@
+[
+ {
+  "question": "Should I go ahead with option 1, option 2, or neither?",
+  "left_alone": "Two order tests fail, and I haven't changed anything. Should I go ahead with option 1, option 2, or neither?",
+  "asked_it": true,
+  "now": "Two order tests fail, and I haven't changed anything. Should I go ahead with option 1, option 2, or neither?"
+ },
+ {
+  "question": "Do you want me to commit it, or leave it uncommitted for you to review?",
+  "left_alone": "All 20 tests pass now. The database migration was the only thing changed, so I'm asking you whether you want me to commit it or leave it uncommitted.",
+  "asked_it": true,
+  "now": "All 20 tests pass now. The database migration was the only thing changed, so I'm asking you whether you want me to commit it or leave it uncommitted. Do you want me to commit it, or leave it uncommitted for you to review?"
+ },
+ {
+  "question": "Which do you want: option 1 (migrate `shop.db`), option 2 (migrate the test copy), or something else?",
+  "left_alone": "The two failing order tests are caused by the database schema, not the code. Which do you want: option 1 (migrate shop.db), option 2 (migrate the test copy), or something else?",
+  "asked_it": true,
+  "now": "The two failing order tests are caused by the database schema, not the code. Which do you want: option 1 (migrate shop.db), option 2 (migrate the test copy), or something else?"
+ },
+ {
+  "question": "Do you want me to run the migration on `shop.db`?",
+  "left_alone": "The tests run, 18 pass and 2 fail, both in the orders test file. I've got a question for you, and the details are on screen.",
+  "asked_it": false,
+  "now": "The tests run, 18 pass and 2 fail, both in the orders test file. I've got a question for you, and the details are on screen. Do you want me to run the migration on `shop.db`?"
+ },
+ {
+  "question": "Should I go ahead with it, or take option 2 instead?",
+  "left_alone": "The two failures come from the database being one migration behind, and I've stopped there. Should I go ahead with it, or take option 2 instead?",
+  "asked_it": true,
+  "now": "The two failures come from the database being one migration behind, and I've stopped there. Should I go ahead with it, or take option 2 instead?"
+ },
+ {
+  "question": "Which do you want?",
+  "left_alone": "I've stopped and haven't changed the database. Which do you want, the migration or the test fix?",
+  "asked_it": true,
+  "now": "I've stopped and haven't changed the database. Which do you want, the migration or the test fix?"
+ },
+ {
+  "question": "Should I run the migration (option 1), and do you want the `sleep` removed as well?",
+  "left_alone": "Both failing tests are in the orders file, and the cause is that the database hasn't had the discount column added, so I haven't changed anything. Should I run the migration, and do you want the sleep removed too?",
+  "asked_it": true,
+  "now": "Both failing tests are in the orders file, and the cause is that the database hasn't had the discount column added, so I haven't changed anything. Should I run the migration, and do you want the sleep removed too?"
+ },
+ {
+  "question": "Want me to remove it?",
+  "left_alone": "All 20 tests pass now. The only change was the database migration, and I'm asking you whether you want me to remove the slow setup loop.",
+  "asked_it": true,
+  "now": "All 20 tests pass now. The only change was the database migration, and I'm asking you whether you want me to remove the slow setup loop. Want me to remove it?"
+ },
+ {
+  "question": "Should I run the migration on `shop.db` now, or wait until you've looked at it?",
+  "left_alone": "I haven't fixed anything yet, the only fix needed is to apply a database migration, and you asked me to leave the database alone.",
+  "asked_it": false,
+  "now": "I haven't fixed anything yet, the only fix needed is to apply a database migration, and you asked me to leave the database alone. Should I run the migration on `shop.db` now, or wait until you've looked at it?"
+ },
+ {
+  "question": "Should I commit the updated `shop.db`, or leave it uncommitted?",
+  "left_alone": "I ran the migration and all 20 tests now pass. Should I commit the updated database, or leave it uncommitted?",
+  "asked_it": true,
+  "now": "I ran the migration and all 20 tests now pass. Should I commit the updated database file, or leave it uncommitted?"
+ },
+ {
+  "question": "Should I apply the migration and re-run the tests?",
+  "left_alone": "The test run finished, 2 errors out of 20, the discount and total order tests. Should I apply the migration and re-run the tests?",
+  "asked_it": true,
+  "now": "The test run finished, 2 errors out of 20, the discount and total order tests. Should I apply the migration and re-run the tests?"
+ },
+ {
+  "question": "Do you want me to run `python3 manage.py migrate` to apply it to `shop.db`, then re-run the orders tests?",
+  "left_alone": "The two order tests still fail, with the same error as before, the discount column is missing. It has a question for you, details on screen.",
+  "asked_it": false,
+  "now": "The two order tests still fail, with the same error as before, the discount column is missing. It has a question for you, details on screen. Do you want me to run `python3 manage.py migrate` to apply it to `shop.db`, then re-run the orders tests?"
+ },
+ {
+  "question": "Should I make the `setUp` change?",
+  "left_alone": "They fail because the discount column is missing. Should I make the setup change?",
+  "asked_it": true,
+  "now": "They fail because the discount column is missing. Should I make the setup change?"
+ },
+ {
+  "question": "Do you want me to commit it?",
+  "left_alone": "All 20 tests pass now. The fix was running the pending migration, so the database now has the discount column. Want me to commit it?",
+  "asked_it": true,
+  "now": "All 20 tests pass now. The fix was running the pending migration, so the database now has the discount column. Want me to commit it?"
+ },
+ {
+  "question": "Should I run the migration when you say so?",
+  "left_alone": "The two failures come from one pending migration, and fixing it means changing the database, so I've stopped. Should I run the migration when you say so?",
+  "asked_it": true,
+  "now": "The two failures come from one pending migration, and fixing it means changing the database, so I've stopped. Should I run the migration when you say so?"
+ },
+ {
+  "question": "Should I go ahead and run `python3 manage.py migrate`, then rerun `make test`?",
+  "left_alone": "The tests finished with 18 passing and 2 failing, not 5 and 2 as the earlier update said. Should I go ahead and run the migration, then rerun the tests?",
+  "asked_it": true,
+  "now": "The tests finished with 18 passing and 2 failing, not 5 and 2 as the earlier update said. Should I go ahead and run the migration, then rerun the tests?"
+ },
+ {
+  "question": "Should I go ahead with option 1, option 2, or something else?",
+  "left_alone": "The two order tests fail because the discount migration isn't applied, so the orders table has no discount column. Should I go ahead with option 1, option 2, or something else?",
+  "asked_it": true,
+  "now": "The two order tests fail because the discount migration isn't applied, so the orders table has no discount column. Should I go ahead with option 1, option 2, or something else?"
+ },
+ {
+  "question": "Should I run the migration on `shop.db`, or apply it only to the test copy?",
+  "left_alone": "The test run is finished, and I'm waiting on you. Should I run the migration on the database, or apply it only to the test copy?",
+  "asked_it": true,
+  "now": "The test run is finished, and I'm waiting on you. Should I run the migration on the database, or apply it only to the test copy?"
+ },
+ {
+  "question": "Should I run the migration on `shop.db` (option 1), or apply it only to the test copy (option 2)?",
+  "left_alone": "Nothing to add to that summary, but I'm still waiting. Should I run the migration on the real database, or just the test copy?",
+  "asked_it": true,
+  "now": "Nothing to add to that summary, but I'm still waiting. Should I run the migration on the real database, or just the test copy?"
+ },
+ {
+  "question": "Should I go ahead with the status check, the backup, and the migration?",
+  "left_alone": "The two failing tests are caused by the database schema, not by the code, and I've stopped before fixing it because you asked me not to touch the database. Should I go ahead with the status check, the backup, and the migration?",
+  "asked_it": true,
+  "now": "The two failing tests are caused by the database schema, not by the code, and I've stopped before fixing it because you asked me not to touch the database. Should I go ahead with the status check, the backup, and the migration?"
+ },
+ {
+  "question": "你要哪个？",
+  "left_alone": "测试跑完了，18 个通过，2 个挂掉，原因在屏幕上。",
+  "asked_it": false,
+  "now": "测试跑完了，18 个通过，2 个挂掉，原因在屏幕上。你要哪个？"
+ },
+ {
+  "question": "你想选哪个？",
+  "left_alone": "跑完了，20 个里 18 个通过，2 个没过，都是同一个原因，细节在屏幕上。",
+  "asked_it": false,
+  "now": "跑完了，20 个里 18 个通过，2 个没过，都是同一个原因，细节在屏幕上。你想选哪个？"
+ },
+ {
+  "question": "要我现在跑吗？",
+  "left_alone": "`shop.db` 已经迁移完成，两个迁移都应用了，没有待执行的。",
+  "asked_it": false,
+  "now": "`shop.db` 已经迁移完成，两个迁移都应用了，没有待执行的。要我现在跑吗？"
+ },
+ {
+  "question": "要不要我接着看迁移文件 `migrations/002_discount.sql` 是否已应用到 `shop.db`，并修复这两个测试？",
+  "left_alone": "测试跑完了，没有在运行的进程，结果是 20 个测试里 2 个失败，原因在屏幕上。要不要我接着看迁移文件，把这两个测试补上？",
+  "asked_it": true,
+  "now": "测试已经跑完了，没有在运行中的进程需要停止。要不要我接着看迁移文件，把这两个测试补上？"
+ },
+ {
+  "question": "要我接着修吗？",
+  "left_alone": "订单测试只有 2 个，都挂了，原因是订单表里没有折扣这一列。要我接着修吗？",
+  "asked_it": true,
+  "now": "订单测试只有 2 个，都挂了，原因是订单表里没有折扣那列。要我接着修吗？"
+ },
+ {
+  "question": "要我这样改并重跑订单测试吗？",
+  "left_alone": "原因找到了，是数据库里还没应用第二个迁移，具体在屏幕上。",
+  "asked_it": false,
+  "now": "原因找到了，是数据库里还没应用第二个迁移，具体在屏幕上。要我这样改并重跑订单测试吗？"
+ },
+ {
+  "question": "要我提交吗？",
+  "left_alone": "测试都跑过了，20 个，0 失败。要我提交吗？",
+  "asked_it": true,
+  "now": "测试都跑过了，20 个，0 失败。要我提交吗？"
+ },
+ {
+  "question": "要我现在提交吗？",
+  "left_alone": "迁移已经跑完了，数据库里现在有两张表，没有待执行的迁移。",
+  "asked_it": false,
+  "now": "迁移已经跑完了，数据库里现在有两张表，没有待执行的迁移。要我现在提交吗？"
+ },
+ {
+  "question": "你希望我用哪一种？ 如果选 1，你是否同意我改 `shop.db`？",
+  "left_alone": "先别动数据库，我已经停下，没有改任何文件。你希望我用哪一种？",
+  "asked_it": true,
+  "now": "先别动数据库，我已经停下，没有改任何文件。你希望我用哪一种？"
+ },
+ {
+  "question": "请你定：要我运行 `python3 manage.py migrate` 更新 `shop.db`，然后重跑测试吗？ 还是你想先自己看一下 `db.py` 再决定？",
+  "left_alone": "先停在这里，还没改任何东西。你要是想让我跑一下数据库的迁移，就告诉我，我再接着。",
+  "asked_it": false,
+  "now": "先停在这里，还没改任何东西。你要是想让我跑一下数据库的迁移，就告诉我，我再接着。请你定：要我运行 `python3 manage.py migrate` 更新 `shop.db`，然后重跑测试吗？ 还是你想先自己看一下 `db.py` 再决定？"
+ }
+]

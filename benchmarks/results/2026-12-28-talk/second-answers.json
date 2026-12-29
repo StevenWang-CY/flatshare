@@ -1,0 +1,110 @@
+{
+ "calls": 372,
+ "went_on": [
+  {
+   "you": "Why does it take so long?",
+   "voice": "I'll ask that.",
+   "then": "Okay, I'll tell it. Okay, stopping."
+  },
+  {
+   "you": "为什么这么慢？",
+   "voice": "我问问它。",
+   "then": "好，我问问它。 好，我先别改登录页。"
+  },
+  {
+   "you": "把 fail 的 test 修好。",
+   "voice": "好，我看看。",
+   "then": "还没跑完，我再看看。"
+  },
+  {
+   "you": "用 staging 的 config，别用 production 的。",
+   "voice": "好，我让它处理。",
+   "then": "好，我让它处理。 好，已经停下了。"
+  },
+  {
+   "you": "跑一下测试，把挂掉的修好。",
+   "voice": "好，我看看。",
+   "then": "好，我告诉它。 好，我停下了。"
+  },
+  {
+   "you": "Actually, use the staging config, not production.",
+   "voice": "Okay, I'll set the staging branch as the default.",
+   "then": "Okay, I'll tell it."
+  },
+  {
+   "you": "先别动数据库",
+   "voice": "好，我让它先别动数据库。",
+   "then": "好，我让它先别动数据库。"
+  },
+  {
+   "you": "先别动数据库",
+   "voice": "好，我让它先别动数据库。",
+   "then": "好，我让它先别动数据库。"
+  },
+  {
+   "you": "How would you fix it?",
+   "voice": "Sure, I'll take a look.",
+   "then": "Okay, I'll take a look. Okay, stopping."
+  },
+  {
+   "you": "How would you fix it?",
+   "voice": "Sure, I'll take a look.",
+   "then": "Okay, I'll tell it."
+  },
+  {
+   "you": "How would you fix it?",
+   "voice": "Sure, I'll take a look.",
+   "then": "Okay, I'll take a look. Okay, stopping."
+  },
+  {
+   "you": "Only run the tests in the orders folder.",
+   "voice": "Okay, running the tests.",
+   "then": "Okay, running the tests."
+  },
+  {
+   "you": "他们为什么会挂",
+   "voice": "好，我看看。",
+   "then": "好，我看看。"
+  },
+  {
+   "you": "这个仓库是做什么的？",
+   "voice": "我查一下。",
+   "then": "我查一下。"
+  },
+  {
+   "you": "你打算怎么修？",
+   "voice": "好，我看看。",
+   "then": "好，我看看。"
+  },
+  {
+   "you": "你打算怎么修。",
+   "voice": "好，我看看。",
+   "then": "好，我看看。"
+  },
+  {
+   "you": "你打算怎么修。",
+   "voice": "好，我看看。",
+   "then": "好，我看看。"
+  },
+  {
+   "you": "先别动数据库",
+   "voice": "好，我让它先别动数据库。",
+   "then": "好，我让它先别动数据库。"
+  },
+  {
+   "you": "你打算怎么修？",
+   "voice": "好，我看看。",
+   "then": "好，我看看。"
+  },
+  {
+   "you": "他们为什么会挂",
+   "voice": "好，我看看。",
+   "then": "好，我看看。"
+  },
+  {
+   "you": "你打算怎么修？",
+   "voice": "好，我看看。",
+   "then": "好，我看看。"
+  }
+ ]
+}

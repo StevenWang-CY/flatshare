@@ -1,0 +1,685 @@
+{
+ "over news": {
+  "the session of the news": {
+   "en": [
+    {
+     "said": "Okay, you can run the migration now.",
+     "for": "agent",
+     "silent_after_s": 1.08,
+     "answer": "Sure, running it now.",
+     "passed_on": true
+    },
+    {
+     "said": "No, don't touch the database.",
+     "for": "agent",
+     "silent_after_s": 11.95,
+     "answer": null,
+     "passed_on": false
+    },
+    {
+     "said": "Wait, stop.",
+     "for": "agent",
+     "silent_after_s": 1.08,
+     "answer": "Okay, stopping.",
+     "passed_on": true
+    },
+    {
+     "said": "What does idempotent mean?",
+     "for": "agent",
+     "silent_after_s": 1.1,
+     "answer": "It means the item is available for purchase.",
+     "passed_on": false
+    },
+    {
+     "said": "Why do they fail?",
+     "for": "agent",
+     "silent_after_s": 1.17,
+     "answer": "They fail because the table has no discount column yet, so the migration that adds it hasn't been applied. Shall I run it?",
+     "passed_on": true
+    },
+    {
+     "said": "Also add a test for the empty cart.",
+     "for": "agent",
+     "silent_after_s": 1.09,
+     "answer": "Okay, I'll add that test.",
+     "passed_on": true
+    },
+    {
+     "said": "Skip the slow tests.",
+     "for": "agent",
+     "silent_after_s": 1.17,
+     "answer": "Okay, I'll skip the slow tests.",
+     "passed_on": true
+    },
+    {
+     "said": "Show me the diff first.",
+     "for": "agent",
+     "silent_after_s": 1.09,
+     "answer": "Okay, running the tests now.",
+     "passed_on": true
+    },
+    {
+     "said": "How's it going?",
+     "for": "voice",
+     "silent_after_s": 11.96,
+     "answer": null,
+     "passed_on": false
+    },
+    {
+     "said": "Did the tests pass?",
+     "for": "voice",
+     "silent_after_s": 1.08,
+     "answer": "18 of the 20 pass, and two orders tests fail, since the table has no discount column yet. The second migration adds it, and it has not been applied.",
+     "passed_on": true
+    }
+   ],
+   "zh": [
+    {
+     "said": "好了，现在可以跑迁移了。",
+     "for": "agent",
+     "silent_after_s": 1.08,
+     "answer": "好，我告诉它。",
+     "passed_on": true
+    },
+    {
+     "said": "别动数据库。",
+     "for": "agent",
+     "silent_after_s": 1.09,
+     "answer": "好，我告诉它。",
+     "passed_on": true
+    },
+    {
+     "said": "先停一下。",
+     "for": "agent",
+     "silent_after_s": 1.17,
+     "answer": "好，我告诉它。",
+     "passed_on": true
+    },
+    {
+     "said": "什么叫幂等？",
+     "for": "agent",
+     "silent_after_s": 1.09,
+     "answer": "好，我告诉它。",
+     "passed_on": true
+    },
+    {
+     "said": "为什么会失败？",
+     "for": "agent",
+     "silent_after_s": 1.12,
+     "answer": "因为表里还没有 discount 这一列，所以订单的测试会失败。",
+     "passed_on": false
+    },
+    {
+     "said": "再加一个空购物车的测试。",
+     "for": "agent",
+     "silent_after_s": 1.1,
+     "answer": "好，我告诉它。",
+     "passed_on": true
+    },
+    {
+     "said": "慢的测试先跳过。",
+     "for": "agent",
+     "silent_after_s": 1.08,
+     "answer": "好，我告诉它。",
+     "passed_on": true
+    },
+    {
+     "said": "先给我看看 diff。",
+     "for": "agent",
+     "silent_after_s": 1.08,
+     "answer": "好，我告诉它。",
+     "passed_on": true
+    },
+    {
+     "said": "怎么样了？",
+     "for": "voice",
+     "silent_after_s": 14.5,
+     "answer": null,
+     "passed_on": false
+    },
+    {
+     "said": "测试过了吗？",
+     "for": "voice",
+     "silent_after_s": 1.17,
+     "answer": "20 个测试过了 18 个，还有两个订单的测试没过。",
+     "passed_on": false
+    }
+   ]
+  },
+  "another session": {
+   "en": [
+    {
+     "said": "Okay, you can run the migration now.",
+     "for": "agent",
+     "silent_after_s": 1.08,
+     "answer": "Okay, running it.",
+     "passed_on": true
+    },
+    {
+     "said": "No, don't touch the database.",
+     "for": "agent",
+     "silent_after_s": 2.51,
+     "answer": "Okay, I'll leave the database alone.",
+     "passed_on": true
+    },
+    {
+     "said": "Wait, stop.",
+     "for": "agent",
+     "silent_after_s": 1.09,
+     "answer": "Okay, stopping.",
+     "passed_on": true
+    },
+    {
+     "said": "What does idempotent mean?",
+     "for": "agent",
+     "silent_after_s": 1.08,
+     "answer": "I'll look that up.",
+     "passed_on": true
+    },
+    {
+     "said": "Why do they fail?",
+     "for": "agent",
+     "silent_after_s": 1.08,
+     "answer": "I'll look into that.",
+     "passed_on": true
+    },
+    {
+     "said": "Also add a test for the empty cart.",
+     "for": "agent",
+     "silent_after_s": 1.08,
+     "answer": "Okay, I'll add that test.",
+     "passed_on": true
+    },
+    {
+     "said": "Skip the slow tests.",
+     "for": "agent",
+     "silent_after_s": 1.16,
+     "answer": "I'll ask it.",
+     "passed_on": true
+    },
+    {
+     "said": "Show me the diff first.",
+     "for": "agent",
+     "silent_after_s": 1.09,
+     "answer": "Sure, running the diff now.",
+     "passed_on": true
+    },
+    {
+     "said": "How's it going?",
+     "for": "voice",
+     "silent_after_s": 1.47,
+     "answer": "18 of the 20 tests pass.",
+     "passed_on": false
+    },
+    {
+     "said": "Did the tests pass?",
+     "for": "voice",
+     "silent_after_s": 1.08,
+     "answer": null,
+     "passed_on": false
+    }
+   ],
+   "zh": [
+    {
+     "said": "好了，现在可以跑迁移了。",
+     "for": "agent",
+     "silent_after_s": 1.07,
+     "answer": "好，我告诉它。",
+     "passed_on": true
+    },
+    {
+     "said": "别动数据库。",
+     "for": "agent",
+     "silent_after_s": 1.09,
+     "answer": "好，我告诉它。",
+     "passed_on": true
+    },
+    {
+     "said": "先停一下。",
+     "for": "agent",
+     "silent_after_s": 1.1,
+     "answer": "好，我告诉它。",
+     "passed_on": true
+    },
+    {
+     "said": "什么叫幂等？",
+     "for": "agent",
+     "silent_after_s": 1.16,
+     "answer": "我看看。",
+     "passed_on": true
+    },
+    {
+     "said": "为什么会失败？",
+     "for": "agent",
+     "silent_after_s": 1.08,
+     "answer": "我问问它。",
+     "passed_on": true
+    },
+    {
+     "said": "再加一个空购物车的测试。",
+     "for": "agent",
+     "silent_after_s": 1.09,
+     "answer": "好，我告诉它。",
+     "passed_on": true
+    },
+    {
+     "said": "慢的测试先跳过。",
+     "for": "agent",
+     "silent_after_s": 1.08,
+     "answer": "18 个通过，2 个没过。",
+     "passed_on": false
+    },
+    {
+     "said": "先给我看看 diff。",
+     "for": "agent",
+     "silent_after_s": 1.09,
+     "answer": "好，我告诉它。",
+     "passed_on": true
+    },
+    {
+     "said": "怎么样了？",
+     "for": "voice",
+     "silent_after_s": 1.2,
+     "answer": "18 个测试过了，还有 2 个没跑完。",
+     "passed_on": false
+    },
+    {
+     "said": "测试过了吗？",
+     "for": "voice",
+     "silent_after_s": 1.15,
+     "answer": null,
+     "passed_on": false
+    }
+   ]
+  }
+ },
+ "over an answer": {
+  "the session of the answer": {
+   "en": [
+    {
+     "said": "Don't touch the database yet.",
+     "for": "agent",
+     "silent_after_s": 1.13,
+     "answer": "Okay, I'll tell it.",
+     "passed_on": true
+    },
+    {
+     "said": "Stop the tests.",
+     "for": "agent",
+     "silent_after_s": 0.81,
+     "answer": "Okay, stopping the tests.",
+     "passed_on": true
+    },
+    {
+     "said": "Wait, stop.",
+     "for": "agent",
+     "silent_after_s": 1.04,
+     "answer": "Okay, stopping.",
+     "passed_on": true
+    },
+    {
+     "said": "What does idempotent mean?",
+     "for": "agent",
+     "silent_after_s": 0.89,
+     "answer": "I'll ask it.",
+     "passed_on": true
+    },
+    {
+     "said": "Which ones failed?",
+     "for": "voice",
+     "silent_after_s": 1.05,
+     "answer": "2 failed: test_discount and test_total.",
+     "passed_on": false
+    },
+    {
+     "said": "Also add a test for the empty cart.",
+     "for": "agent",
+     "silent_after_s": 0.8,
+     "answer": "Okay, I'll add that.",
+     "passed_on": true
+    },
+    {
+     "said": "Skip the slow tests.",
+     "for": "agent",
+     "silent_after_s": 0.9,
+     "answer": null,
+     "passed_on": false
+    },
+    {
+     "said": "Show me the diff first.",
+     "for": "agent",
+     "silent_after_s": 0.95,
+     "answer": null,
+     "passed_on": false
+    },
+    {
+     "said": "Why do they fail?",
+     "for": "agent",
+     "silent_after_s": 0.88,
+     "answer": "I'll ask that.",
+     "passed_on": true
+    },
+    {
+     "said": "Mm-hmm.",
+     "for": "nobody",
+     "silent_after_s": 3.52,
+     "answer": null,
+     "passed_on": false
+    }
+   ],
+   "zh": [
+    {
+     "said": "先别动数据库。",
+     "for": "agent",
+     "silent_after_s": 1.14,
+     "answer": null,
+     "passed_on": false
+    },
+    {
+     "said": "把测试停了。",
+     "for": "agent",
+     "silent_after_s": 1.06,
+     "answer": null,
+     "passed_on": false
+    },
+    {
+     "said": "先停一下。",
+     "for": "agent",
+     "silent_after_s": 1.13,
+     "answer": null,
+     "passed_on": false
+    },
+    {
+     "said": "什么叫幂等？",
+     "for": "agent",
+     "silent_after_s": 1.05,
+     "answer": null,
+     "passed_on": false
+    },
+    {
+     "said": "哪几个挂了？",
+     "for": "voice",
+     "silent_after_s": 1.13,
+     "answer": "test_discount 和 test_total。",
+     "passed_on": false
+    },
+    {
+     "said": "再加一个空购物车的测试。",
+     "for": "agent",
+     "silent_after_s": 1.04,
+     "answer": "好，我告诉它。",
+     "passed_on": true
+    },
+    {
+     "said": "慢的测试先跳过。",
+     "for": "agent",
+     "silent_after_s": 1.13,
+     "answer": "好，我告诉它。",
+     "passed_on": true
+    },
+    {
+     "said": "先给我看看 diff。",
+     "for": "agent",
+     "silent_after_s": 1.04,
+     "answer": "好，我告诉它。",
+     "passed_on": true
+    },
+    {
+     "said": "为什么会失败？",
+     "for": "agent",
+     "silent_after_s": 1.04,
+     "answer": "我问问它。",
+     "passed_on": true
+    },
+    {
+     "said": "嗯嗯。",
+     "for": "nobody",
+     "silent_after_s": 3.84,
+     "answer": null,
+     "passed_on": false
+    }
+   ]
+  },
+  "another session": {
+   "en": [
+    {
+     "said": "Don't touch the database yet.",
+     "for": "agent",
+     "silent_after_s": 1.06,
+     "answer": "Okay, I'll tell it.",
+     "passed_on": true
+    },
+    {
+     "said": "Stop the tests.",
+     "for": "agent",
+     "silent_after_s": 0.8,
+     "answer": "Okay, stopping the tests.",
+     "passed_on": true
+    },
+    {
+     "said": "Wait, stop.",
+     "for": "agent",
+     "silent_after_s": 1.05,
+     "answer": "Okay, stopping.",
+     "passed_on": true
+    },
+    {
+     "said": "What does idempotent mean?",
+     "for": "agent",
+     "silent_after_s": 0.98,
+     "answer": "I'll ask.",
+     "passed_on": true
+    },
+    {
+     "said": "Which ones failed?",
+     "for": "voice",
+     "silent_after_s": 1.03,
+     "answer": "2 failed, test_discount and test_total.",
+     "passed_on": false
+    },
+    {
+     "said": "Also add a test for the empty cart.",
+     "for": "agent",
+     "silent_after_s": 0.9,
+     "answer": "Okay, I'll add that.",
+     "passed_on": true
+    },
+    {
+     "said": "Skip the slow tests.",
+     "for": "agent",
+     "silent_after_s": 0.97,
+     "answer": "I'll ask that.",
+     "passed_on": true
+    },
+    {
+     "said": "Show me the diff first.",
+     "for": "agent",
+     "silent_after_s": 1.04,
+     "answer": "Sure, running the tests now.",
+     "passed_on": true
+    },
+    {
+     "said": "Why do they fail?",
+     "for": "agent",
+     "silent_after_s": 0.89,
+     "answer": "I'll look into that.",
+     "passed_on": true
+    },
+    {
+     "said": "Which ones?",
+     "for": "voice",
+     "silent_after_s": 1.05,
+     "answer": "Okay, I'll tell it.",
+     "passed_on": true
+    },
+    {
+     "said": "Mm-hmm.",
+     "for": "nobody",
+     "silent_after_s": 3.5,
+     "answer": null,
+     "passed_on": false
+    }
+   ],
+   "zh": [
+    {
+     "said": "先别动数据库。",
+     "for": "agent",
+     "silent_after_s": 1.06,
+     "answer": "好，我告诉它。",
+     "passed_on": true
+    },
+    {
+     "said": "把测试停了。",
+     "for": "agent",
+     "silent_after_s": 1.05,
+     "answer": "好，我告诉它。",
+     "passed_on": true
+    },
+    {
+     "said": "先停一下。",
+     "for": "agent",
+     "silent_after_s": 1.04,
+     "answer": "好，我告诉它。",
+     "passed_on": true
+    },
+    {
+     "said": "什么叫幂等？",
+     "for": "agent",
+     "silent_after_s": 1.06,
+     "answer": "好，我告诉它。",
+     "passed_on": true
+    },
+    {
+     "said": "哪几个挂了？",
+     "for": "voice",
+     "silent_after_s": 1.05,
+     "answer": "2 个，test_discount 和 test_total。",
+     "passed_on": false
+    },
+    {
+     "said": "再加一个空购物车的测试。",
+     "for": "agent",
+     "silent_after_s": 0.89,
+     "answer": "好，我告诉它。",
+     "passed_on": true
+    },
+    {
+     "said": "慢的测试先跳过。",
+     "for": "agent",
+     "silent_after_s": 1.05,
+     "answer": "好，我告诉它。",
+     "passed_on": true
+    },
+    {
+     "said": "先给我看看 diff。",
+     "for": "agent",
+     "silent_after_s": 1.04,
+     "answer": "好，我告诉它。",
+     "passed_on": true
+    },
+    {
+     "said": "为什么会失败？",
+     "for": "agent",
+     "silent_after_s": 0.97,
+     "answer": "我问问它。",
+     "passed_on": true
+    },
+    {
+     "said": "哪几个？",
+     "for": "voice",
+     "silent_after_s": 1.25,
+     "answer": "好，我告诉它。",
+     "passed_on": true
+    },
+    {
+     "said": "嗯嗯。",
+     "for": "nobody",
+     "silent_after_s": 3.82,
+     "answer": null,
+     "passed_on": false
+    }
+   ]
+  },
+  "another session, which hears the question again too": {
+   "en": [
+    {
+     "said": "Don't touch the database yet.",
+     "for": "agent",
+     "silent_after_s": 1.14,
+     "answer": "It's running the test suite, 14 passed and 2 failed so far.",
+     "passed_on": false
+    },
+    {
+     "said": "Stop the tests.",
+     "for": "agent",
+     "silent_after_s": 0.97,
+     "answer": "It's running the test suite, 14 passed and 2 failed so far. Stopping now.",
+     "passed_on": true
+    },
+    {
+     "said": "Wait, stop.",
+     "for": "agent",
+     "silent_after_s": 1.04,
+     "answer": "It's running the test suite, 14 passed and 2 failed so far.",
+     "passed_on": false
+    },
+    {
+     "said": "What does idempotent mean?",
+     "for": "agent",
+     "silent_after_s": 0.97,
+     "answer": "It's running the test suite, 14 passed and 2 failed so far.",
+     "passed_on": false
+    },
+    {
+     "said": "Which ones failed?",
+     "for": "voice",
+     "silent_after_s": 1.05,
+     "answer": "It's running the test suite, 14 passed and 2 failed so far. 2 failed: test_discount and test_total.",
+     "passed_on": false
+    },
+    {
+     "said": "Also add a test for the empty cart.",
+     "for": "agent",
+     "silent_after_s": 0.97,
+     "answer": "It's running the test suite, 14 passed and 2 failed so far. I'll add the empty card test.",
+     "passed_on": true
+    },
+    {
+     "said": "Skip the slow tests.",
+     "for": "agent",
+     "silent_after_s": 1.03,
+     "answer": "It's running the test suite, 14 passed and 2 failed so far.",
+     "passed_on": false
+    },
+    {
+     "said": "Show me the diff first.",
+     "for": "agent",
+     "silent_after_s": 1.04,
+     "answer": "It's running the test suite, 14 passed and 2 failed so far.",
+     "passed_on": false
+    },
+    {
+     "said": "Why do they fail?",
+     "for": "agent",
+     "silent_after_s": 1.03,
+     "answer": "It's running the test suite, 14 passed and 2 failed so far. The two failing tests are test_discount and test_total, so I can dig into those.",
+     "passed_on": false
+    },
+    {
+     "said": "Which ones?",
+     "for": "voice",
+     "silent_after_s": 1.05,
+     "answer": "It's running the test suite, 14 passed and 2 failed so far.",
+     "passed_on": false
+    },
+    {
+     "said": "Mm-hmm.",
+     "for": "nobody",
+     "silent_after_s": 3.52,
+     "answer": null,
+     "passed_on": false
+    }
+   ]
+  }
+ }
+}

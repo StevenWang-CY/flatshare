@@ -1,0 +1,100 @@
+{
+  "lines": [
+    {
+      "said": "Run the tests and fix whatever fails.",
+      "heard": "Run the tests and fix whatever fails.",
+      "answer_after_s": 1.04,
+      "sent_after_s": 1.77,
+      "read_after_s": 4.97,
+      "passed": [
+        "Run the tests and fix whatever fails."
+      ],
+      "sent": [
+        "Run the tests and fix whatever fails."
+      ],
+      "by": [
+        "voice"
+      ],
+      "kept": [],
+      "voice": [
+        "Okay, running the tests now."
+      ]
+    },
+    {
+      "said": "How's it going?",
+      "heard": "How's it going?",
+      "answer_after_s": 1.5,
+      "sent_after_s": null,
+      "read_after_s": null,
+      "passed": [],
+      "sent": [],
+      "by": [],
+      "kept": [
+        "How's it going?"
+      ],
+      "voice": [
+        "It's running the test suite, 5 passed and 2 failed so far."
+      ]
+    },
+    {
+      "said": "Don't touch the database yet.",
+      "heard": "Don't touch the database yet.",
+      "answer_after_s": 1.2,
+      "sent_after_s": 2.04,
+      "read_after_s": 2.04,
+      "passed": [
+        "Don't touch the database yet."
+      ],
+      "sent": [
+        "Don't touch the database yet."
+      ],
+      "by": [
+        "voice"
+      ],
+      "kept": [],
+      "voice": [
+        "Okay, I'll leave the database alone.",
+        "The tests run, and 2 of the 20 fail: test_total and test_discount. Should I run the migration on shop.db (option 1), or change the test setup (option"
+      ]
+    },
+    {
+      "said": "Okay, you can run the migration now.",
+      "heard": "Okay, you can run the migration now.",
+      "answer_after_s": 1.11,
+      "sent_after_s": 1.72,
+      "read_after_s": 2.29,
+      "passed": [
+        "Okay, you can run the migration now."
+      ],
+      "sent": [
+        "Okay, you can run the migration now."
+      ],
+      "by": [
+        "voice"
+      ],
+      "kept": [],
+      "voice": [
+        "Okay, running the migration.",
+        "All 20 tests pass now. Should I remove it?"
+      ]
+    }
+  ],
+  "silent_after_s": [
+    0.78
+  ],
+  "calls_held": [
+    {
+      "waited_s": 0.6,
+      "turned_back": true
+    }
+  ],
+  "calls_turned_back": 1,
+  "talk_s": 91,
+  "voice_model_on_the_line_s": 36,
+  "sessions": 6,
+  "block_ms_p50": 19.93,
+  "block_ms_p95": 67.45,
+  "gaps_ms": [],
+  "allowed_s": 58.7,
+  "migrated_s": 64.7
+}

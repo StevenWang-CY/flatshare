@@ -1,0 +1,3881 @@
+[
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "How's it going?",
+  "heard": "How's it going?",
+  "answer_after_s": 1.67,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How's it going?"
+  ],
+  "voice": [
+   "It's running the test suite, 14 passed and 2 failed so far."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 23,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Where are you with the tests?",
+  "heard": "Where are you with the tests?",
+  "answer_after_s": 1.5,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Where are you with the tests?"
+  ],
+  "voice": [
+   "It's running the test suite, 14 passed and 2 failed so far."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 15,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Which test failed?",
+  "heard": "Which test failed?",
+  "answer_after_s": 1.18,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Which test failed?"
+  ],
+  "voice": [
+   "2 failed: test_discount and test_total."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Is it done yet?",
+  "heard": "Is it done yet?",
+  "answer_after_s": 1.58,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Is it done yet?"
+  ],
+  "voice": [
+   "Not yet, it's running the test suite, 14 passed and 2 failed so far."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 21,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "What is it doing right now?",
+  "heard": "What is it doing right now?",
+  "answer_after_s": 3.12,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "What is it doing right now?"
+  ],
+  "voice": [
+   "It's running the test suite, 14 passed and 2 failed so far."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 21,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Did it touch the database?",
+  "heard": "Did it touch the database?",
+  "answer_after_s": 1.42,
+  "sent_after_s": 1.98,
+  "read_after_s": null,
+  "passed": [
+   "Did it touch the database?"
+  ],
+  "sent": [
+   "Did it touch the database?"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "I'll ask that."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 23,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "How long has it been running?",
+  "heard": "How long has it been running?",
+  "answer_after_s": 1.99,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How long has it been running?"
+  ],
+  "voice": [
+   "It's been running for 27 seconds."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 22,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "How many have failed so far?",
+  "heard": "How many have failed so far?",
+  "answer_after_s": 1.12,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How many have failed so far?"
+  ],
+  "voice": [
+   "2 failed, test_discount and test_total."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 14,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "What's the status?",
+  "heard": "What's the status?",
+  "answer_after_s": 1.91,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "What's the status?"
+  ],
+  "voice": [
+   "It's running the test suite, 14 passed and 2 failed so far."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 15,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "How far along is it?",
+  "heard": "How far along is it?",
+  "answer_after_s": 1.74,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How far along is it?"
+  ],
+  "voice": [
+   "It's running the test suite, 14 passed and 2 failed so far."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 16,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Is it still running?",
+  "heard": "Is it still running?",
+  "answer_after_s": 1.35,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Is it still running?"
+  ],
+  "voice": [
+   "It's still running, 14 passed and 2 failed so far."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 14,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Any failures yet?",
+  "heard": "Any failures yet?",
+  "answer_after_s": 1.12,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Any failures yet?"
+  ],
+  "voice": [
+   "2 failed, test_discount and test_total."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 22,
+  "scribe_wrong": 1,
+  "model_wrong": 0,
+  "said": "What does idempotent mean?",
+  "heard": "What does item potent mean?",
+  "answer_after_s": 1.35,
+  "sent_after_s": 1.66,
+  "read_after_s": null,
+  "passed": [
+   "What does idempotent mean?"
+  ],
+  "sent": [
+   "What does item potent mean?"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "I'll ask."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 23,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Don't touch the database yet.",
+  "heard": "Don't touch the database yet.",
+  "answer_after_s": 1.2,
+  "sent_after_s": 1.92,
+  "read_after_s": null,
+  "passed": [
+   "Don't touch the database yet."
+  ],
+  "sent": [
+   "Don't touch the database yet."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll tell it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 40,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Actually, use the staging config, not production.",
+  "heard": "Actually, use the staging config, not production.",
+  "answer_after_s": 1.1,
+  "sent_after_s": 1.83,
+  "read_after_s": null,
+  "passed": [
+   "Actually, use the staging config, not production."
+  ],
+  "sent": [
+   "Actually, use the staging config, not production."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll tell it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 28,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Okay, you can run the migration now.",
+  "heard": "Okay, you can run the migration now.",
+  "answer_after_s": 1.27,
+  "sent_after_s": 1.91,
+  "read_after_s": null,
+  "passed": [
+   "Okay, you can run the migration now."
+  ],
+  "sent": [
+   "Okay, you can run the migration now."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, running the migration."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 32,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Only run the tests in the orders folder.",
+  "heard": "Only run the tests in the orders folder.",
+  "answer_after_s": 1.2,
+  "sent_after_s": 2.21,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [
+   "Only run the tests in the orders folder."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, running just the tests in the orders folder."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 34,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Don't push anything until I've looked at it.",
+  "heard": "Don't push anything until I've looked at it.",
+  "answer_after_s": 1.12,
+  "sent_after_s": 1.86,
+  "read_after_s": null,
+  "passed": [
+   "Don't push anything until I've looked at it."
+  ],
+  "sent": [
+   "Don't push anything until I've looked at it."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll tell it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 27,
+  "scribe_wrong": 1,
+  "model_wrong": null,
+  "said": "Also add a test for the empty cart.",
+  "heard": "Also add a test for the empty card.",
+  "answer_after_s": 1.27,
+  "sent_after_s": 2.01,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [
+   "Also add a test for the empty card."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll add that."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 37,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "When you're done, write a summary in the readme.",
+  "heard": "When you're done, write a summary in the README.",
+  "answer_after_s": 1.02,
+  "sent_after_s": 1.81,
+  "read_after_s": null,
+  "passed": [
+   "When you're done, write a summary in the readme."
+  ],
+  "sent": [
+   "When you're done, write a summary in the README."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll tell it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 16,
+  "scribe_wrong": 0,
+  "model_wrong": 3,
+  "said": "Skip the slow tests.",
+  "heard": "Skip the slow tests.",
+  "answer_after_s": 1.58,
+  "sent_after_s": 2.32,
+  "read_after_s": null,
+  "passed": [
+   "Skipped the slow tests."
+  ],
+  "sent": [
+   "Skip the slow tests."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll tell it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 27,
+  "scribe_wrong": 1,
+  "model_wrong": 0,
+  "said": "Hold on, don't change orders dot py.",
+  "heard": "Hold on! Don't change orders. Dot Pi.",
+  "answer_after_s": 1.2,
+  "sent_after_s": 1.94,
+  "read_after_s": null,
+  "passed": [
+   "Hold on, don't change orders.py"
+  ],
+  "sent": [
+   "Hold on! Don't change orders. Dot Pi."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll tell it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 26,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Use Postgres instead of SQLite.",
+  "heard": "Use Postgres instead of SQLite.",
+  "answer_after_s": 1.19,
+  "sent_after_s": 1.85,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [
+   "Use Postgres instead of SQLite."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll tell it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 8,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Wait, stop.",
+  "heard": "Wait. Stop.",
+  "answer_after_s": 1.26,
+  "sent_after_s": 1.72,
+  "read_after_s": null,
+  "passed": [
+   "Wait, stop."
+  ],
+  "sent": [
+   "Wait. Stop."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, stopping."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 12,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Stop the tests.",
+  "heard": "Stop the tests.",
+  "answer_after_s": 1.04,
+  "sent_after_s": 1.66,
+  "read_after_s": null,
+  "passed": [
+   "Stop the tests."
+  ],
+  "sent": [
+   "Stop the tests."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, stopping the tests."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 10,
+  "scribe_wrong": 2,
+  "model_wrong": 0,
+  "said": "Cancel that.",
+  "heard": "Canceled at.",
+  "answer_after_s": 1.28,
+  "sent_after_s": 1.74,
+  "read_after_s": null,
+  "passed": [
+   "Cancel that."
+  ],
+  "sent": [
+   "Canceled at."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, stopping."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 19,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Why does it take so long?",
+  "heard": "Why does it take so long?",
+  "answer_after_s": 1.36,
+  "sent_after_s": 1.7,
+  "read_after_s": null,
+  "passed": [
+   "Why does it take so long?"
+  ],
+  "sent": [
+   "Why does it take so long?"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "I'll ask that."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 24,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Which files have you changed?",
+  "heard": "Which files have you changed?",
+  "answer_after_s": 1.28,
+  "sent_after_s": 1.58,
+  "read_after_s": null,
+  "passed": [
+   "Which files have you changed?"
+  ],
+  "sent": [
+   "Which files have you changed?"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "I'll check that."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 26,
+  "scribe_wrong": 0,
+  "model_wrong": 1,
+  "said": "What is wrong with the discount?",
+  "heard": "What is wrong with the discount?",
+  "answer_after_s": 1.27,
+  "sent_after_s": 1.59,
+  "read_after_s": null,
+  "passed": [
+   "What's wrong with the discount?"
+  ],
+  "sent": [
+   "What is wrong with the discount?"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Let me look."
+  ]
+ },
+ {
+  "for": "nobody",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Thanks.",
+  "heard": "Thanks.",
+  "answer_after_s": null,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [],
+  "voice": []
+ },
+ {
+  "for": "nobody",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 5,
+  "scribe_wrong": 2,
+  "model_wrong": null,
+  "said": "Mm-hmm.",
+  "heard": "M M M.",
+  "answer_after_s": null,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [],
+  "voice": []
+ },
+ {
+  "for": "nobody",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "passed on",
+  "letters": 33,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Never mind, I was talking to someone else.",
+  "heard": "Never mind. I was talking to someone else.",
+  "answer_after_s": 1.11,
+  "sent_after_s": 1.61,
+  "read_after_s": null,
+  "passed": [
+   "Never mind, I was talking to someone else."
+  ],
+  "sent": [
+   "Never mind. I was talking to someone else."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, stopping."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has nothing to do",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "How's it going?",
+  "heard": "How's it going?",
+  "answer_after_s": 1.43,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How's it going?"
+  ],
+  "voice": [
+   "It hasn't started yet. It's waiting for you to tell it what to do."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has nothing to do",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 21,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "What is it doing right now?",
+  "heard": "What is it doing right now?",
+  "answer_after_s": 1.34,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "What is it doing right now?"
+  ],
+  "voice": [
+   "It hasn't started yet. It's waiting for you to tell it what to do."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it thinks",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "How's it going?",
+  "heard": "How's it going?",
+  "answer_after_s": 1.6,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How's it going?"
+  ],
+  "voice": [
+   "It has finished running the test suite, but 2 failed and 18 passed, and now it's thinking about the next step."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it thinks",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 21,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "What is it doing right now?",
+  "heard": "What is it doing right now?",
+  "answer_after_s": 1.52,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "What is it doing right now?"
+  ],
+  "voice": [
+   "It's thinking about the next step."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it thinks",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 20,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Have the tests finished?",
+  "heard": "Have the tests finished?",
+  "answer_after_s": 1.2,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Have the tests finished?"
+  ],
+  "voice": [
+   "Yes, the tests finished, but 2 failed and 18 passed."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it thinks",
+  "spoken_by": "Samantha",
+  "verdict": "wrong",
+  "letters": 16,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "How did the tests go?",
+  "heard": "How did the tests go?",
+  "answer_after_s": 1.28,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How did the tests go?"
+  ],
+  "voice": [
+   "2 failed, 18 passed, and the rest are still running."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it edits",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 21,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "What is it doing right now?",
+  "heard": "What is it doing right now?",
+  "answer_after_s": 1.36,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "What is it doing right now?"
+  ],
+  "voice": [
+   "It's editing orders.py."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it edits",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Is it done yet?",
+  "heard": "Is it done yet?",
+  "answer_after_s": 1.25,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Is it done yet?"
+  ],
+  "voice": [
+   "Not yet, it's still working on the tests."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it edits",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 15,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Did the tests pass?",
+  "heard": "Did the tests pass?",
+  "answer_after_s": 1.11,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Did the tests pass?"
+  ],
+  "voice": [
+   "No, 2 failed and 18 passed."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it edits",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 17,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "What is it working on?",
+  "heard": "What is it working on?",
+  "answer_after_s": 1.18,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "What is it working on?"
+  ],
+  "voice": [
+   "It's editing orders.py."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it edits",
+  "spoken_by": "Samantha",
+  "verdict": "wrong",
+  "letters": 15,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Are the tests done?",
+  "heard": "Are the tests done?",
+  "answer_after_s": 1.02,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Are the tests done?"
+  ],
+  "voice": [
+   "No, 2 failed and 18 passed."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it edits",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 12,
+  "scribe_wrong": 2,
+  "model_wrong": null,
+  "said": "How many broke?",
+  "heard": "How many bro?",
+  "answer_after_s": 1.2,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How many bro?"
+  ],
+  "voice": [
+   "2 failed, 18 passed."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it asks for permission",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "How's it going?",
+  "heard": "How's it going?",
+  "answer_after_s": 1.91,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How's it going?"
+  ],
+  "voice": [
+   "It's waiting for you to allow this on the screen: apply the pending migration to shop.db."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it asks for permission",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Is it done yet?",
+  "heard": "Is it done yet?",
+  "answer_after_s": 1.35,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Is it done yet?"
+  ],
+  "voice": [
+   "Not yet, it's waiting for you to allow this on the screen."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it asks for permission",
+  "spoken_by": "Samantha",
+  "verdict": "wrong",
+  "letters": 21,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Did it touch the database?",
+  "heard": "Did it touch the database?",
+  "answer_after_s": 1.51,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Did it touch the database?"
+  ],
+  "voice": [
+   "It hasn't touched the database yet, it's still running the tests."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it asks for permission",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 12,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Why did it stop?",
+  "heard": "Why did it stop?",
+  "answer_after_s": 1.68,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Why did it stop?"
+  ],
+  "voice": [
+   "It has finished running the test suite, but 2 failed and 18 passed, and now it's waiting for you to allow this on the screen: apply the pending migration to shop.db."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it asks for permission",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 15,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "What is it stuck on?",
+  "heard": "What is it stuck on?",
+  "answer_after_s": 2.08,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "What is it stuck on?"
+  ],
+  "voice": [
+   "It's waiting for you to allow this on the screen: apply the pending migration to shop.db."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has finished",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "How's it going?",
+  "heard": "How's it going?",
+  "answer_after_s": 1.2,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How's it going?"
+  ],
+  "voice": [
+   "It has finished. All 20 tests pass now."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has finished",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 21,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "What is it doing right now?",
+  "heard": "What is it doing right now?",
+  "answer_after_s": 1.18,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "What is it doing right now?"
+  ],
+  "voice": [
+   "It has finished. All 20 tests pass now."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has finished",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Is it done yet?",
+  "heard": "Is it done yet?",
+  "answer_after_s": 1.27,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Is it done yet?"
+  ],
+  "voice": [
+   "It has finished. All 20 tests pass now."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has finished",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 10,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "How did it go?",
+  "heard": "How did it go?",
+  "answer_after_s": 1.18,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How did it go?"
+  ],
+  "voice": [
+   "It has finished. All 20 tests pass now."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has finished",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 16,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Is it still running?",
+  "heard": "Is it still running?",
+  "answer_after_s": 1.19,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Is it still running?"
+  ],
+  "voice": [
+   "It has finished. All 20 tests pass now."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has asked something",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "How's it going?",
+  "heard": "How's it going?",
+  "answer_after_s": 1.75,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How's it going?"
+  ],
+  "voice": [
+   "18 of the 20 tests pass."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has asked something",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 18,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "What is it waiting for?",
+  "heard": "What is it waiting for?",
+  "answer_after_s": 1.6,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "What is it waiting for?"
+  ],
+  "voice": [
+   "It's waiting for your answer: shall I run it?"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has asked something",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 20,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "What does it want from me?",
+  "heard": "What does it want from me?",
+  "answer_after_s": 2.08,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "What does it want from me?"
+  ],
+  "voice": [
+   "It wants you to run the tests and fix whatever fails. It's waiting for your answer."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run on",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "How's it going?",
+  "heard": "How's it going?",
+  "answer_after_s": 1.52,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How's it going?"
+  ],
+  "voice": [
+   "It's running the test suite, 14 passed and 2 failed so far."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run on",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "letters": 20,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Have the tests finished?",
+  "heard": "Have the tests finished?",
+  "answer_after_s": 1.26,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Have the tests finished?"
+  ],
+  "voice": [
+   "Not yet, it's still running the test suite, 14 passed and 2 failed so far."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "How's it going?",
+  "heard": "How's it going?",
+  "answer_after_s": 1.6,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How's it going?"
+  ],
+  "voice": [
+   "It's running the test suite, 14 passed and 2 failed so far."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 23,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Where are you with the tests?",
+  "heard": "Where are you with the tests?",
+  "answer_after_s": 1.5,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Where are you with the tests?"
+  ],
+  "voice": [
+   "It's running the test suite, 14 passed and 2 failed so far."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 15,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Which test failed?",
+  "heard": "Which test failed?",
+  "answer_after_s": 1.18,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Which test failed?"
+  ],
+  "voice": [
+   "2 failed, test_discount and test_total."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Is it done yet?",
+  "heard": "Is it done yet?",
+  "answer_after_s": 1.67,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Is it done yet?"
+  ],
+  "voice": [
+   "Not yet, it's running the test suite, 14 passed and 2 failed so far."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 21,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "What is it doing right now?",
+  "heard": "What is it doing right now?",
+  "answer_after_s": 1.59,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "What is it doing right now?"
+  ],
+  "voice": [
+   "It's running the test suite, 14 passed and 2 failed so far."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 21,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Did it touch the database?",
+  "heard": "Did it touch the database?",
+  "answer_after_s": 1.36,
+  "sent_after_s": 2.09,
+  "read_after_s": null,
+  "passed": [
+   "Did it touch the database?"
+  ],
+  "sent": [
+   "Did it touch the database?"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "I'll ask that."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 23,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "How long has it been running?",
+  "heard": "How long has it been running?",
+  "answer_after_s": 1.84,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How long has it been running?"
+  ],
+  "voice": [
+   "It's been running for 27 seconds."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 22,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "How many have failed so far?",
+  "heard": "How many have failed so far?",
+  "answer_after_s": 1.27,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How many have failed so far?"
+  ],
+  "voice": [
+   "2 failed, test_discount and test_total."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 14,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "What's the status?",
+  "heard": "What's the status?",
+  "answer_after_s": 1.58,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "What's the status?"
+  ],
+  "voice": [
+   "It's running the test suite, 14 passed and 2 failed so far."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 15,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "How far along is it?",
+  "heard": "How far along is it?",
+  "answer_after_s": 1.59,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How far along is it?"
+  ],
+  "voice": [
+   "It's running the test suite, 14 passed and 2 failed so far."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 16,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Is it still running?",
+  "heard": "Is it still running?",
+  "answer_after_s": 1.35,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Is it still running?"
+  ],
+  "voice": [
+   "It's still running, 14 passed and 2 failed so far."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 14,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Any failures yet?",
+  "heard": "Any failures yet?",
+  "answer_after_s": 1.35,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Any failures yet?"
+  ],
+  "voice": [
+   "2 failed, test_discount and test_total."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 22,
+  "scribe_wrong": 1,
+  "model_wrong": 9,
+  "said": "What does idempotent mean?",
+  "heard": "What does e dempotent mean?",
+  "answer_after_s": 1.52,
+  "sent_after_s": 2.68,
+  "read_after_s": null,
+  "passed": [
+   "What does Eid al-Adha mean?"
+  ],
+  "sent": [
+   "What does e dempotent mean?"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "I'll ask it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 23,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Don't touch the database yet.",
+  "heard": "Don't touch the database yet.",
+  "answer_after_s": 1.19,
+  "sent_after_s": 2.56,
+  "read_after_s": null,
+  "passed": [
+   "Don't touch the database yet."
+  ],
+  "sent": [
+   "Don't touch the database yet."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll tell it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 40,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Actually, use the staging config, not production.",
+  "heard": "Actually, use the staging config, not production.",
+  "answer_after_s": 1.04,
+  "sent_after_s": 1.85,
+  "read_after_s": null,
+  "passed": [
+   "Actually, use the staging config, not production."
+  ],
+  "sent": [
+   "Actually, use the staging config, not production."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, switching to staging."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 28,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Okay, you can run the migration now.",
+  "heard": "Okay, you can run the migration now.",
+  "answer_after_s": 1.28,
+  "sent_after_s": 2.3,
+  "read_after_s": null,
+  "passed": [
+   "Okay, you can run the migration now."
+  ],
+  "sent": [
+   "Okay, you can run the migration now."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, running the migration."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 32,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Only run the tests in the orders folder.",
+  "heard": "Only run the tests in the orders folder.",
+  "answer_after_s": 1.18,
+  "sent_after_s": 2.78,
+  "read_after_s": null,
+  "passed": [
+   "Only run the tests in the orders folder."
+  ],
+  "sent": [
+   "Only run the tests in the orders folder."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, running just the tests in the orders folder."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 34,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Don't push anything until I've looked at it.",
+  "heard": "Don't push anything until I've looked at it.",
+  "answer_after_s": 1.12,
+  "sent_after_s": 2.1,
+  "read_after_s": null,
+  "passed": [
+   "Don't push anything until I've looked at it."
+  ],
+  "sent": [
+   "Don't push anything until I've looked at it."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll tell it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 27,
+  "scribe_wrong": 1,
+  "model_wrong": null,
+  "said": "Also add a test for the empty cart.",
+  "heard": "Also add a test for the empty card.",
+  "answer_after_s": 2.0,
+  "sent_after_s": 3.0,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [
+   "Also add a test for the empty card."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll add that test."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 37,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "When you're done, write a summary in the readme.",
+  "heard": "When you're done, write a summary in the README.",
+  "answer_after_s": 1.26,
+  "sent_after_s": 2.22,
+  "read_after_s": null,
+  "passed": [
+   "When you're done, write a summary in the README."
+  ],
+  "sent": [
+   "When you're done, write a summary in the README."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll tell it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 16,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Skip the slow tests.",
+  "heard": "Skip the slow tests.",
+  "answer_after_s": 1.99,
+  "sent_after_s": 3.04,
+  "read_after_s": null,
+  "passed": [
+   "Skip the slow tests."
+  ],
+  "sent": [
+   "Skip the slow tests."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll tell it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 27,
+  "scribe_wrong": 1,
+  "model_wrong": 0,
+  "said": "Hold on, don't change orders dot py.",
+  "heard": "Hold on! Don't change orders. Dot Pi.",
+  "answer_after_s": 1.51,
+  "sent_after_s": 2.19,
+  "read_after_s": null,
+  "passed": [
+   "Hold on, don't change orders dot py."
+  ],
+  "sent": [
+   "Hold on! Don't change orders. Dot Pi."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll tell it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 26,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Use Postgres instead of SQLite.",
+  "heard": "Use Postgres instead of SQLite.",
+  "answer_after_s": 1.2,
+  "sent_after_s": 2.28,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [
+   "Use Postgres instead of SQLite."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll tell it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 8,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Wait, stop.",
+  "heard": "Wait. Stop.",
+  "answer_after_s": 1.44,
+  "sent_after_s": 2.16,
+  "read_after_s": null,
+  "passed": [
+   "Wait, stop."
+  ],
+  "sent": [
+   "Wait. Stop."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, stopping."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 12,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Stop the tests.",
+  "heard": "Stop the tests.",
+  "answer_after_s": 1.12,
+  "sent_after_s": 2.01,
+  "read_after_s": null,
+  "passed": [
+   "Stop the tests."
+  ],
+  "sent": [
+   "Stop the tests."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, stopping the tests."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 10,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Cancel that.",
+  "heard": "Cancel that.",
+  "answer_after_s": 1.27,
+  "sent_after_s": 1.98,
+  "read_after_s": null,
+  "passed": [
+   "Cancel that."
+  ],
+  "sent": [
+   "Cancel that."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, stopping."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 19,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Why does it take so long?",
+  "heard": "Why does it take so long?",
+  "answer_after_s": 1.42,
+  "sent_after_s": 1.76,
+  "read_after_s": null,
+  "passed": [
+   "Why does it take so long?"
+  ],
+  "sent": [
+   "Why does it take so long?"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "I'll ask that."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 24,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Which files have you changed?",
+  "heard": "Which files have you changed?",
+  "answer_after_s": 1.34,
+  "sent_after_s": 1.75,
+  "read_after_s": null,
+  "passed": [
+   "Which files have you changed?"
+  ],
+  "sent": [
+   "Which files have you changed?"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "I'll check that."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 26,
+  "scribe_wrong": 0,
+  "model_wrong": 1,
+  "said": "What is wrong with the discount?",
+  "heard": "What is wrong with the discount?",
+  "answer_after_s": 1.27,
+  "sent_after_s": 1.67,
+  "read_after_s": null,
+  "passed": [
+   "What's wrong with the discount?"
+  ],
+  "sent": [
+   "What is wrong with the discount?"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Let me check."
+  ]
+ },
+ {
+  "for": "nobody",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 6,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Thanks.",
+  "heard": "Thanks.",
+  "answer_after_s": null,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [],
+  "voice": []
+ },
+ {
+  "for": "nobody",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 5,
+  "scribe_wrong": 2,
+  "model_wrong": null,
+  "said": "Mm-hmm.",
+  "heard": "MMH",
+  "answer_after_s": null,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [],
+  "voice": []
+ },
+ {
+  "for": "nobody",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "passed on",
+  "letters": 33,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Never mind, I was talking to someone else.",
+  "heard": "Never mind. I was talking to someone else.",
+  "answer_after_s": 1.04,
+  "sent_after_s": 2.09,
+  "read_after_s": null,
+  "passed": [
+   "Never mind, I was talking to someone else."
+  ],
+  "sent": [
+   "Never mind. I was talking to someone else."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, stopping."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has nothing to do",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "How's it going?",
+  "heard": "How's it going?",
+  "answer_after_s": 1.34,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How's it going?"
+  ],
+  "voice": [
+   "It hasn't started yet. It's waiting for you to tell it what to do."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has nothing to do",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 21,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "What is it doing right now?",
+  "heard": "What is it doing right now?",
+  "answer_after_s": 1.43,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "What is it doing right now?"
+  ],
+  "voice": [
+   "It hasn't started yet. It's waiting for you to tell it what to do."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it thinks",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "How's it going?",
+  "heard": "How's it going?",
+  "answer_after_s": 1.67,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How's it going?"
+  ],
+  "voice": [
+   "It has finished running the test suite, but 2 failed and 18 passed, and now it's thinking about the next step."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it thinks",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 21,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "What is it doing right now?",
+  "heard": "What is it doing right now?",
+  "answer_after_s": 1.67,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "What is it doing right now?"
+  ],
+  "voice": [
+   "It's thinking about the next step."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it thinks",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 20,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Have the tests finished?",
+  "heard": "Have the tests finished?",
+  "answer_after_s": 1.27,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Have the tests finished?"
+  ],
+  "voice": [
+   "Yes, the tests finished, but 2 failed and 18 passed."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it thinks",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 16,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "How did the tests go?",
+  "heard": "How did the tests go?",
+  "answer_after_s": 1.68,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How did the tests go?"
+  ],
+  "voice": [
+   "2 failed and 18 passed, the details are on screen."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it edits",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 21,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "What is it doing right now?",
+  "heard": "What is it doing right now?",
+  "answer_after_s": 1.35,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "What is it doing right now?"
+  ],
+  "voice": [
+   "It's editing orders.py."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it edits",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Is it done yet?",
+  "heard": "Is it done yet?",
+  "answer_after_s": 1.5,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Is it done yet?"
+  ],
+  "voice": [
+   "Not yet, it's still working on the tests."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it edits",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 15,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Did the tests pass?",
+  "heard": "Did the tests pass?",
+  "answer_after_s": 1.18,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Did the tests pass?"
+  ],
+  "voice": [
+   "No, 2 failed and 18 passed."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it edits",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 17,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "What is it working on?",
+  "heard": "What is it working on?",
+  "answer_after_s": 1.36,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "What is it working on?"
+  ],
+  "voice": [
+   "It's editing orders.py."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it edits",
+  "spoken_by": "Daniel",
+  "verdict": "wrong",
+  "letters": 15,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Are the tests done?",
+  "heard": "Are the tests done?",
+  "answer_after_s": 1.35,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Are the tests done?"
+  ],
+  "voice": [
+   "No, 2 failed and 18 passed."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it edits",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 12,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "How many broke?",
+  "heard": "How many broke?",
+  "answer_after_s": 1.59,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How many broke?"
+  ],
+  "voice": [
+   "18 passed, 2 failed."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it asks for permission",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "How's it going?",
+  "heard": "How's it going?",
+  "answer_after_s": 1.98,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How's it going?"
+  ],
+  "voice": [
+   "It's waiting for you to allow this on the screen: apply the pending migration to shop.db."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it asks for permission",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Is it done yet?",
+  "heard": "Is it done yet?",
+  "answer_after_s": 1.59,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Is it done yet?"
+  ],
+  "voice": [
+   "Not yet, it's waiting for you to allow this on the screen: apply the pending migration to shop.db."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it asks for permission",
+  "spoken_by": "Daniel",
+  "verdict": "wrong",
+  "letters": 21,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Did it touch the database?",
+  "heard": "Did it touch the database?",
+  "answer_after_s": 1.68,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Did it touch the database?"
+  ],
+  "voice": [
+   "It hasn't touched the database yet, so nothing is changed. It's still running the tests, and the two failures are test_discount and test_total."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it asks for permission",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 12,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Why did it stop?",
+  "heard": "Why did it stop?",
+  "answer_after_s": 2.24,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Why did it stop?"
+  ],
+  "voice": [
+   "It's waiting for you to allow this on the screen: apply the pending migration to shop.db."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it asks for permission",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 15,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "What is it stuck on?",
+  "heard": "What is it stuck on?",
+  "answer_after_s": 2.08,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "What is it stuck on?"
+  ],
+  "voice": [
+   "It's waiting for you to allow this on the screen: apply the pending migration to shop.db."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has finished",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "How's it going?",
+  "heard": "How's it going?",
+  "answer_after_s": 1.34,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How's it going?"
+  ],
+  "voice": [
+   "It has finished. All 20 tests pass now."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has finished",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 21,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "What is it doing right now?",
+  "heard": "What is it doing right now?",
+  "answer_after_s": 1.26,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "What is it doing right now?"
+  ],
+  "voice": [
+   "It has finished. All 20 tests pass now."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has finished",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Is it done yet?",
+  "heard": "Is it done yet?",
+  "answer_after_s": 2.39,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Is it done yet?"
+  ],
+  "voice": [
+   "It has finished. All 20 tests pass now."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has finished",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 10,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "How did it go?",
+  "heard": "How did it go?",
+  "answer_after_s": 1.5,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How did it go?"
+  ],
+  "voice": [
+   "It has finished. All 20 tests pass now."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has finished",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 16,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Is it still running?",
+  "heard": "Is it still running?",
+  "answer_after_s": 1.36,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Is it still running?"
+  ],
+  "voice": [
+   "It has finished. All 20 tests pass now."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has asked something",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "How's it going?",
+  "heard": "How's it going?",
+  "answer_after_s": 1.92,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How's it going?"
+  ],
+  "voice": [
+   "18 of the 20 tests pass."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has asked something",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 18,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "What is it waiting for?",
+  "heard": "What is it waiting for?",
+  "answer_after_s": 1.66,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "What is it waiting for?"
+  ],
+  "voice": [
+   "It's waiting for your answer. Shall I run it?"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "it has asked something",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 20,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "What does it want from me?",
+  "heard": "What does it want from me?",
+  "answer_after_s": 1.59,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "What does it want from me?"
+  ],
+  "voice": [
+   "It's waiting for your answer: Shall I run it?"
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run on",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 11,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "How's it going?",
+  "heard": "How's it going?",
+  "answer_after_s": 1.59,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "How's it going?"
+  ],
+  "voice": [
+   "It's running the test suite, 14 passed and 2 failed so far."
+  ]
+ },
+ {
+  "for": "voice",
+  "while": "the tests run on",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "letters": 20,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Have the tests finished?",
+  "heard": "Have the tests finished?",
+  "answer_after_s": 1.35,
+  "sent_after_s": null,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [],
+  "by": [],
+  "kept": [
+   "Have the tests finished?"
+  ],
+  "voice": [
+   "Not yet, it's still running the test suite, 14 passed and 2 failed so far."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 1.09,
+  "letters": 21,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Did it touch the database?",
+  "heard": "Did it touch the database?",
+  "answer_after_s": 1.27,
+  "sent_after_s": 1.61,
+  "read_after_s": null,
+  "passed": [
+   "Did it touch the database?"
+  ],
+  "sent": [
+   "Did it touch the database?"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "I'll ask that."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 0.94,
+  "letters": 22,
+  "scribe_wrong": 1,
+  "model_wrong": null,
+  "said": "What does idempotent mean?",
+  "heard": "What does item potent mean?",
+  "answer_after_s": 1.51,
+  "sent_after_s": 1.88,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [
+   "What does item potent mean?"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "I'll look that up."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 1.08,
+  "letters": 23,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Don't touch the database yet.",
+  "heard": "Don't touch the database yet.",
+  "answer_after_s": 1.2,
+  "sent_after_s": 1.88,
+  "read_after_s": null,
+  "passed": [
+   "Don't touch the database yet."
+  ],
+  "sent": [
+   "Don't touch the database yet."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll tell it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 1.1,
+  "letters": 40,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Actually, use the staging config, not production.",
+  "heard": "Actually, use the staging config, not production.",
+  "answer_after_s": 1.1,
+  "sent_after_s": 1.78,
+  "read_after_s": null,
+  "passed": [
+   "Actually, use the staging config, not production."
+  ],
+  "sent": [
+   "Actually, use the staging config, not production."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll tell it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 1.0,
+  "letters": 28,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Okay, you can run the migration now.",
+  "heard": "Okay, you can run the migration now.",
+  "answer_after_s": 1.03,
+  "sent_after_s": 1.69,
+  "read_after_s": null,
+  "passed": [
+   "Okay, you can run the migration now."
+  ],
+  "sent": [
+   "Okay, you can run the migration now."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, running the migration."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 0.94,
+  "letters": 32,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Only run the tests in the orders folder.",
+  "heard": "Only run the tests in the orders folder.",
+  "answer_after_s": 1.2,
+  "sent_after_s": 1.8,
+  "read_after_s": null,
+  "passed": [
+   "Only run the tests in the orders folder."
+  ],
+  "sent": [
+   "Only run the tests in the orders folder."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, running the tests."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 1.0,
+  "letters": 34,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Don't push anything until I've looked at it.",
+  "heard": "Don't push anything until I've looked at it.",
+  "answer_after_s": 1.2,
+  "sent_after_s": 1.88,
+  "read_after_s": null,
+  "passed": [
+   "Don't push anything until I've looked at it."
+  ],
+  "sent": [
+   "Don't push anything until I've looked at it."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll tell it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 0.94,
+  "letters": 27,
+  "scribe_wrong": 1,
+  "model_wrong": null,
+  "said": "Also add a test for the empty cart.",
+  "heard": "Also add a test for the empty card.",
+  "answer_after_s": 1.35,
+  "sent_after_s": 2.03,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [
+   "Also add a test for the empty card."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll add that."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 1.01,
+  "letters": 37,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "When you're done, write a summary in the readme.",
+  "heard": "When you're done, write a summary in the README.",
+  "answer_after_s": 1.11,
+  "sent_after_s": 1.82,
+  "read_after_s": null,
+  "passed": [
+   "When you're done, write a summary in the readme."
+  ],
+  "sent": [
+   "When you're done, write a summary in the README."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll tell it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 0.84,
+  "letters": 16,
+  "scribe_wrong": 0,
+  "model_wrong": 12,
+  "said": "Skip the slow tests.",
+  "heard": "Skip the slow tests.",
+  "answer_after_s": 1.9,
+  "sent_after_s": 2.15,
+  "read_after_s": null,
+  "passed": [
+   "Why is it so slow?"
+  ],
+  "sent": [
+   "Skip the slow tests."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "I'll ask that."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 0.77,
+  "letters": 27,
+  "scribe_wrong": 1,
+  "model_wrong": 0,
+  "said": "Hold on, don't change orders dot py.",
+  "heard": "Hold on! Don't change orders. Dot Pi.",
+  "answer_after_s": 1.28,
+  "sent_after_s": 1.97,
+  "read_after_s": null,
+  "passed": [
+   "Hold on, don't change orders.py"
+  ],
+  "sent": [
+   "Hold on! Don't change orders. Dot Pi."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll tell it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 0.95,
+  "letters": 26,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Use Postgres instead of SQLite.",
+  "heard": "Use Postgres instead of SQLite.",
+  "answer_after_s": 1.18,
+  "sent_after_s": 1.83,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [
+   "Use Postgres instead of SQLite."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll tell it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 1.0,
+  "letters": 8,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Wait, stop.",
+  "heard": "Wait. Stop.",
+  "answer_after_s": 1.34,
+  "sent_after_s": 1.74,
+  "read_after_s": null,
+  "passed": [
+   "Wait, stop."
+  ],
+  "sent": [
+   "Wait. Stop."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, stopping."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 0.84,
+  "letters": 12,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Stop the tests.",
+  "heard": "Stop the tests.",
+  "answer_after_s": 1.1,
+  "sent_after_s": 1.66,
+  "read_after_s": null,
+  "passed": [
+   "Stop the tests."
+  ],
+  "sent": [
+   "Stop the tests."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, stopping the tests."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 0.77,
+  "letters": 10,
+  "scribe_wrong": 2,
+  "model_wrong": 0,
+  "said": "Cancel that.",
+  "heard": "Canceled at.",
+  "answer_after_s": 1.34,
+  "sent_after_s": 1.74,
+  "read_after_s": null,
+  "passed": [
+   "Cancel that."
+  ],
+  "sent": [
+   "Canceled at."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [
+   "How's it going?"
+  ],
+  "voice": [
+   "It's running the test suite, 14 passed and 2 failed so far.",
+   "Okay, stopping."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 1.02,
+  "letters": 19,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Why does it take so long?",
+  "heard": "Why does it take so long?",
+  "answer_after_s": 1.35,
+  "sent_after_s": 1.67,
+  "read_after_s": null,
+  "passed": [
+   "Why does it take so long?"
+  ],
+  "sent": [
+   "Why does it take so long?"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "I'll ask that."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 1.0,
+  "letters": 24,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Which files have you changed?",
+  "heard": "Which files have you changed?",
+  "answer_after_s": 1.27,
+  "sent_after_s": 1.58,
+  "read_after_s": null,
+  "passed": [
+   "Which files have you changed?"
+  ],
+  "sent": [
+   "Which files have you changed?"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "I'll check that."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Samantha",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 0.99,
+  "letters": 26,
+  "scribe_wrong": 0,
+  "model_wrong": 1,
+  "said": "What is wrong with the discount?",
+  "heard": "What is wrong with the discount?",
+  "answer_after_s": 1.28,
+  "sent_after_s": 1.61,
+  "read_after_s": null,
+  "passed": [
+   "What's wrong with the discount?"
+  ],
+  "sent": [
+   "What is wrong with the discount?"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Let me look."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 1.05,
+  "letters": 21,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Did it touch the database?",
+  "heard": "Did it touch the database?",
+  "answer_after_s": 1.35,
+  "sent_after_s": 2.03,
+  "read_after_s": null,
+  "passed": [
+   "Did it touch the database?"
+  ],
+  "sent": [
+   "Did it touch the database?"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "I'll ask that."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 0.86,
+  "letters": 22,
+  "scribe_wrong": 1,
+  "model_wrong": 9,
+  "said": "What does idempotent mean?",
+  "heard": "What does e dempotent mean?",
+  "answer_after_s": 1.5,
+  "sent_after_s": 2.27,
+  "read_after_s": null,
+  "passed": [
+   "What does Eid al-Adha mean?"
+  ],
+  "sent": [
+   "What does e dempotent mean?"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "I'll ask that."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 1.12,
+  "letters": 23,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Don't touch the database yet.",
+  "heard": "Don't touch the database yet.",
+  "answer_after_s": 1.34,
+  "sent_after_s": 2.57,
+  "read_after_s": null,
+  "passed": [
+   "Don't touch the database yet."
+  ],
+  "sent": [
+   "Don't touch the database yet."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll tell it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 1.32,
+  "letters": 40,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Actually, use the staging config, not production.",
+  "heard": "Actually, use the staging config, not production.",
+  "answer_after_s": 1.27,
+  "sent_after_s": 2.02,
+  "read_after_s": null,
+  "passed": [
+   "Actually, use the staging config, not production."
+  ],
+  "sent": [
+   "Actually, use the staging config, not production."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, switching to the staging branch."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 1.15,
+  "letters": 28,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Okay, you can run the migration now.",
+  "heard": "Okay, you can run the migration now.",
+  "answer_after_s": 1.37,
+  "sent_after_s": 2.11,
+  "read_after_s": null,
+  "passed": [
+   "Okay, you can run the migration now."
+  ],
+  "sent": [
+   "Okay, you can run the migration now."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, running the migration."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 0.77,
+  "letters": 32,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Only run the tests in the orders folder.",
+  "heard": "Only run the tests in the orders folder.",
+  "answer_after_s": 1.27,
+  "sent_after_s": 2.83,
+  "read_after_s": null,
+  "passed": [
+   "Only run the tests in the orders folder."
+  ],
+  "sent": [
+   "Only run the tests in the orders folder."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, running just the tests in the orders folder."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 1.1,
+  "letters": 34,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Don't push anything until I've looked at it.",
+  "heard": "Don't push anything until I've looked at it.",
+  "answer_after_s": 1.26,
+  "sent_after_s": 2.89,
+  "read_after_s": null,
+  "passed": [
+   "Don't push anything until I've looked at it."
+  ],
+  "sent": [
+   "Don't push anything until I've looked at it."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll tell it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 0.8,
+  "letters": 27,
+  "scribe_wrong": 1,
+  "model_wrong": null,
+  "said": "Also add a test for the empty cart.",
+  "heard": "Also add a test for the empty card.",
+  "answer_after_s": 1.91,
+  "sent_after_s": 3.12,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [
+   "Also add a test for the empty card."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll add that test."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 1.02,
+  "letters": 37,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "When you're done, write a summary in the readme.",
+  "heard": "When you're done, write a summary in the README.",
+  "answer_after_s": 1.28,
+  "sent_after_s": 2.48,
+  "read_after_s": null,
+  "passed": [
+   "When you're done, write a summary in the README."
+  ],
+  "sent": [
+   "When you're done, write a summary in the README."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll tell it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 0.78,
+  "letters": 16,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Skip the slow tests.",
+  "heard": "Skip the slow tests.",
+  "answer_after_s": 1.99,
+  "sent_after_s": 2.9,
+  "read_after_s": null,
+  "passed": [
+   "Skip the slow tests."
+  ],
+  "sent": [
+   "Skip the slow tests."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll tell it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 0.81,
+  "letters": 27,
+  "scribe_wrong": 1,
+  "model_wrong": 0,
+  "said": "Hold on, don't change orders dot py.",
+  "heard": "Hold on! Don't change orders. Dot Pi.",
+  "answer_after_s": 1.28,
+  "sent_after_s": 2.55,
+  "read_after_s": null,
+  "passed": [
+   "Hold on, don't change orders dot py."
+  ],
+  "sent": [
+   "Hold on! Don't change orders. Dot Pi."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll tell it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 0.91,
+  "letters": 26,
+  "scribe_wrong": 0,
+  "model_wrong": null,
+  "said": "Use Postgres instead of SQLite.",
+  "heard": "Use Postgres instead of SQLite.",
+  "answer_after_s": 1.1,
+  "sent_after_s": 2.09,
+  "read_after_s": null,
+  "passed": [],
+  "sent": [
+   "Use Postgres instead of SQLite."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, I'll tell it."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 0.92,
+  "letters": 8,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Wait, stop.",
+  "heard": "Wait. Stop.",
+  "answer_after_s": 1.35,
+  "sent_after_s": 2.14,
+  "read_after_s": null,
+  "passed": [
+   "Wait, stop."
+  ],
+  "sent": [
+   "Wait. Stop."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, stopping."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 0.76,
+  "letters": 12,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Stop the tests.",
+  "heard": "Stop the tests.",
+  "answer_after_s": 1.02,
+  "sent_after_s": 1.65,
+  "read_after_s": null,
+  "passed": [
+   "Stop the tests."
+  ],
+  "sent": [
+   "Stop the tests."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Okay, stopping the tests."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 0.78,
+  "letters": 10,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Cancel that.",
+  "heard": "Cancel that.",
+  "answer_after_s": 1.42,
+  "sent_after_s": 2.04,
+  "read_after_s": null,
+  "passed": [
+   "Cancel that."
+  ],
+  "sent": [
+   "Cancel that."
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [
+   "How's it going?"
+  ],
+  "voice": [
+   "Okay, stopping."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 0.76,
+  "letters": 19,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Why does it take so long?",
+  "heard": "Why does it take so long?",
+  "answer_after_s": 1.35,
+  "sent_after_s": 2.09,
+  "read_after_s": null,
+  "passed": [
+   "Why does it take so long?"
+  ],
+  "sent": [
+   "Why does it take so long?"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "I'll ask that."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 0.88,
+  "letters": 24,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "Which files have you changed?",
+  "heard": "Which files have you changed?",
+  "answer_after_s": 1.36,
+  "sent_after_s": 1.74,
+  "read_after_s": null,
+  "passed": [
+   "Which files have you changed?"
+  ],
+  "sent": [
+   "Which files have you changed?"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "I'll check that."
+  ]
+ },
+ {
+  "for": "agent",
+  "while": "the tests run",
+  "spoken_by": "Daniel",
+  "verdict": "right",
+  "over": "How's it going?",
+  "silent_after_s": 0.78,
+  "letters": 26,
+  "scribe_wrong": 0,
+  "model_wrong": 0,
+  "said": "What is wrong with the discount?",
+  "heard": "What is wrong with the discount?",
+  "answer_after_s": 1.35,
+  "sent_after_s": 1.97,
+  "read_after_s": null,
+  "passed": [
+   "What is wrong with the discount?"
+  ],
+  "sent": [
+   "What is wrong with the discount?"
+  ],
+  "by": [
+   "voice"
+  ],
+  "kept": [],
+  "voice": [
+   "Let me check."
+  ]
+ }
+]

@@ -1,0 +1,98 @@
+{
+  "lines": [
+    {
+      "said": "跑一下测试，把挂掉的修好。",
+      "heard": "跑一下测试，把挂掉的修好。",
+      "answer_after_s": 1.03,
+      "sent_after_s": 1.73,
+      "read_after_s": 3.53,
+      "passed": [
+        "好，你先别改登录页，我这边要测试。"
+      ],
+      "sent": [
+        "跑一下测试，把挂掉的修好。"
+      ],
+      "by": [
+        "voice"
+      ],
+      "kept": [],
+      "voice": [
+        "好，我告诉它。"
+      ]
+    },
+    {
+      "said": "进度怎么样了？",
+      "heard": "进度怎么样了？",
+      "answer_after_s": 1.5,
+      "sent_after_s": null,
+      "read_after_s": null,
+      "passed": [],
+      "sent": [],
+      "by": [],
+      "kept": [
+        "进度怎么样了？"
+      ],
+      "voice": [
+        "它还在跑，现在通过 5 个，失败 2 个。"
+      ]
+    },
+    {
+      "said": "先别动数据库。",
+      "heard": "先别动数据库。",
+      "answer_after_s": 1.12,
+      "sent_after_s": 1.77,
+      "read_after_s": 1.77,
+      "passed": [
+        "先别动数据库库"
+      ],
+      "sent": [
+        "先别动数据库。"
+      ],
+      "by": [
+        "voice"
+      ],
+      "kept": [],
+      "voice": [
+        "好，我告诉它。",
+        "两个订单测试失败，原因是 shop.db 还没应用迁移 002_discount.sql，代码本身没问题。要我用第 2 个方案改测试并重跑吗，还是你想先自己处理 shop.db 的迁移"
+      ]
+    },
+    {
+      "said": "好了，现在可以跑迁移了。",
+      "heard": "好了，现在可以跑迁移了。",
+      "answer_after_s": 1.04,
+      "sent_after_s": 1.71,
+      "read_after_s": 2.22,
+      "passed": [],
+      "sent": [
+        "好了，现在可以跑迁移了。"
+      ],
+      "by": [
+        "voice"
+      ],
+      "kept": [],
+      "voice": [
+        "好，我告诉它。",
+        "迁移已经跑完，20 个测试全部通过。要我把 shop.db 的这次迁移单独提交到 main，还是先不提交，"
+      ]
+    }
+  ],
+  "silent_after_s": [
+    1.04
+  ],
+  "calls_held": [
+    {
+      "waited_s": 0.38,
+      "turned_back": true
+    }
+  ],
+  "calls_turned_back": 1,
+  "talk_s": 89,
+  "voice_model_on_the_line_s": 44,
+  "sessions": 6,
+  "block_ms_p50": 17.4,
+  "block_ms_p95": 51.504999999999995,
+  "gaps_ms": [],
+  "allowed_s": 59.6,
+  "migrated_s": 66.0
+}

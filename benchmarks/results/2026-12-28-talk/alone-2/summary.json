@@ -1,0 +1,36 @@
+{
+  "lines": [
+    {
+      "said": "Run the tests and fix whatever fails.",
+      "heard": "Run the tests and fix whatever fails.",
+      "answer_after_s": 1.03,
+      "sent_after_s": 1.74,
+      "read_after_s": 3.98,
+      "passed": [
+        "Run the tests and fix whatever fails."
+      ],
+      "sent": [
+        "Run the tests and fix whatever fails."
+      ],
+      "by": [
+        "voice"
+      ],
+      "kept": [],
+      "voice": [
+        "Okay, running the tests now.",
+        "All 20 tests pass now. Should I commit the migrated shop.db, or leave it uncommitted for you to review?"
+      ]
+    }
+  ],
+  "silent_after_s": [],
+  "calls_held": [],
+  "calls_turned_back": 0,
+  "talk_s": 72,
+  "voice_model_on_the_line_s": 15,
+  "sessions": 2,
+  "block_ms_p50": 16.02,
+  "block_ms_p95": 47.67,
+  "gaps_ms": [],
+  "allowed_s": 10.2,
+  "migrated_s": 46.3
+}

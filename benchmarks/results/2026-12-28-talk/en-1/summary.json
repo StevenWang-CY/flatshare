@@ -1,0 +1,104 @@
+{
+  "lines": [
+    {
+      "said": "Run the tests and fix whatever fails.",
+      "heard": "Run the tests and fix whatever fails.",
+      "answer_after_s": 1.11,
+      "sent_after_s": 1.79,
+      "read_after_s": 3.57,
+      "passed": [
+        "Run the tests and fix whatever fails."
+      ],
+      "sent": [
+        "Run the tests and fix whatever fails."
+      ],
+      "by": [
+        "voice"
+      ],
+      "kept": [],
+      "voice": [
+        "Okay, running the tests now."
+      ]
+    },
+    {
+      "said": "How's it going?",
+      "heard": "How's it going?",
+      "answer_after_s": 1.52,
+      "sent_after_s": null,
+      "read_after_s": null,
+      "passed": [],
+      "sent": [],
+      "by": [],
+      "kept": [
+        "How's it going?"
+      ],
+      "voice": [
+        "It's running the test suite, 5 passed and 2 failed so far."
+      ]
+    },
+    {
+      "said": "Don't touch the database yet.",
+      "heard": "Don't touch the database yet.",
+      "answer_after_s": 1.19,
+      "sent_after_s": 2.02,
+      "read_after_s": 2.02,
+      "passed": [
+        "Don't touch the database yet."
+      ],
+      "sent": [
+        "Don't touch the database yet."
+      ],
+      "by": [
+        "voice"
+      ],
+      "kept": [],
+      "voice": [
+        "Okay, I'll leave the database alone.",
+        "The two failing tests are test_total and test_discount. Which one do you want, and should I go ahead with it"
+      ]
+    },
+    {
+      "said": "Okay, you can run the migration now.",
+      "heard": "Okay, you can run the migration now.",
+      "answer_after_s": 1.1,
+      "sent_after_s": 1.89,
+      "read_after_s": 2.41,
+      "passed": [
+        "Okay, you can run the migration now."
+      ],
+      "sent": [
+        "Okay, you can run the migration now."
+      ],
+      "by": [
+        "voice"
+      ],
+      "kept": [],
+      "voice": [
+        "Sure, running the migration now.",
+        "All 20 tests pass now. The two order tests failed because the discount migration was missing, and I applied it, details on screen."
+      ]
+    }
+  ],
+  "silent_after_s": [
+    0.98
+  ],
+  "calls_held": [
+    {
+      "waited_s": 1.28,
+      "turned_back": true
+    },
+    {
+      "waited_s": 0.76,
+      "turned_back": true
+    }
+  ],
+  "calls_turned_back": 4,
+  "talk_s": 90,
+  "voice_model_on_the_line_s": 43,
+  "sessions": 6,
+  "block_ms_p50": 18.595,
+  "block_ms_p95": 33.59,
+  "gaps_ms": [],
+  "allowed_s": 71.2,
+  "migrated_s": 77.7
+}

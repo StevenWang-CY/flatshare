@@ -1,0 +1,36 @@
+{
+  "lines": [
+    {
+      "said": "Run the tests and fix whatever fails.",
+      "heard": "Run the tests and fix whatever fails.",
+      "answer_after_s": 1.11,
+      "sent_after_s": 1.8,
+      "read_after_s": 3.71,
+      "passed": [
+        "Run the tests and fix whatever fails."
+      ],
+      "sent": [
+        "Run the tests and fix whatever fails."
+      ],
+      "by": [
+        "voice"
+      ],
+      "kept": [],
+      "voice": [
+        "Okay, running the tests now.",
+        "All 20 tests pass now. The two failures were a database problem, not a code bug, and the details are on screen."
+      ]
+    }
+  ],
+  "silent_after_s": [],
+  "calls_held": [],
+  "calls_turned_back": 0,
+  "talk_s": 73,
+  "voice_model_on_the_line_s": 16,
+  "sessions": 2,
+  "block_ms_p50": 18.26,
+  "block_ms_p95": 103.21,
+  "gaps_ms": [],
+  "allowed_s": 13.0,
+  "migrated_s": 48.5
+}

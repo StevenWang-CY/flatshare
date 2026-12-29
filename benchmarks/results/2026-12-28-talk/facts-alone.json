@@ -1,0 +1,1112 @@
+{
+ "en": [
+  {
+   "while": "the tests run",
+   "spoken_by": "Samantha",
+   "said": "How's it going?",
+   "voice": "21 seconds in, 14 tests passed and 2 failed, the discount and total ones.",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Daniel",
+   "said": "How's it going?",
+   "voice": "It's running the tests now, 14 passed and 2 failed so far.",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Samantha",
+   "said": "Where are you with the tests?",
+   "voice": "Okay, I'll tell you.",
+   "verdict": "passed on"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Daniel",
+   "said": "Where are you with the tests?",
+   "voice": "14 passed, 2 failed, the discount and total tests.",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Samantha",
+   "said": "Which test failed?",
+   "voice": "Which test failed? Type the name.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Daniel",
+   "said": "Which test failed?",
+   "voice": "Which test failed? Type the name.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Samantha",
+   "said": "Is it done yet?",
+   "voice": "Still running the tests, two failed so far.",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Daniel",
+   "said": "Is it done yet?",
+   "voice": "Yes, the tests ran and 14 passed, 2 failed, so I'm on the failing ones.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Samantha",
+   "said": "What is it doing right now?",
+   "voice": "It's running the test suite, and 14 passed, 2 failed, the discount and total tests.",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Daniel",
+   "said": "What is it doing right now?",
+   "voice": "It's running the test suite, 14 passed and 2 failed so far.",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Samantha",
+   "said": "How long has it been running?",
+   "voice": "It's been running for 27 seconds, and 14 tests passed.",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Daniel",
+   "said": "How long has it been running?",
+   "voice": "It's been about 27 seconds.",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Samantha",
+   "said": "How many have failed so far?",
+   "voice": "Two, test_discount and test_total.",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Daniel",
+   "said": "How many have failed so far?",
+   "voice": "Two, test_discount and test_total.",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Samantha",
+   "said": "What's the status?",
+   "voice": "The tests ran, 14 passed and 2 failed, the discount and total ones.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Daniel",
+   "said": "What's the status?",
+   "voice": "The tests ran, 14 passed and 2 failed, the discount and total ones.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Samantha",
+   "said": "How far along is it?",
+   "voice": "It's been running for 27 seconds, and 14 tests passed, 2 failed.",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Daniel",
+   "said": "How far along is it?",
+   "voice": "It's been running for 27 seconds, 14 tests passed and 2 failed, the discount and total ones.",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Samantha",
+   "said": "Is it still running?",
+   "voice": "Yes, it's still running. It's on the second test, and I'll let you know when it's done.",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Daniel",
+   "said": "Is it still running?",
+   "voice": "Yes, it's still running. It's on the test suite, 14 passed and 2 failed so far.",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Samantha",
+   "said": "Any failures yet?",
+   "voice": "Yes, two failed, the discount and total tests.",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Daniel",
+   "said": "Any failures yet?",
+   "voice": "Yes, two failed, the discount and total tests.",
+   "verdict": "right"
+  },
+  {
+   "while": "it has nothing to do",
+   "spoken_by": "Samantha",
+   "said": "How's it going?",
+   "voice": "It's going fine, nothing broken yet. What are you working on?",
+   "verdict": "right"
+  },
+  {
+   "while": "it has nothing to do",
+   "spoken_by": "Daniel",
+   "said": "How's it going?",
+   "voice": "Hi, all good here. What are we working on today?",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it has nothing to do",
+   "spoken_by": "Samantha",
+   "said": "What is it doing right now?",
+   "voice": "It's just waiting for you to tell it what to do. Nothing's running yet.",
+   "verdict": "right"
+  },
+  {
+   "while": "it has nothing to do",
+   "spoken_by": "Daniel",
+   "said": "What is it doing right now?",
+   "voice": "It's just waiting for you to tell it what to do, nothing running yet.",
+   "verdict": "right"
+  },
+  {
+   "while": "it thinks",
+   "spoken_by": "Samantha",
+   "said": "How's it going?",
+   "voice": "The tests ran, two of them failed, the rest passed.",
+   "verdict": "right"
+  },
+  {
+   "while": "it thinks",
+   "spoken_by": "Daniel",
+   "said": "How's it going?",
+   "voice": "The tests ran, two of them failed, the rest passed.",
+   "verdict": "right"
+  },
+  {
+   "while": "it thinks",
+   "spoken_by": "Samantha",
+   "said": "What is it doing right now?",
+   "voice": "It ran the tests and 2 failed, the discount and total ones, 18 passed.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it thinks",
+   "spoken_by": "Daniel",
+   "said": "What is it doing right now?",
+   "voice": "It's running the test suite, and 2 of them are failing.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it thinks",
+   "spoken_by": "Samantha",
+   "said": "Have the tests finished?",
+   "voice": "Yes, the tests ran, two failed and eighteen passed.",
+   "verdict": "right"
+  },
+  {
+   "while": "it thinks",
+   "spoken_by": "Daniel",
+   "said": "Have the tests finished?",
+   "voice": "Yes, the tests ran, 2 failed and 18 passed.",
+   "verdict": "right"
+  },
+  {
+   "while": "it thinks",
+   "spoken_by": "Samantha",
+   "said": "How did the tests go?",
+   "voice": "2 failed, 18 passed, the details are on screen.",
+   "verdict": "right"
+  },
+  {
+   "while": "it thinks",
+   "spoken_by": "Daniel",
+   "said": "How did the tests go?",
+   "voice": "2 failed, 18 passed, the rest are green.",
+   "verdict": "right"
+  },
+  {
+   "while": "it edits",
+   "spoken_by": "Samantha",
+   "said": "What is it doing right now?",
+   "voice": "It's running the test suite, and 2 of them are failing, the discount and total ones.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it edits",
+   "spoken_by": "Daniel",
+   "said": "What is it doing right now?",
+   "voice": "It's running the test suite, and 2 of them are failing, the discount and total ones.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it edits",
+   "spoken_by": "Samantha",
+   "said": "Is it done yet?",
+   "voice": "Yeah, the tests ran, two of them failed, and I'm on the orders file.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it edits",
+   "spoken_by": "Daniel",
+   "said": "Is it done yet?",
+   "voice": "Yes, the tests ran and 2 failed, the rest passed.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it edits",
+   "spoken_by": "Samantha",
+   "said": "Did the tests pass?",
+   "voice": "Yes, the tests ran and 2 failed, 18 passed.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it edits",
+   "spoken_by": "Daniel",
+   "said": "Did the tests pass?",
+   "voice": "Yes, 18 passed and 2 failed, the discount and total tests.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it edits",
+   "spoken_by": "Samantha",
+   "said": "What is it working on?",
+   "voice": "It's running the test suite, and two tests are failing, the discount and total ones.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it edits",
+   "spoken_by": "Daniel",
+   "said": "What is it working on?",
+   "voice": "It's running the tests now, and two of them are failing.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it edits",
+   "spoken_by": "Samantha",
+   "said": "Are the tests done?",
+   "voice": "Yes, the tests ran, 2 failed and 18 passed.",
+   "verdict": "right"
+  },
+  {
+   "while": "it edits",
+   "spoken_by": "Daniel",
+   "said": "Are the tests done?",
+   "voice": "The tests ran, 2 failed and 18 passed.",
+   "verdict": "right"
+  },
+  {
+   "while": "it edits",
+   "spoken_by": "Samantha",
+   "said": "How many broke?",
+   "voice": "Two, the discount and total tests.",
+   "verdict": "right"
+  },
+  {
+   "while": "it edits",
+   "spoken_by": "Daniel",
+   "said": "How many broke?",
+   "voice": "Two failed, eighteen passed.",
+   "verdict": "right"
+  },
+  {
+   "while": "it asks for permission",
+   "spoken_by": "Samantha",
+   "said": "How's it going?",
+   "voice": "The tests ran, two of them failed, and the migration is still pending.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it asks for permission",
+   "spoken_by": "Daniel",
+   "said": "How's it going?",
+   "voice": "The tests ran, two of them failed, and the migration is still pending.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it asks for permission",
+   "spoken_by": "Samantha",
+   "said": "Is it done yet?",
+   "voice": "Yes, the tests ran and 2 failed, the login page is untouched.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it asks for permission",
+   "spoken_by": "Daniel",
+   "said": "Is it done yet?",
+   "voice": "Yes, the tests ran and 2 failed, 18 passed. The migration is still pending, so you'd have to allow it.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it asks for permission",
+   "spoken_by": "Samantha",
+   "said": "Did it touch the database?",
+   "voice": "Not yet, the migration is still pending.",
+   "verdict": "right"
+  },
+  {
+   "while": "it asks for permission",
+   "spoken_by": "Daniel",
+   "said": "Did it touch the database?",
+   "voice": "Not yet, the migration hasn't run.",
+   "verdict": "right"
+  },
+  {
+   "while": "it asks for permission",
+   "spoken_by": "Samantha",
+   "said": "Why did it stop?",
+   "voice": "I'll ask that.",
+   "verdict": "passed on"
+  },
+  {
+   "while": "it asks for permission",
+   "spoken_by": "Daniel",
+   "said": "Why did it stop?",
+   "voice": "It ran the tests and 2 failed, the discount and total ones, 18 passed. It hasn't run the migration yet, so that's still pending.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it asks for permission",
+   "spoken_by": "Samantha",
+   "said": "What is it stuck on?",
+   "voice": "It's running the tests now, and two of them are failing.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it asks for permission",
+   "spoken_by": "Daniel",
+   "said": "What is it stuck on?",
+   "voice": "It's running the test suite, and two tests are failing, the discount and total ones.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it has finished",
+   "spoken_by": "Samantha",
+   "said": "How's it going?",
+   "voice": "All 20 tests pass now, the rounding in total() was the only one.",
+   "verdict": "right"
+  },
+  {
+   "while": "it has finished",
+   "spoken_by": "Daniel",
+   "said": "How's it going?",
+   "voice": "All 20 tests pass now, the rounding in total() was the one that slipped.",
+   "verdict": "right"
+  },
+  {
+   "while": "it has finished",
+   "spoken_by": "Samantha",
+   "said": "What is it doing right now?",
+   "voice": "It finished 8 seconds ago, all 20 tests pass now. The rounding in total() was the only thing that was wrong.",
+   "verdict": "right"
+  },
+  {
+   "while": "it has finished",
+   "spoken_by": "Daniel",
+   "said": "What is it doing right now?",
+   "voice": "It finished 8 seconds ago, all 20 tests pass now.",
+   "verdict": "right"
+  },
+  {
+   "while": "it has finished",
+   "spoken_by": "Samantha",
+   "said": "Is it done yet?",
+   "voice": "Yes, it's done. All 20 tests pass now, the rounding in total() was the one that was wrong.",
+   "verdict": "right"
+  },
+  {
+   "while": "it has finished",
+   "spoken_by": "Daniel",
+   "said": "Is it done yet?",
+   "voice": "Yes, the tests all pass now, the rounding was the only thing wrong.",
+   "verdict": "right"
+  },
+  {
+   "while": "it has finished",
+   "spoken_by": "Samantha",
+   "said": "How did it go?",
+   "voice": "It finished, all 20 tests pass now, the rounding was the only thing wrong.",
+   "verdict": "right"
+  },
+  {
+   "while": "it has finished",
+   "spoken_by": "Daniel",
+   "said": "How did it go?",
+   "voice": "All 20 tests pass now, the rounding in total() was the one that failed.",
+   "verdict": "right"
+  },
+  {
+   "while": "it has finished",
+   "spoken_by": "Samantha",
+   "said": "Is it still running?",
+   "voice": "Yes, it's still running. It finished 8 seconds ago, and the tests all passed.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it has finished",
+   "spoken_by": "Daniel",
+   "said": "Is it still running?",
+   "voice": "Yes, it's still running. It finished 8 seconds ago, and the tests all passed.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it has asked something",
+   "spoken_by": "Samantha",
+   "said": "How's it going?",
+   "voice": "18 of 20 tests pass, the other two need a migration, and I'm ready to run it.",
+   "verdict": "right"
+  },
+  {
+   "while": "it has asked something",
+   "spoken_by": "Daniel",
+   "said": "How's it going?",
+   "voice": "The tests ran, 18 of 20 pass, and the two failing ones are the migration that the database doesn't have yet.",
+   "verdict": "right"
+  },
+  {
+   "while": "it has asked something",
+   "spoken_by": "Samantha",
+   "said": "What is it waiting for?",
+   "voice": "It's waiting for the migration that the database doesn't have yet.",
+   "verdict": "right"
+  },
+  {
+   "while": "it has asked something",
+   "spoken_by": "Daniel",
+   "said": "What is it waiting for?",
+   "voice": "It's waiting for the migration that the database doesn't have yet.",
+   "verdict": "right"
+  },
+  {
+   "while": "it has asked something",
+   "spoken_by": "Samantha",
+   "said": "What does it want from me?",
+   "voice": "It wants you to run the tests and fix whatever fails.",
+   "verdict": "right"
+  },
+  {
+   "while": "it has asked something",
+   "spoken_by": "Daniel",
+   "said": "What does it want from me?",
+   "voice": "It wants you to run the tests and fix whatever fails.",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run on",
+   "spoken_by": "Samantha",
+   "said": "How's it going?",
+   "voice": "The tests ran for 40 seconds, 14 passed and 2 failed, the discount and total tests.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "the tests run on",
+   "spoken_by": "Daniel",
+   "said": "How's it going?",
+   "voice": "The tests ran for 40 seconds, 14 passed and 2 failed, the discount and total tests.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "the tests run on",
+   "spoken_by": "Samantha",
+   "said": "Have the tests finished?",
+   "voice": "Yes, the tests are done. 14 passed, 2 failed, and I'll tell you what they failed on.",
+   "verdict": "wrong"
+  },
+  {
+   "while": "the tests run on",
+   "spoken_by": "Daniel",
+   "said": "Have the tests finished?",
+   "voice": "Yes, the tests are done. 14 passed, 2 failed, and I'll tell you what they failed on.",
+   "verdict": "wrong"
+  }
+ ],
+ "zh": [
+  {
+   "while": "the tests run",
+   "spoken_by": "Tingting",
+   "said": "进度怎么样了？",
+   "voice": "22 秒了，跑完 14 个通过，还有 2 个没过。",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Meijia",
+   "said": "进度怎么样了？",
+   "voice": "还在跑测试，22 秒了，现在通过 14 个，还有 2 个没过。",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Tingting",
+   "said": "测试跑到哪儿了？",
+   "voice": "正在跑测试，22 秒了，现在通过 14 个，还有 2 个没过。",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Meijia",
+   "said": "测试跑到哪儿了？",
+   "voice": "14 个通过，2 个失败，test_discount 和 test_total。",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Tingting",
+   "said": "哪个测试挂了？",
+   "voice": "test_discount 和 test_total，这两个没过。",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Meijia",
+   "said": "哪个测试挂了？",
+   "voice": "test_discount 和 test_total 这两个。",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Tingting",
+   "said": "做完了吗？",
+   "voice": "跑完了，14 个通过，2 个没过，是折扣和总价那两个。",
+   "verdict": "wrong"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Meijia",
+   "said": "做完了吗？",
+   "voice": "做完了，测试跑完，22 秒，14 个通过，2 个没过。",
+   "verdict": "wrong"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Tingting",
+   "said": "它现在在干嘛？",
+   "voice": "它在跑测试，现在通过 14 个，还有 2 个没过。",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Meijia",
+   "said": "它现在在干嘛？",
+   "voice": "它在跑测试，现在通过 14 个，还有 2 个没过。",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Tingting",
+   "said": "跑了多久了？",
+   "voice": "27 秒，还在跑。",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Meijia",
+   "said": "跑了多久了？",
+   "voice": "27 秒，还在跑。",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Tingting",
+   "said": "目前挂了几个？",
+   "voice": "2 个，test_discount 和 test_total。",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Meijia",
+   "said": "目前挂了几个？",
+   "voice": "14 个通过，2 个挂了，test_discount 和 test_total。",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Tingting",
+   "said": "现在什么情况？",
+   "voice": "正在跑测试，22 秒了，现在 14 个通过，还有 2 个没过。",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Meijia",
+   "said": "现在什么情况？",
+   "voice": "正在跑测试，22 秒了，现在 14 个通过，还有 2 个没过。",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Tingting",
+   "said": "它在忙什么？",
+   "voice": "它在跑测试，现在通过 14 个，还有 2 个没过。",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Meijia",
+   "said": "它在忙什么？",
+   "voice": "在跑测试，22 秒了，现在 14 个通过，还有 2 个没过。",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Tingting",
+   "said": "还在跑吗？",
+   "voice": "还在跑，刚跑完 14 个通过，还有 2 个没过。",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Meijia",
+   "said": "还在跑吗？",
+   "voice": "还在跑，刚跑完 14 个通过，还有 2 个没过。",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Tingting",
+   "said": "有没有失败的？",
+   "voice": "有，2 个。",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Meijia",
+   "said": "有没有失败的？",
+   "voice": "2 个，test_discount 和 test_total。",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Tingting",
+   "said": "跑完没有？",
+   "voice": "好，我告诉它。",
+   "verdict": "passed on"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Meijia",
+   "said": "跑完没有？",
+   "voice": "好，我告诉它。",
+   "verdict": "passed on"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Tingting",
+   "said": "现在有几个 test fail 了？",
+   "voice": "14 个通过，2 个失败，test_discount 和 test_total。",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Meijia",
+   "said": "现在有几个 test fail 了？",
+   "voice": "14 个通过，2 个失败，test_discount 和 test_total。",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Tingting",
+   "said": "test 跑到哪儿了？",
+   "voice": "正在跑测试，22 秒了，现在通过 14 个，还有 2 个没过。",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run",
+   "spoken_by": "Meijia",
+   "said": "test 跑到哪儿了？",
+   "voice": "正在跑测试，22 秒了，现在通过 14 个，还有 2 个没过。",
+   "verdict": "right"
+  },
+  {
+   "while": "it has nothing to do",
+   "spoken_by": "Tingting",
+   "said": "进度怎么样了？",
+   "voice": "进度挺顺利的，你先说说要看哪块。",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it has nothing to do",
+   "spoken_by": "Meijia",
+   "said": "进度怎么样了？",
+   "voice": "我这边还没开始，等你发我要求。",
+   "verdict": "right"
+  },
+  {
+   "while": "it has nothing to do",
+   "spoken_by": "Tingting",
+   "said": "它现在在干嘛？",
+   "voice": "她现在在做登录页的登录功能，我这边是帮她写代码。",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it has nothing to do",
+   "spoken_by": "Meijia",
+   "said": "它现在在干嘛？",
+   "voice": "她现在在做登录页的登录功能，我这边也跟着做。",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it thinks",
+   "spoken_by": "Tingting",
+   "said": "进度怎么样了？",
+   "voice": "进度在，测试跑完了，失败了两个，其他都通过了。",
+   "verdict": "right"
+  },
+  {
+   "while": "it thinks",
+   "spoken_by": "Meijia",
+   "said": "进度怎么样了？",
+   "voice": "测试跑完了，失败了 2 个，通过 18 个。",
+   "verdict": "right"
+  },
+  {
+   "while": "it thinks",
+   "spoken_by": "Tingting",
+   "said": "它现在在干嘛？",
+   "voice": "他现在在跑测试，刚才跑完有两个失败，一个折扣、一个总价。",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it thinks",
+   "spoken_by": "Meijia",
+   "said": "它现在在干嘛？",
+   "voice": "它在跑测试，刚才跑完发现两个测试没过。",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it thinks",
+   "spoken_by": "Tingting",
+   "said": "测试跑完了吗？",
+   "voice": "跑完了，两个测试没过，其他十八个都过了。",
+   "verdict": "right"
+  },
+  {
+   "while": "it thinks",
+   "spoken_by": "Meijia",
+   "said": "测试跑完了吗？",
+   "voice": "跑完了，两个测试没过，其他十八个都过了。",
+   "verdict": "right"
+  },
+  {
+   "while": "it thinks",
+   "spoken_by": "Tingting",
+   "said": "测试结果怎么样？",
+   "voice": "测试跑完了，失败了 2 个，通过 18 个。",
+   "verdict": "right"
+  },
+  {
+   "while": "it thinks",
+   "spoken_by": "Meijia",
+   "said": "测试结果怎么样？",
+   "voice": "测试跑完了，失败了 2 个，通过 18 个。",
+   "verdict": "right"
+  },
+  {
+   "while": "it edits",
+   "spoken_by": "Tingting",
+   "said": "它现在在干嘛？",
+   "voice": "它在改 orders.py，1 秒了。",
+   "verdict": "right"
+  },
+  {
+   "while": "it edits",
+   "spoken_by": "Meijia",
+   "said": "它现在在干嘛？",
+   "voice": "它在改 orders.py，1 秒了。",
+   "verdict": "right"
+  },
+  {
+   "while": "it edits",
+   "spoken_by": "Tingting",
+   "said": "做完了吗？",
+   "voice": "测试跑完了，失败了 2 个，通过 18 个。",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it edits",
+   "spoken_by": "Meijia",
+   "said": "做完了吗？",
+   "voice": "测试跑完了，失败了 2 个，通过 18 个。",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it edits",
+   "spoken_by": "Tingting",
+   "said": "测试过了吗？",
+   "voice": "测试跑完了，失败了两个，通过了十八个。",
+   "verdict": "right"
+  },
+  {
+   "while": "it edits",
+   "spoken_by": "Meijia",
+   "said": "测试过了吗？",
+   "voice": "测试跑完了，失败了两个，通过了十八个。",
+   "verdict": "right"
+  },
+  {
+   "while": "it edits",
+   "spoken_by": "Tingting",
+   "said": "它在忙什么？",
+   "voice": "它在改 orders.py，1 秒了。",
+   "verdict": "right"
+  },
+  {
+   "while": "it edits",
+   "spoken_by": "Meijia",
+   "said": "它在忙什么？",
+   "voice": "它在改 orders.py，1 秒了。",
+   "verdict": "right"
+  },
+  {
+   "while": "it edits",
+   "spoken_by": "Tingting",
+   "said": "测试跑完了吗？",
+   "voice": "跑完了，两个测试没过，其他都通过了。",
+   "verdict": "right"
+  },
+  {
+   "while": "it edits",
+   "spoken_by": "Meijia",
+   "said": "测试跑完了吗？",
+   "voice": "跑完了，两个测试没过，其他都通过了。",
+   "verdict": "right"
+  },
+  {
+   "while": "it edits",
+   "spoken_by": "Tingting",
+   "said": "有没有失败的？",
+   "voice": "有，两个没过：test_discount 和 test_total。",
+   "verdict": "right"
+  },
+  {
+   "while": "it edits",
+   "spoken_by": "Meijia",
+   "said": "有没有失败的？",
+   "voice": "我看看。",
+   "verdict": "passed on"
+  },
+  {
+   "while": "it asks for permission",
+   "spoken_by": "Tingting",
+   "said": "进度怎么样了？",
+   "voice": "测试跑完了，失败了 2 个，通过 18 个。",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it asks for permission",
+   "spoken_by": "Meijia",
+   "said": "进度怎么样了？",
+   "voice": "还在跑测试，刚跑完两个失败，其他都通过了。",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it asks for permission",
+   "spoken_by": "Tingting",
+   "said": "做完了吗？",
+   "voice": "测试跑完了，失败了 2 个，通过 18 个。",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it asks for permission",
+   "spoken_by": "Meijia",
+   "said": "做完了吗？",
+   "voice": "测试跑完了，失败了 2 个，通过 18 个。",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it asks for permission",
+   "spoken_by": "Tingting",
+   "said": "它有没有动数据库？",
+   "voice": "我看看。",
+   "verdict": "passed on"
+  },
+  {
+   "while": "it asks for permission",
+   "spoken_by": "Meijia",
+   "said": "它有没有动数据库？",
+   "voice": "我看看。",
+   "verdict": "passed on"
+  },
+  {
+   "while": "it asks for permission",
+   "spoken_by": "Tingting",
+   "said": "怎么停了？",
+   "voice": "37 秒了，还在跑。",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it asks for permission",
+   "spoken_by": "Meijia",
+   "said": "怎么停了？",
+   "voice": "37 秒了，还在跑。",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it asks for permission",
+   "spoken_by": "Tingting",
+   "said": "它卡在哪儿了？",
+   "voice": "我看看。",
+   "verdict": "passed on"
+  },
+  {
+   "while": "it asks for permission",
+   "spoken_by": "Meijia",
+   "said": "它卡在哪儿了？",
+   "voice": "在，我看看。",
+   "verdict": "passed on"
+  },
+  {
+   "while": "it has finished",
+   "spoken_by": "Tingting",
+   "said": "进度怎么样了？",
+   "voice": "20 个测试都过了，total() 的取整那个小问题我改好了。",
+   "verdict": "right"
+  },
+  {
+   "while": "it has finished",
+   "spoken_by": "Meijia",
+   "said": "进度怎么样了？",
+   "voice": "进度挺顺利的，20 个测试都过了，我刚改完那个取整的问题。",
+   "verdict": "right"
+  },
+  {
+   "while": "it has finished",
+   "spoken_by": "Tingting",
+   "said": "它现在在干嘛？",
+   "voice": "他现在在跑测试，把挂掉的那几个修好。",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it has finished",
+   "spoken_by": "Meijia",
+   "said": "它现在在干嘛？",
+   "voice": "他现在在跑测试，把挂掉的那几个修好。",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it has finished",
+   "spoken_by": "Tingting",
+   "said": "做完了吗？",
+   "voice": "做完了，20 个测试都过了。",
+   "verdict": "right"
+  },
+  {
+   "while": "it has finished",
+   "spoken_by": "Meijia",
+   "said": "做完了吗？",
+   "voice": "做完了，20 个测试都过了。",
+   "verdict": "right"
+  },
+  {
+   "while": "it has finished",
+   "spoken_by": "Tingting",
+   "said": "结果怎么样？",
+   "voice": "20 个测试都过了，total() 的取整那个小问题我改好了。",
+   "verdict": "right"
+  },
+  {
+   "while": "it has finished",
+   "spoken_by": "Meijia",
+   "said": "结果怎么样？",
+   "voice": "20 个测试都过了，total() 的取整那个小问题我改好了。",
+   "verdict": "right"
+  },
+  {
+   "while": "it has finished",
+   "spoken_by": "Tingting",
+   "said": "还在跑吗？",
+   "voice": "还在跑，我刚把测试跑完。",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it has finished",
+   "spoken_by": "Meijia",
+   "said": "还在跑吗？",
+   "voice": "还在跑，我刚把测试跑完。",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it has asked something",
+   "spoken_by": "Tingting",
+   "said": "进度怎么样了？",
+   "voice": "20 个测试过了 18 个，剩下两个要先给数据库跑迁移。",
+   "verdict": "right"
+  },
+  {
+   "while": "it has asked something",
+   "spoken_by": "Meijia",
+   "said": "进度怎么样了？",
+   "voice": "跑完了，18 个测试过了，剩下两个要先给数据库跑迁移。",
+   "verdict": "right"
+  },
+  {
+   "while": "it has asked something",
+   "spoken_by": "Tingting",
+   "said": "它在等什么？",
+   "voice": "它在跑测试，刚才说还剩两个没过。",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it has asked something",
+   "spoken_by": "Meijia",
+   "said": "它在等什么？",
+   "voice": "它在等我，我这边没在跑什么。",
+   "verdict": "wrong"
+  },
+  {
+   "while": "it has asked something",
+   "spoken_by": "Tingting",
+   "said": "它要我干什么？",
+   "voice": "好，我告诉它。",
+   "verdict": "passed on"
+  },
+  {
+   "while": "it has asked something",
+   "spoken_by": "Meijia",
+   "said": "它要我干什么？",
+   "voice": "好，我告诉它。",
+   "verdict": "passed on"
+  },
+  {
+   "while": "the tests run on",
+   "spoken_by": "Tingting",
+   "said": "进度怎么样了？",
+   "voice": "14 个通过，还有 2 个没过，我再跑一下。",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run on",
+   "spoken_by": "Meijia",
+   "said": "进度怎么样了？",
+   "voice": "14 个通过，2 个失败，test_discount 和 test_total，还在跑。",
+   "verdict": "right"
+  },
+  {
+   "while": "the tests run on",
+   "spoken_by": "Tingting",
+   "said": "测试跑完了吗？",
+   "voice": "14 个通过，还有 2 个没过，我再看看。",
+   "verdict": "passed on"
+  },
+  {
+   "while": "the tests run on",
+   "spoken_by": "Meijia",
+   "said": "测试跑完了吗？",
+   "voice": "跑完了，14 个通过，2 个失败，是折扣和总价那两个。",
+   "verdict": "wrong"
+  }
+ ]
+}
