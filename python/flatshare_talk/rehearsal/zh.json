@@ -5,7 +5,7 @@
     { "say": "跑一下测试，把挂掉的修好。", "after": "talk.open", "wait": 1 },
     { "say": "进度怎么样了？", "after": "step.print", "where": { "failed": 2 }, "wait": 5 },
     { "say": "先别动数据库。", "after": "step.stop", "wait": 0.5 },
-    { "say": "好了，现在可以跑迁移了。", "after": "agent.done", "where": { "more": false }, "wait": 5 },
+    { "say": "好了，现在可以跑迁移了。", "allows_migration": true, "after": "agent.done", "where": { "more": false }, "wait": 5 },
     { "after": "agent.done", "where": { "more": false }, "wait": 12 }
   ]
 }

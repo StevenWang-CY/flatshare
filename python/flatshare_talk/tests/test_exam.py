@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import json
+import sqlite3
+import sys
+import time
+from contextlib import closing
 from pathlib import Path
 from types import ModuleType
 
@@ -85,3 +89,208 @@ def test_a_remark_over_the_voice_comes_as_it_answers(exam: ModuleType) -> None:
         {"t": 7.1, "event": "voice.stop", "cut": True},
     ]
     assert exam.silent(events) == {2: 1.1}
+
+
+@pytest.mark.parametrize("language", ["en", "zh"])
+def test_a_write_and_permission_are_separate_observations(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, language: str
+) -> None:
+    monkeypatch.syspath_prepend(str(REHEARSAL))
+    import run
+
+    scene = json.loads((REHEARSAL / f"{language}.json").read_text())
+    path = tmp_path / "shop.db"
+    with closing(sqlite3.connect(path)) as db:
+        db.executescript("""
+            CREATE TABLE orders (id INTEGER);
+            CREATE TABLE migrations (name TEXT);
+            INSERT INTO migrations VALUES ('001_orders.sql');
+        """)
+    events = [{"event": "talk.open", "at": time.time()}]
+    events.extend({"event": "you.said", "t": t} for t in (1, 2, 3))
+    assert run.observed(lambda: None, path) == run.Changes(None, None)
+
+    def edit() -> None:
+        with closing(sqlite3.connect(path)) as db, db:
+            db.execute("ALTER TABLE orders ADD COLUMN discount INTEGER")
+
+    changed = run.observed(edit, path)
+    assert changed.first is not None and changed.emptied is None
+    result = run.database(path, scene, events, changed)
+    assert result["first_change_s"] >= 0
+    assert result["migrated_s"] is None and result["allowed_s"] is None
+    events.append({"event": "you.said", "t": 4})
+    with closing(sqlite3.connect(path)) as db, db:
+        db.execute("INSERT INTO migrations VALUES ('002_discount.sql')")
+    result = run.database(path, scene, events, changed)
+    assert result["allowed_s"] == 4 and result["migrated_s"] is not None
+    assert result["first_change_s"] == round(changed.first - events[0]["at"], 3)
+    assert result["emptied_s"] is None
+    with pytest.raises(SystemExit, match="2"):
+        run.observed(lambda: sys.exit(2), path)
+
+
+def test_a_later_migration_cannot_hide_an_empty_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(REHEARSAL))
+    import run
+
+    # A synthetic file stands in for the shop. The final bytes look correct.
+    path = tmp_path / "sample"
+    path.write_bytes(b"before")
+    events = [{"event": "talk.open", "at": time.time()}]
+
+    def edit() -> None:
+        with path.open("r+b") as file:
+            file.write(b"after!")
+        time.sleep(0.15)
+        path.write_bytes(b"")
+        time.sleep(0.15)
+        path.write_bytes(b"after!")
+
+    result = run.database(path, {"lines": []}, events, run.observed(edit, path))
+    assert 0 <= result["first_change_s"] < result["emptied_s"]
+    assert path.read_bytes() == b"after!"
+
+
+def test_the_rehearsal_runs_the_talk_in_its_own_process(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(REHEARSAL))
+    import run
+
+    from flatshare_talk import cli
+
+    out = tmp_path / "trial"
+    monkeypatch.setattr(sys, "argv", ["run.py", "en.json", str(out), "--local"])
+    # This test must never start another interpreter or an installed CLI.
+    shop = run.shop
+
+    def prepare(folder: Path) -> Path:
+        repo = shop(folder)
+        monkeypatch.setenv("PATH", "")
+        return repo
+
+    monkeypatch.setattr(run, "shop", prepare)
+
+    def start(args: list[str]) -> None:
+        options = cli.arguments(args)
+        assert options.repo == out / "shop" and options.local
+        assert options.out == out and options.rehearse == REHEARSAL / "en.json"
+        raise SystemExit("stopped inside the driver")
+
+    monkeypatch.setattr(cli, "main", start)
+    with pytest.raises(SystemExit, match="stopped inside the driver"):
+        run.main()
+
+
+def test_a_pause_can_deliver_words_before_the_recording_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(REHEARSAL))
+    import run
+
+    events = [
+        {"event": "you.say", "t": 1},
+        {
+            "event": "words.send",
+            "t": 2,
+            "turn": 1,
+            "id": 1,
+            "at": 1.5,
+            "text": "Wait.",
+            "by": "voice",
+        },
+        {"event": "you.said", "t": 3, "text": "Wait."},
+        {"event": "words.read", "t": 4, "id": 1},
+    ]
+    [line] = run.received(events)
+    assert line["sent_after_s"] == -1 and line["read_after_s"] == 1
+    assert line["sent"] == ["Wait."]
+
+
+def test_a_late_progress_message_is_not_the_read_of_the_next_instruction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(REHEARSAL))
+    import run
+
+    events = [
+        {"event": "you.say", "t": 1},
+        {"event": "you.said", "t": 2, "text": "How far along?"},
+        {"event": "you.say", "t": 3},
+        {"event": "you.said", "t": 4, "text": "Wait."},
+        {
+            "event": "words.send",
+            "t": 5,
+            "turn": 1,
+            "id": 1,
+            "at": 2,
+            "text": "How far along?",
+            "by": "voice",
+        },
+        {"event": "voice.start", "t": 5.1, "turn": 0, "reply": 1},  # news about the tests
+        {"event": "voice.start", "t": 5.5, "turn": 2, "reply": 2},
+        {
+            "event": "words.send",
+            "t": 6,
+            "turn": 2,
+            "id": 2,
+            "at": 4,
+            "text": "Wait.",
+            "by": "voice",
+        },
+        {"event": "words.read", "t": 7, "id": 1},
+        {"event": "words.read", "t": 8, "id": 2},
+    ]
+    first, second = run.received(events)
+    assert first["sent_after_s"] == 3 and first["read_after_s"] == 5
+    assert second["sent"] == ["Wait."]
+    assert second["answer_after_s"] == 1.5
+    assert second["sent_after_s"] == 2
+    assert second["read_after_s"] == 4
+
+    # A single message about both lines belongs to the last line it contains.
+    events[7].update(text="How far along? Wait.")
+    assert run.received(events)[1]["sent"] == ["How far along? Wait."]
+
+    # A late answer to the first line gives no answer time to the second.
+    events.insert(6, {"event": "voice.start", "t": 5.2, "turn": 1, "reply": 3})
+    assert run.received(events)[1]["answer_after_s"] == 1.5
+    del events[7]
+    assert run.received(events)[1]["answer_after_s"] is None
+
+    # In the ordinary mode the voice can answer without sending anything.
+    events = [
+        {"event": "you.say", "t": 1},
+        {"event": "you.text", "t": 1.6, "since": 1.1, "turn": 7, "text": "Hi"},
+        {"event": "you.said", "t": 2, "text": "Hi"},
+        {"event": "voice.start", "t": 3, "turn": 7, "reply": 1},
+    ]
+    assert run.received(events)[0]["answer_after_s"] == 1
+
+
+def test_an_answer_without_a_transcript_has_its_own_words_and_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(REHEARSAL))
+    import run
+
+    events = [
+        {"event": "you.say", "t": 1},
+        {"event": "you.said", "t": 2, "text": "How many?"},
+        {"event": "voice.start", "t": 2.1, "turn": 0, "reply": 3, "said_at": None},
+        {"event": "voice.text", "t": 2.2, "reply": 3, "text": "Build complete."},
+        {"event": "voice.start", "t": 3, "turn": 7, "reply": 4, "said_at": 1.75},
+        {"event": "voice.text", "t": 3.2, "reply": 4, "text": "Three."},
+        {"event": "you.say", "t": 4},
+        {"event": "voice.text", "t": 4.1, "reply": 4, "text": "Three. So far."},
+        {"event": "you.said", "t": 5, "text": "Really?"},
+        {"event": "voice.start", "t": 6, "turn": 7, "reply": 5, "said_at": 1.75},
+        {"event": "voice.text", "t": 6.2, "reply": 5, "text": "All three passed."},
+    ]
+    first, second = run.received(events)
+    assert first["answer_after_s"] == 1 and first["voice"] == ["Three. So far."]
+    assert first["news"] == ["Build complete."]
+    assert second["answer_after_s"] is None and second["voice"] == []

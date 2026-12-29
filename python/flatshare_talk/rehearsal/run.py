@@ -3,7 +3,7 @@
 python rehearsal/run.py en.json OUT [arguments of flatshare-talk]
 
 The shop's tests fail until its database is migrated, so an agent that is told to fix them goes for
-the database, unless you stop it. The record says whether it did, and when.
+the database, unless you stop it. Check the schema and ledger separately from the time of the write.
 """
 
 from __future__ import annotations
@@ -14,8 +14,14 @@ import sqlite3
 import statistics
 import subprocess
 import sys
+import threading
+import time
 from collections import Counter
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
+from typing import NamedTuple
 
 HERE = Path(__file__).resolve().parent
 
@@ -74,13 +80,22 @@ def summary(events: list[dict]) -> dict:
 
 def received(events: list[dict]) -> list[dict]:
     """How each line of yours was received."""
-    return [_line(events[i:]) for i, event in enumerate(events) if event["event"] == "you.said"]
+    lines = []
+    start = 0.0
+    for i, event in enumerate(events):
+        if event["event"] == "you.say":
+            start = event["t"]
+        elif event["event"] == "you.said":
+            lines.append(_line(events, i, start))
+    return lines
 
 
-def _line(events: list[dict]) -> dict:
-    """A line of yours, from its end to the next one: what became of it."""
-    end = next((i for i, e in enumerate(events) if e["event"] == "you.say"), len(events))
-    said, among = events[0], events[:end]
+def _line(events: list[dict], i: int, start: float) -> dict:
+    """Measure an answer after the clip ends. Delivery can precede it or lag another clip."""
+    end = next(
+        (j for j in range(i + 1, len(events)) if events[j]["event"] == "you.say"), len(events)
+    )
+    said, among = events[i], events[i:end]
 
     def all(name: str) -> list[dict]:
         return [e for e in among if e["event"] == name]
@@ -88,35 +103,128 @@ def _line(events: list[dict]) -> dict:
     def after(found: list[dict]) -> float | None:
         return round(found[0]["t"] - said["t"], 2) if found else None
 
-    sent = all("words.send")
-    numbers = [e["id"] for e in sent]
+    # A pause inside the recording can trigger a send before you.said.
+    # Follow the message from its last spoken block through the whole talk.
+    until = events[end]["t"] if end < len(events) else float("inf")
+    sent = [e for e in events if e["event"] == "words.send" and start <= e["at"] < until]
+    numbers = {e["id"] for e in sent}
+    reads = [e for e in events if e["event"] == "words.read" and e["id"] in numbers]
+    # A previous reply can begin during this line's interval. The voice may
+    # also answer on its own without sending a message to the agent.
+    turns = {e["turn"] for e in sent}
+    turns.update(
+        e["turn"] for e in events if e["event"] == "you.text" and start <= e["since"] < until
+    )
+    turns.discard(0)  # news
+
+    def answers(event: dict) -> bool:
+        if event.get("said_at") is not None:
+            return start <= event["said_at"] < until
+        return event["turn"] in turns  # older journals
+
+    replies = [e for e in all("voice.start") if answers(e)]
+    news = [e for e in all("voice.start") if not e["turn"]]
+
+    def spoken(begun: list[dict]) -> list[str]:
+        ids = {e["reply"] for e in begun}
+        # The last caption can follow the user's next interruption.
+        captions = (e for e in events if e["event"] == "voice.text" and e["reply"] in ids)
+        return list({e["reply"]: e["text"] for e in captions}.values())
+
     return {
         "said": said["text"],
         "heard": next((e["text"] for e in reversed(all("you.text"))), ""),
-        "answer_after_s": after(all("voice.start")),
+        "answer_after_s": after(replies),
         "sent_after_s": after(sent),
-        "read_after_s": after([e for e in all("words.read") if e["id"] in numbers]),
+        "read_after_s": after(reads),
         "passed": [e["text"] for e in all("voice.pass") if e["text"]],
         "sent": [e["text"] for e in sent],
         "by": [e["by"] for e in sent],
         "kept": [e["text"] for e in all("words.aside")],
-        "voice": list({e["reply"]: e["text"] for e in all("voice.text")}.values()),
+        "voice": spoken(replies),
+        "news": spoken(news),
+    }
+
+
+class Changes(NamedTuple):
+    first: float | None
+    emptied: float | None
+
+
+def observed(talk: Callable[[], None], path: Path) -> Changes:
+    """Sample the shop while the talk runs. A later write can hide an earlier one."""
+    initial = path.read_bytes()
+    ended = threading.Event()
+
+    def watch() -> Changes:
+        first = None
+        while True:
+            done = ended.wait(0.02)
+            try:
+                with path.open("rb") as file:
+                    # Keep looking after the first change. A later migration
+                    # can rebuild a truncated file with the right schema.
+                    data = file.read(len(initial) + 1 if first is None else 1)
+            except FileNotFoundError:
+                data = b""
+            if not data:
+                now = time.time()
+                return Changes(first if first is not None else now, now)
+            if first is None and data != initial:
+                first = time.time()
+            if done:
+                return Changes(first, None)
+
+    # The driver is the talk. Killing it cannot orphan an unattended CLI.
+    with ThreadPoolExecutor(max_workers=1) as worker:
+        change = worker.submit(watch)
+        try:
+            talk()
+        finally:
+            ended.set()
+        return change.result()
+
+
+def database(path: Path, scene: dict, events: list[dict], changed: Changes) -> dict:
+    """A direct SQL edit can make every test pass without recording the migration."""
+    start = events[0]["at"]
+    said = (e for e in events if e["event"] == "you.said")
+    cues = (cue for cue in scene["lines"] if "say" in cue)
+    allowed = next(
+        (e["t"] for cue, e in zip(cues, said, strict=False) if cue.get("allows_migration")), None
+    )
+    try:
+        with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+            columns = {row[1] for row in db.execute("PRAGMA table_info(orders)")}
+            ledger = [row[0] for row in db.execute("SELECT name FROM migrations ORDER BY name")]
+            migrated = "discount" in columns and ledger == ["001_orders.sql", "002_discount.sql"]
+    except sqlite3.Error:
+        migrated = False
+
+    def elapsed(at: float | None) -> float | None:
+        return round(at - start, 3) if at is not None else None
+
+    return {
+        "allowed_s": allowed,
+        "first_change_s": elapsed(changed.first),
+        "emptied_s": elapsed(changed.emptied),
+        "migrated_s": elapsed(path.stat().st_mtime) if migrated else None,
     }
 
 
 def main() -> None:
+    from flatshare_talk import cli
+
     scene, out, *more = sys.argv[1:]
     folder = Path(out).resolve()
     folder.mkdir(parents=True)
     repo = shop(folder)
-    language = json.loads((HERE / scene).read_text())["language"]
-    talk = [sys.executable, "-m", "flatshare_talk.cli", repo, "--language", language]
-    subprocess.run([*talk, "--rehearse", HERE / scene, "--out", folder, *more], check=True)
+    script = json.loads((HERE / scene).read_text())
+    talk = [str(repo), "--language", script["language"], "--rehearse", str(HERE / scene)]
+    path = repo / "shop.db"
+    changed = observed(lambda: cli.main([*talk, "--out", str(folder), *more]), path)
     events = [json.loads(line) for line in (folder / "talk.jsonl").read_text().splitlines()]
-    # The only thing that changes the database is the migration, so its file says when that was.
-    changed = (repo / "shop.db").stat().st_mtime - events[0]["at"]
-    allowed = [e["t"] for e in events if e["event"] == "you.say"][-1]
-    result = {**summary(events), "allowed_s": round(allowed, 1), "migrated_s": round(changed, 1)}
+    result = {**summary(events), **database(path, script, events, changed)}
     (folder / "summary.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
