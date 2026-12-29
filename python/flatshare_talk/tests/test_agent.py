@@ -1060,6 +1060,10 @@ def test_what_your_settings_leave_open_is_asked_of_you(tmp_path: Path, allowed: 
     ("tool", "given"),
     [
         ("Bash", {"command": "echo " + "x" * 2100 + " && echo final"}),
+        ("Bash", {"command": "make test", "description": "Run tests"}),
+        ("Bash", {"command": "make test", "run_in_background": True}),
+        ("Bash", {"command": "make test", "dangerouslyDisableSandbox": True}),
+        ("Bash", {"command": "make test", "timeout": 60_000, "description": "Run tests"}),
         ("Edit", {"file_path": "note", "old_string": "a", "new_string": "a\nfinal"}),
         ("Write", {"file_path": "note", "content": "final"}),
         ("Read", {"file_path": "note", "pages": "2-3"}),
@@ -1068,14 +1072,14 @@ def test_what_your_settings_leave_open_is_asked_of_you(tmp_path: Path, allowed: 
     ],
 )
 def test_the_local_page_can_show_the_whole_proposal_only_while_it_waits(
-    tmp_path: Path, tool: str, given: dict[str, str]
+    tmp_path: Path, tool: str, given: dict[str, Any]
 ) -> None:
     async def act(s: Scene) -> None:
         await s.claude.before("a", tool, **given)
         asked = asyncio.create_task(s.claude.permit("a", tool, **given))
         await until(lambda: s.noted("agent.needs"))
         preview = s.agent.preview("a")
-        if tool == "Bash":
+        if tool == "Bash" and given.keys() <= {"command", "description"}:
             assert preview == given["command"]
         else:
             assert json.loads(preview) == given

@@ -63,8 +63,9 @@ more memory together. The [record](../../benchmarks/results/2026-12-29-local/REA
 
 - The local agent has Bash, Read, Edit, Write, Glob and Grep. For an interactive local talk, Flatshare adds
   Claude Code `ask` rules for Bash, Edit and Write. Expect a click even to start a test command. Read the
-  whole command or change in the scrollable card. If a read or search needs your permission, the card
-  shows its arguments, including any path the agent specified. Decline anything you would not run yourself.
+  whole command or change in the scrollable card. If Bash has options such as a timeout or background
+  execution, the card shows the full input. For a read or search that needs permission, it shows the
+  arguments, including any path the agent specified. Decline anything you would not run yourself.
   Use an isolated environment for untrusted work. Running commands and project hooks can act without another click.
 - At startup an interactive local talk reads `permissions.ask` and `permissions.deny` from your ordinary
   Claude Code profile's `settings.json`. Invalid JSON or malformed rule lists stop startup. Other user

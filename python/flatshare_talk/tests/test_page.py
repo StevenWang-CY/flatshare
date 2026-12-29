@@ -61,14 +61,24 @@ def test_the_page_gets_the_past_and_then_each_event() -> None:
 
 def test_a_permission_preview_is_live_even_after_reconnecting() -> None:
     s = Scene()
-    waiting = {"one": "the complete command"}
+    proposal = json.dumps({"command": "make test", "run_in_background": True})
+    waiting = {"one": proposal}
     s.page.preview = lambda id: waiting.get(id, "")
-    s.journal.note("agent.needs", id="one", detail="short")
+
+    async def ask(message: dict[str, Any]) -> None:
+        if message["type"] == "speak":
+            s.journal.note("agent.needs", id="one", detail="short")
+
+    s.page.told = ask
     with s.line() as line:
-        assert json.loads(line.receive_text())["events"][0]["detail"] == "the complete command"
-        waiting.clear()
+        line.receive_text()
+        line.send_text(json.dumps({"type": "speak"}))
+        assert json.loads(line.receive_text())["of"]["detail"] == proposal
         with s.line() as next_line:
-            assert json.loads(next_line.receive_text())["events"][0]["detail"] == "short"
+            assert json.loads(next_line.receive_text())["events"][0]["detail"] == proposal
+    waiting.clear()
+    with s.line() as after:
+        assert json.loads(after.receive_text())["events"][0]["detail"] == "short"
     assert s.journal.events[0]["detail"] == "short"
 
 

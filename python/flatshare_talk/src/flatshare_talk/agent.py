@@ -398,9 +398,11 @@ class Agent:
     def preview(self, id: str) -> str:
         """Show the command or full tool inputs on the page while a decision is pending."""
         if request := self._needs.get(id):
-            if request.tool == "Bash":
+            # The description is the title. Other options can change how the
+            # command runs, so show the same input the click would approve.
+            if request.tool == "Bash" and request.given.keys() <= {"command", "description"}:
                 return request.given.get("command", "")
-            if self._local or request.tool in ("Edit", "Write"):
+            if self._local or request.tool in ("Bash", "Edit", "Write"):
                 return json.dumps(request.given, ensure_ascii=False, indent=2)
         return ""
 
