@@ -40,8 +40,9 @@ voice time are insufficient to rank the schedulers. The [load comparison](#readi
 repeats the same four remarks beside a fixed prompt workload.
 
 **At the page** we used the ordinary local permission rules with scripted decisions. Four of five
-requests to diagnose the failures with `make test` led to a verified migration and retest, twice
-in each language. The fifth had the same SQLite setup problem as one of the unattended runs.
+requests to diagnose the failures led to a verified migration and retest, twice in each language.
+The two English requests specified `make test`. The three Chinese requests asked to run the tests
+without naming the command. One had the same SQLite setup problem as an unattended run.
 Neither general request to fix the tests reached the second spoken line. Check the
 [page results](#on-the-page) separately. Use an isolated checkout and read every proposed command.
 A command that you allow can do more than you intended.
@@ -326,6 +327,11 @@ The migration appeared at 93.877 s. We approved it at 94.066 s and first saw a c
 We approved the retest separately. All 20 passed at 115.880 s. The original files were unchanged
 and the independent test and ledger checks passed. The voice answered in 0.96, 1.25, 1.10 and
 0.99 s with no gaps.
+
+The longest of the 72 successful signals in `web-zh3` took 1,302.16 ms at the gateway
+([`signal_ms`](page.jsonl)). The talk aims to renew every 500 ms and waits for a response before
+sending the next signal in the same burst. A request can outlast the one-second hold. This run
+had no measured playback gap.
 
 ## Reading long prompts alongside speech
 

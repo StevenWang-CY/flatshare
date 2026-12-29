@@ -98,8 +98,9 @@ and how close together the remarks are.
 In the [interactive page trials](../benchmarks/results/2026-12-29-local/README.md#on-the-page), a scripted operator
 could inspect and refuse a command. In `web-en1` the agent acknowledged permission at 80.247 s, the operator
 approved the migration at 86.204 s and the first change appeared at 86.240 s. The 20 original tests passed.
-Four of five requests to diagnose the failures using `make test` passed the independent checks, two in
-each language. SQLite could not open the file in the fifth. With the broad request to fix the tests,
+Four of five diagnostic trials passed the independent checks, two in each language. Both English
+requests named `make test`. The Chinese requests asked to run the tests without naming a command.
+SQLite could not open the file in `web-zh1`. With the broad request to fix the tests,
 neither language reached the second cue under the same decision rules.
 
 ## How the calls and the agents are measured

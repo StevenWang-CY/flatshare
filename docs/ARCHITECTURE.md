@@ -139,9 +139,11 @@ The line reads the journal. When either side starts speaking, it requests one to
 voice socket. A reconnect resumes the signal if the user is still speaking. Opening a connection to report
 news does not reserve the GPU while the line is quiet. The gateway assigns priority 0. This tells the
 scheduler a call needs time on the GPU. For one second it gives no prompt work to a lower class.
-A running decode continues. A signal contains a single period,
-with no audio or transcript. The line renews it twice a second for up to 19 seconds. Renewal stops as soon
-as both speakers are silent, including the pause before an answer. Closing or losing the line stops it too.
+A running decode continues. A signal contains a single period, with no audio or transcript.
+The line aims to renew the hold every half second for up to 19 seconds. It waits for each response.
+A [slow request](../benchmarks/results/2026-12-29-local/README.md#on-the-page) can outlast the hold.
+Renewal stops as soon as both speakers are silent, including the pause before an answer.
+Closing or losing the line stops it too.
 A reconnect or quick reply shares the remaining budget. One second of silence resets it. The scheduler's
 timer expires one second after it receives the last signal. A signal already in flight can arrive later,
 so the GPU hold has no exact 20-second wall-clock bound.
@@ -154,8 +156,9 @@ from `settings.json`. It adds `ask` for Bash, Edit and Write. Claude Code applie
 local profile and project rules. A deny still wins. Grants and hooks from the ordinary profile stay there.
 When a request is pending, the agent holds the proposed inputs with
 the decision. The page can show the full command or change, even after reconnecting. The journal keeps its
-usual short detail. When the request ends, the preview goes away. An unattended rehearsal has its own tool
-permissions and no page.
+usual short detail. When the request ends, the preview goes away. If speech still holds the approved
+call, the page and the desk show it waiting until the floor admits it or turns it back.
+An unattended rehearsal has its own tool permissions and no page.
 
 ## The service
 

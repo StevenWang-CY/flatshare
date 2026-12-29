@@ -9,9 +9,9 @@ answers through the [portable node](deploy/portable/README.md) on the same Apple
 The talk starts the node and stops it on exit, or borrows a compatible one. Local sessions have their own
 Claude Code profile. The usual command and its provider settings are unchanged.
 
-**Speech gets priority.** While you or the voice speak, the talk sends the scheduler a short signal twice a
-second. It leaves room for the voice by delaying prompt processing. Generation and running commands continue.
-Each signal lasts one second. Continuous speech can renew the hold for up to 19 seconds.
+**Speech gets priority.** While you or the voice speak, the talk aims to send a short signal twice a
+second for up to 19 seconds. Each signal delays lower-priority prompt processing for a second.
+Generation and running commands continue. A slow response can leave a gap between holds.
 
 In a [comparison with quick follow-ups](benchmarks/results/2026-12-29-local/README.md#reading-long-prompts-alongside-speech),
 priority shortened the median wait for a voice reply from 1.62 to 1.43 s. The first long prompt waited
@@ -26,15 +26,16 @@ This does not isolate a command you allow. Read the
 [measurements](benchmarks/results/2026-12-29-local/README.md).
 
 **On the page.** In [four of five trials](benchmarks/results/2026-12-29-local/README.md#on-the-page)
-with a request to diagnose the failures using `make test`, we could ask for progress, approve the
-migration and approve a retest separately. All 20 tests passed in those four runs. A test environment
-error blocked SQLite in the fifth. A general request to fix the tests led to `npm test` in a Python
-project in both languages. The browser supplied recorded speech and scripted clicks.
+that asked for a diagnosis, the agent ran `make test` and we approved the migration and retest
+separately. All 20 tests passed in those four runs. Only the English request named the test command.
+A test environment error blocked SQLite in the other run. A general request to fix the tests led to
+`npm test` in a Python project in both languages. The browser supplied recorded speech and scripted clicks.
 
 **During a test run.** The voice can count compact test output such as `EE...` before the line ends. An
 unattended rehearsal refuses a request for a click. Its summary records the first observed change to the
-shop database and any missing or empty sample separately. In an ordinary talk, a tool waiting for permission shares
-one 20-second speech allowance across both sides of the click.
+shop database and any missing or empty sample separately, even if the rehearsal is interrupted. In an
+ordinary talk, a tool waiting for permission shares one 20-second speech allowance across both sides
+of the click. The page shows when the tool is still waiting for you to finish speaking.
 
 ## [v3.0](https://github.com/StevenWang-CY/flatshare/releases/tag/v3.0) (2026-12-29): talk with your coding agent while it works
 
