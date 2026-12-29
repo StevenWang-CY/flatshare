@@ -20,14 +20,14 @@ import sys
 import time
 import warnings
 import webbrowser
-from collections.abc import Coroutine, Iterator
+from collections.abc import Callable, Coroutine, Iterator
 from pathlib import Path
 from typing import Any
 
 import uvicorn
 from claude_agent_sdk import CanUseToolShadowedWarning, ClaudeSDKError
 
-from .journal import Journal
+from .journal import Event, Journal
 from .node import ROOT, Node, ordinary_profile
 from .page import Page
 from .rehearse import Rehearsal
@@ -91,7 +91,9 @@ class Server(uvicorn.Server):
         yield
 
 
-async def talk(options: argparse.Namespace) -> None:
+async def talk(
+    options: argparse.Namespace, *, observe: Callable[[Event], None] | None = None
+) -> None:
     repo = options.repo.expanduser().resolve()
     if not repo.is_dir():
         sys.exit(f"{repo} is no folder")
@@ -103,6 +105,8 @@ async def talk(options: argparse.Namespace) -> None:
     folder = options.out or TALKS
     name = "talk" if options.out else time.strftime("%Y-%m-%d-%H%M%S")
     journal = Journal(folder / f"{name}.jsonl")
+    if observe is not None:
+        journal.read(observe)
     voice = VoiceProcess(options.voice, options.language, folder / f"{name}-voice.log")
     speaker: Rehearsal | Page
     if options.rehearse:
@@ -261,8 +265,8 @@ async def unless(ends: asyncio.Event, act: Coroutine[Any, Any, None]) -> None:
         await doing
 
 
-def main(args: list[str] | None = None) -> None:
-    asyncio.run(talk(arguments(args)))
+def main(args: list[str] | None = None, *, observe: Callable[[Event], None] | None = None) -> None:
+    asyncio.run(talk(arguments(args), observe=observe))
 
 
 if __name__ == "__main__":

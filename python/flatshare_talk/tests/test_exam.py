@@ -6,6 +6,7 @@ import json
 import sqlite3
 import sys
 import time
+from collections.abc import Callable
 from contextlib import closing
 from pathlib import Path
 from types import ModuleType
@@ -176,7 +177,7 @@ def test_the_rehearsal_runs_the_talk_in_its_own_process(
 
     monkeypatch.setattr(run, "shop", prepare)
 
-    def start(args: list[str]) -> None:
+    def start(args: list[str], *, observe: Callable[[dict], None]) -> None:
         options = cli.arguments(args)
         assert options.repo == out / "shop" and options.local
         assert options.out == out and options.rehearse == REHEARSAL / "en.json"
@@ -186,6 +187,34 @@ def test_the_rehearsal_runs_the_talk_in_its_own_process(
     with pytest.raises(SystemExit, match="stopped inside the driver"):
         run.main()
     assert json.loads((out / "summary.json").read_text())["completed"] is False
+
+
+def test_a_full_disk_cannot_replace_the_original_exit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.syspath_prepend(str(REHEARSAL))
+    import run
+
+    from flatshare_talk import cli
+
+    out = tmp_path / "trial"
+    monkeypatch.setattr(sys, "argv", ["run.py", "en.json", str(out)])
+
+    def start(args: list[str], *, observe: Callable[[dict], None]) -> None:
+        def full(*_: object) -> None:
+            raise OSError("out of space")
+
+        observe({"t": 1, "event": "talk.open", "at": time.time()})
+        monkeypatch.setattr(Path, "write_text", full)
+        raise SystemExit(75)
+
+    monkeypatch.setattr(cli, "main", start)
+    with pytest.raises(SystemExit) as stopped:
+        run.main()
+    assert stopped.value.code == 75
+    captured = capsys.readouterr()
+    assert "out of space" in captured.err
+    assert json.loads(captured.out)["completed"] is False
 
 
 @pytest.mark.parametrize("interrupted", [True, False])
@@ -201,8 +230,9 @@ def test_the_driver_keeps_the_samples_even_when_a_talk_is_cut_short(
     out = tmp_path / "trial"
     monkeypatch.setattr(sys, "argv", ["run.py", "en.json", str(out), "--local"])
 
-    def start(args: list[str]) -> None:
+    def start(args: list[str], *, observe: Callable[[dict], None]) -> None:
         journal = Journal(out / "talk.jsonl")
+        journal.read(observe)
         journal.note("talk.open", at=time.time())
         path = cli.arguments(args).repo / "shop.db"
         original = path.read_bytes()

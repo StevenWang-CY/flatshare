@@ -237,25 +237,28 @@ def main() -> None:
     talk = [str(repo), "--language", script["language"], "--rehearse", str(HERE / scene)]
     path = repo / "shop.db"
     changes = Changes()
+    events: list[dict] = []
     completed = False
     began = time.time()
     try:
         # The driver is the talk. Killing it cannot orphan an unattended CLI.
         with changes.watch(path):
-            cli.main([*talk, "--out", str(folder), *more])
+            cli.main([*talk, "--out", str(folder), *more], observe=events.append)
             completed = True
     finally:
-        # A timeout or a lost node can follow a successful migration. Keep
-        # the evidence and let the original exception determine the exit.
-        journal = folder / "talk.jsonl"
-        lines = journal.read_text().splitlines() if journal.exists() else []
-        events = [json.loads(line) for line in lines]
+        # A timeout, lost node or partial journal write can follow a successful
+        # migration. Use the same live events as the desk, even on failure.
         start = next((e["at"] for e in events if e["event"] == "talk.open"), began)
         result = {"completed": completed, **database(path, script, events, changes, start)}
         if events:
             result.update(summary(events))
         text = json.dumps(result, ensure_ascii=False, indent=2)
-        (folder / "summary.json").write_text(text + "\n")
+        try:
+            (folder / "summary.json").write_text(text + "\n")
+        except OSError as error:
+            if completed:
+                raise
+            print(f"Could not save summary.json: {error}", file=sys.stderr)
         print(text)
 
 
