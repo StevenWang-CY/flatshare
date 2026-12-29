@@ -379,6 +379,51 @@ def test_every_call_of_a_message_is_older_than_the_news(tmp_path: Path, how: str
     play(tmp_path, act)
 
 
+@pytest.mark.parametrize("pending", [False, True])
+def test_speech_after_a_click_turns_back_the_other_actions_of_the_message(
+    tmp_path: Path, pending: bool
+) -> None:
+    async def act(s: Scene) -> None:
+        async def ask(id: str, command: str) -> asyncio.Task[dict[str, Any]]:
+            task = asyncio.create_task(s.claude.permit(id, "Bash", command=command))
+            await until(lambda: id in s.agent._needs)
+            return task
+
+        await s.works("Commit and push.")
+        assert await s.claude.makes("m1", "a", "Bash", command="git commit -am wip") == {}
+        first = await ask("a", "git commit -am wip")
+        if pending:
+            assert await s.claude.makes("m1", "b", "Bash", command="git push") == {}
+            second = await ask("b", "git push")
+        s.floor.speaks()
+        s.agent.clicked("a", True)
+        await until(lambda: s.noted("step.wait"))
+        await s.overhears(PUSH)
+        s.floor.settles()
+        assert (await first)["behavior"] == "deny"
+        s.claude.reads()
+        await until(lambda: not s.floor.unread)
+
+        if pending:
+            s.agent.clicked("b", True)
+            assert (await second)["behavior"] == "deny"
+        else:
+            late = await s.claude.makes("m1", "b", "Bash", command="git push")
+            assert late["permissionDecision"] == "deny"
+        assert [step["id"] for step in s.noted("step.back")] == ["a", "b"]
+        assert await s.claude.makes("m1", "r", "Read", file_path="README.md") == {}
+        read = asyncio.create_task(s.claude.permit("r", "Read", file_path="README.md"))
+        await until(lambda: "r" in s.agent._needs)
+        s.agent.clicked("r", True)
+        assert (await read)["behavior"] == "allow"
+        assert await s.claude.makes("m2", "c", "Bash", command="git status") == {}
+        fresh = await ask("c", "git status")
+        s.agent.clicked("c", True)
+        assert (await fresh)["behavior"] == "allow"
+
+    play(tmp_path, act, local=True)
+
+
 def test_a_subagent_learns_what_was_said_by_itself(tmp_path: Path) -> None:
     async def act(s: Scene) -> None:
         async def calls(message: str, id: str, command: str) -> dict[str, Any]:

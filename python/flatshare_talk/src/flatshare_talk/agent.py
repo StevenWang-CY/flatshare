@@ -476,17 +476,25 @@ class Agent:
             self._journal.note("step.wait", required=True, id=id)
 
         verdict = await self._floor.enter(waits, reads=not agent, wait=wait)
-        if self._minutes.older(agent, id):
-            why = TURNED_BACK
-        elif verdict is Verdict.BACK:
-            self._minutes.told(agent, id)
-            why = TURNED_BACK
-        else:
-            news = self._minutes.news(agent, id)
-            why = RECONSIDER.format(said=news) if news else ""
+        why = self._reconsider(agent, id, verdict)
         if why and not waited:
             self._journal.note("step.start", required=True, **step)
         return why
+
+    def _reconsider(
+        self, agent: str, id: str, verdict: Verdict, *, clicked: float | None = None
+    ) -> str:
+        """The same message can have calls still to come and others already awaiting a click."""
+        if verdict is Verdict.BACK:
+            self._minutes.told(agent, id)
+            return TURNED_BACK
+        call = self._open.get(id)
+        if call and call.step["acts"] and self._minutes.older(agent, id):
+            return TURNED_BACK
+        if clicked is not None and self._minutes.until <= clicked:
+            return ""
+        news = self._minutes.news(agent, id)
+        return RECONSIDER.format(said=news) if news else ""
 
     async def _starts(self, start: Any, *_: Any) -> dict[str, Any]:
         """A subagent starts. What you said while its task was written is not in the task."""
@@ -600,11 +608,8 @@ class Agent:
         verdict = await self._floor.enter(waits, reads=not agent, wait=call.wait if call else None)
         if self._open.get(id) is not call:  # the step ended while the floor was closed
             return PermissionResultDeny(message=TURNED_BACK)
-        back = verdict is Verdict.BACK
-        news = self._minutes.news(agent, id) if self._minutes.until > clicked else ""
-        if back or news:
+        if why := self._reconsider(agent, id, verdict, clicked=clicked):
             self._back(id)
-            why = TURNED_BACK if back else RECONSIDER.format(said=news)
             return PermissionResultDeny(message=why)
         if call and waited:
             self._journal.note("step.start", required=True, **call.step)
