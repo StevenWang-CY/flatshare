@@ -2,6 +2,40 @@
 
 Newest first. Each version links to its release, which has its full notes and files.
 
+## [v3.1](https://github.com/StevenWang-CY/flatshare/releases/tag/v3.1) (2026-12-29) Run both models on one Mac
+
+**A local coding agent.** With `./talk ~/your/repository --local`, Claude Code runs the tools and Qwen3.5-9B
+answers through the [portable node](deploy/portable/README.md) on the same Apple GPU as the voice.
+The talk starts the node and stops it on exit, or borrows a compatible one. Local sessions have their own
+Claude Code profile. The usual command and its provider settings are unchanged.
+
+**Speech gets priority.** While you or the voice speak, the talk sends the scheduler a short signal twice a
+second. It leaves room for the voice by delaying prompt processing. Generation and running commands continue.
+Each signal lasts one second. Continuous speech can renew the hold for up to 19 seconds.
+
+In a [comparison with quick follow-ups](benchmarks/results/2026-12-29-local/README.md#reading-long-prompts-alongside-speech),
+priority shortened the median wait for a voice reply from 1.62 to 1.43 s. The first long prompt waited
+28.70 s for content instead of 7.03 s. Neither setting had a playback gap.
+
+**Limits.** Local mode is experimental. The local agent gets the full turn as a user message, including
+when the voice answers a progress question. In six of the first eight unattended comparisons the model changed
+the database before permission. In one repeat it emptied the file after the tests passed and rebuilt it.
+The local page asks for a decision on Bash, Edit and Write, including the command to run tests.
+This does not isolate a command you allow. Read the
+[setup guide](python/flatshare_talk/README.md#local-inference) and
+[measurements](benchmarks/results/2026-12-29-local/README.md).
+
+**On the page.** In [four of five trials](benchmarks/results/2026-12-29-local/README.md#on-the-page)
+with a request to diagnose the failures using `make test`, we could ask for progress, approve the
+migration and approve a retest separately. All 20 tests passed in those four runs. A test environment
+error blocked SQLite in the fifth. A general request to fix the tests led to `npm test` in a Python
+project in both languages. The browser supplied recorded speech and scripted clicks.
+
+**During a test run.** The voice can count compact test output such as `EE...` before the line ends. An
+unattended rehearsal refuses a request for a click. Its summary records the first observed change to the
+shop database and any missing or empty sample separately. In an ordinary talk, a tool waiting for permission shares
+one 20-second speech allowance across both sides of the click.
+
 ## [v3.0](https://github.com/StevenWang-CY/flatshare/releases/tag/v3.0) (2026-12-29): talk with your coding agent while it works
 
 **The talk.** `./talk ~/your/repository` puts you on a call with Claude Code, on a Mac with Apple silicon. The voice is

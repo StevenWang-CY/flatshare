@@ -4,11 +4,11 @@ type: software
 title: Flatshare
 abstract: >-
   Flatshare lets people and coding agents work at the same time, under one
-  rule: whoever speaks goes first. On a Mac it puts you on a call with Claude
+  rule. Whoever speaks goes first. On a Mac it puts you on a call with Claude
   Code while it works in your repository. The voice is a full-duplex model
-  that listens while it speaks and answers from what the agent is doing, and
-  the agent starts nothing that could change anything between your first
-  syllable and the moment it has read what you said. On a GPU server it is a
+  that listens while it speaks and reports what the agent is doing. A new
+  action waits up to 20 seconds while you speak. When both models run on
+  the Mac, speech can pause the agent's prompt processing. On a GPU server it is a
   serving system for many calls and many agents on one card, built on vLLM.
   Beside 24 coding-agent sessions on a 16 GB RTX 5060 Ti, the 95th percentile
   of the time from a caller's last word to the first sound of the answer grows
@@ -17,7 +17,7 @@ abstract: >-
 authors:
   - family-names: Wang
     given-names: Chuyue
-version: 3.0.0
+version: 3.1.0
 date-released: 2026-12-29
 license: Apache-2.0
 repository-code: "https://github.com/StevenWang-CY/flatshare"
@@ -37,7 +37,7 @@ preferred-citation:
   authors:
     - family-names: Wang
       given-names: Chuyue
-  version: "3.0"
+  version: "3.1"
   date-published: 2026-12-29
-  url: "https://github.com/StevenWang-CY/flatshare/blob/v3.0/docs/REPORT.md"
+  url: "https://github.com/StevenWang-CY/flatshare/blob/v3.1/docs/REPORT.md"
   repository-code: "https://github.com/StevenWang-CY/flatshare"

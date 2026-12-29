@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "flatshare-bench"
-version = "3.0.0"
+version = "3.1.0"
 description = "Flatshare's evaluation: a replay of coding-agent sessions beside scripted calls, its records, figures and tables"
 readme = "README.md"
 # The figures' Latin Modern fonts are under the GUST Font License, the rest under the repository's Apache-2.0.

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "flatshare-talk"
-version = "3.0.0"
+version = "3.1.0"
 description = "Talk with a coding agent while it works: a full-duplex voice on your Mac"
 readme = "README.md"
 license = "Apache-2.0"

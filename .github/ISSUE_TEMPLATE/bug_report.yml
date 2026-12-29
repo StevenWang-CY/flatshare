@@ -28,7 +28,7 @@ body:
     attributes:
       label: Version or commit
       description: The release, or `git describe --always` of your checkout.
-      placeholder: v3.0
+      placeholder: v3.1
     validations:
       required: true
   - type: textarea
@@ -58,9 +58,10 @@ body:
     attributes:
       label: Environment
       description: >-
-        For the talk: the Mac's chip and memory, macOS, the browser, and `claude --version`. For the service: OS and CPU;
-        the GPU, driver and CUDA if one is involved; the vLLM, Python and Rust versions; how it is deployed (the box's
-        hosts, a hardware profile, single-host mode, or none).
+        For the talk, include the Mac's chip and memory, macOS, browser and `claude --version`.
+        If you used `--local`, say which model ran and whether the talk started the node.
+        For the service, include the OS, CPU, GPU, driver, CUDA if relevant, vLLM, Python and Rust versions,
+        and how you deployed it.
     validations:
       required: false
   - type: textarea

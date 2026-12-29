@@ -23,6 +23,6 @@ body:
     id: version
     attributes:
       label: Version or commit
-      placeholder: v3.0
+      placeholder: v3.1
     validations:
       required: false

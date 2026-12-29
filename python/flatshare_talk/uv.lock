@@ -506,7 +506,7 @@ wheels = [
 
 [[package]]
 name = "flatshare-talk"
-version = "3.0.0"
+version = "3.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "claude-agent-sdk" },
