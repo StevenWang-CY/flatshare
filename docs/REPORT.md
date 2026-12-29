@@ -1,6 +1,6 @@
 # Flatshare: One GPU for Voice Calls and Coding Agents
 
-**Chuyue Wang** · Technical report, version 3.0 · 29 December 2026 ·
+**Chuyue Wang** · Technical report, version 3.1 · 29 December 2026 ·
 [github.com/StevenWang-CY/flatshare](https://github.com/StevenWang-CY/flatshare)
 
 ## Abstract

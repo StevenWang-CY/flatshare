@@ -28,17 +28,20 @@ The reference environments are the engine's and TTS server's requirements on the
 
 ## The talk
 
-It runs on your Mac, and [`models.py`][models] names every revision.
+[`models.py`][models] pins the voice models. [`node.py`](python/flatshare_talk/src/flatshare_talk/node.py) pins
+the optional local agent model, which runs in the [portable node](#the-portable-node).
 
 | Component | Version | Licence |
 |---|---|---|
 | Claude Code | The one you have installed | [Anthropic's terms](https://code.claude.com/docs/en/legal-and-compliance) |
 | Claude Agent SDK for Python | 0.2.205 | MIT, and Anthropic's terms for its use |
+| psutil | 7.2.2 | BSD-3-Clause |
 | AmphionLive-1.0 4B, MLX 4-bit weights | `3fbc36a9441c` | [Apache-2.0](https://huggingface.co/AmphionLive/AmphionLive-1.0-4B-MLX-4bit) |
 | AmphionLive's code for a Mac | `d285bb1bf9b6` | [Apache-2.0](https://github.com/AmphionTeam/AmphionLive/blob/d285bb1bf9b6ed7f1899dd7eaba28c4b0c589a0c/LICENSE) |
 | Kokoro-82M, MLX BF16 weights | `a71e4d38b236` | [Apache-2.0](https://huggingface.co/mlx-community/Kokoro-82M-bf16/blob/a71e4d38b236d968966a2002c4c895dbd12b1c3c/README.md) |
 | Kokoro-82M v1.1-zh, MLX weights | `4bd6c9644da3` | [Apache-2.0](https://huggingface.co/1038lab/Kokoro-82M-zh-MLX) |
 | Qwen3-ASR-0.6B, MLX 8-bit weights | `89e96d92ba34` | [Apache-2.0](https://huggingface.co/mlx-community/Qwen3-ASR-0.6B-8bit) |
+| Qwen3.5-9B, MLX 4-bit weights for `--local` | `8b2b98c00a6b` | [Apache-2.0](https://huggingface.co/mlx-community/Qwen3.5-9B-4bit/blob/8b2b98c00a6b4d291155e4890773ca8f769aee53/README.md) |
 | Silero VAD | 6.2.1 | MIT |
 | MLX, MLX LM, MLX Audio | 0.32.5, 0.32, 0.6.9 | MIT |
 

@@ -109,11 +109,47 @@ had before your eyes. What you asked about it earlier costs no second click, and
 
 ### The agent is the Claude Code you have
 
-It runs with your settings, your permissions and your account, and its session goes on in a terminal afterwards. An
+By default it runs with your settings, your permissions and your account, and you can continue in a terminal. An
 agent of Flatshare's own would know none of that. The talk adds three hooks, messages that are read at once, and a few
 lines on how to write for somebody who listens: in the language they speak, and what came out first.
 
 *Cost:* another agent needs another [`agent.py`](../python/flatshare_talk/src/flatshare_talk/agent.py).
+
+### The local agent uses the portable node
+
+With `--local`, Claude Code sends the same Messages requests to the gateway. The same floor still sees its tools,
+and the desk still follows the work. The agent gets a separate profile so that a local session stays with the node
+that ran it. The local model is [Qwen3.5-9B in four bits](../THIRD-PARTY.md#the-talk).
+
+We give the local agent Bash, Read, Edit, Write, Glob and Grep. In [two replays](../benchmarks/results/2026-12-29-local/README.md#the-first-request)
+this cut the first prompt from 11,980 tokens to 5,220. With these tools, sending a short greeting first made
+the real request faster but took longer overall in all eight pairs. We send the first request as it comes.
+
+The voice can hear a progress question and an instruction as one turn. In one rehearsal it answered the
+question, and the whole turn reached the agent in a tool refusal. The model retried the call, ignored the
+instruction and changed the database. In local mode every turn that survives the usual checks for silence and
+nods now goes to the agent as a user message. That can bring a second answer to a progress question.
+
+In [six of the first eight comparisons](../benchmarks/results/2026-12-29-local/README.md#the-shop) the agent
+wrote to the database before permission. Asking it to wait in the opening instruction worked once in English
+and failed in Chinese. In an interactive local talk we therefore ask Claude Code to bring Bash, Edit and Write
+to the page. A command can do much more than its name suggests. The person who can see it decides. Even a
+test command costs a click. In the [page trials](../benchmarks/results/2026-12-29-local/README.md#on-the-page)
+we could inspect the actual migration before approving it. Even that click grants only the command
+shown. In an unattended repeat the model ran more commands after a successful migration, including
+one that emptied the file. The final schema and all 20 tests passed after it rebuilt the database.
+The rehearsal therefore keeps checking for a missing or empty file after the first change.
+
+AmphionLive runs outside vLLM. The scheduler cannot see its audio blocks, but it already knows how to hold prefill
+when a caller announces a turn. The line sends that signal over the private socket. Each signal expires, even if
+the talk is killed. Already running commands and decoding both go on. The line stops renewing when both
+sides fall silent. Keeping the hold through every listening pause could spend the entire budget before
+a fourth remark. Giving later remarks a fresh budget can make a waiting prompt take longer.
+[Four repeated remarks](../benchmarks/results/2026-12-29-local/README.md#reading-long-prompts-alongside-speech)
+show the trade-off.
+
+*Cost:* a long instruction can wait while the voice answers. A small model can also read a correctly transcribed
+instruction and fail to follow it. The [local trials](../benchmarks/results/2026-12-29-local/README.md) measure both.
 
 ### The voice model is AmphionLive, on its authors' own server
 

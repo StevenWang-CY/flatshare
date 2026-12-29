@@ -10,13 +10,29 @@ what is tuned to one card.
 | NVIDIA | vLLM 0.32 or 0.33 | On an RTX 5060 Ti and an A100, with [their own settings](../../docs/HARDWARE.md) |
 | AMD or Intel | vLLM 0.33 | [The build](../../benchmarks/results/2026-12-02-mlx/README.md#wheel-compatibility) against their wheels |
 
+For a talk on Apple silicon, [`./talk REPO --local`](../../python/flatshare_talk/README.md#local-inference) starts
+the gateway and engine for you. Follow the steps below to run a separate service. If you already have a node in
+`~/.flatshare-node`, set `FLATSHARE_NODE` to that path and skip initialization. Its keys and limits stay in place.
+
+The plain installer caps replies at 2,048 tokens for interactive clients. To match the node that a talk creates,
+add `--interactive-reply-tokens 32000` to the initialization command. This leaves the other classes unchanged.
+
+The small example below is for a service on its own. To share a running service with a talk, use the current
+gateway, the local `engine.sock` and a tool-calling model with the Messages API and at least 100,000 tokens of
+context. Pass `--additional-config.make_room.hint_hold_ms 1000` to `serve.py`. The scheduler writes its effective
+settings to `$node/scheduler/effective.json`. Leave that file in place so the talk can check them.
+The configured upstream must name the real path to `$node/engine.sock`. A path through a movable symlink
+could take a later connection to a different engine. The first pairing binds the gateway's local routes to
+that socket file and its peer process. If you replace the engine, restart the gateway to pair a new talk.
+Ordinary requests continue to use the service's usual connection pool.
+
 ## 1. Install
 
 From the checkout. `node` is a new directory for this machine's keys and sockets. Keep its path short, since the path of
 a socket may have about 100 characters.
 
 ```sh
-node="$HOME/.flatshare-node"
+node="${FLATSHARE_NODE:-$HOME/.flatshare/node}"
 python3 deploy/portable/init.py "$node"
 cargo build --release --locked -p flatshare-gateway
 uv venv --python 3.12 build/engine

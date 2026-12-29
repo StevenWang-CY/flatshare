@@ -60,6 +60,10 @@ def picture(canvas: Canvas, name: str, x: float, y: float) -> None:
         for width, cls in ((24, "gray"), *[(7, "green")] * 5, (30, "gray")):
             canvas.rect(at, y - 8, width - 1.2, 16, cls)
             at += width
+    elif name == "Qwen3.5-9B":
+        for k, width in enumerate((74, 56, 66, 32)):
+            canvas.rect(x - 37, y - 11 + 6 * k, width, 3, "gray", rx=1)
+        canvas.rect(x - 1, y + 6, 7, 5, "dark")
     elif name == "KV cache":
         rows(canvas, x, y, 84, "aacaa")
     elif name == "CPU tier":
@@ -123,7 +127,8 @@ def talk(narrow: bool) -> Canvas:
         "Your voice goes from the page over the line to the voice model, and the model's voice comes back the same way "
         "while you speak. The line hands your words on to Claude Code, written down. What Claude Code does is noted on "
         "the desk, whose sheet tells the voice model how the work stands. Between Claude Code and the repository "
-        "stands the floor: an action waits there while you speak.",
+        "stands the floor, where an action waits while you speak. With --local, the line and Claude Code both "
+        "reach the gateway. Its scheduler pauses prompt processing for speech on the Mac's GPU.",
     )
     entries = [Entry("your words", "dark"), Entry("the voice", "green"), Entry("the work", "gray")]
     last = key(canvas, 6, 16, entries)
@@ -175,7 +180,32 @@ def talk(narrow: bool) -> Canvas:
     arrow((1, 3), (0, 3), "gray", 0, "" if narrow else "the sheet")
     arrow((1, 2), (1, 1), "gray")
     arrow((1, 1), (1, 0), "gray")
-    canvas.height = max(corner(1, 3)[1], corner(0, 3)[1]) + h + 8
+    # The two inputs have the same destinations as in the service figure below.
+    node = corner(1, 3)[1] + h + 24
+    depth = 232 if narrow else 126
+    host(canvas, 6, node, canvas.width - 12, depth, "With --local, both models share the Mac's GPU")
+    y = node + 38
+    gateway = 216 if narrow else 246
+    part(canvas, "Gateway", gateway, y, w)
+    for label, at, cls in [
+        ("Speech on the line", y + 21, "green"),
+        ("Agent prompt", y + 51, "gray"),
+    ]:
+        canvas.text(22, at + 5, label)
+        canvas.arrow([(156, at), (gateway - 2, at)], cls, width=1.8)
+    if narrow:
+        part(canvas, "Scheduler", gateway, y + 106, w, "blue")
+        part(canvas, "Qwen3.5-9B", 24, y + 106, w)
+        for x, cls in [(276, "green"), (296, "gray")]:
+            canvas.arrow([(x, y + h + 2), (x, y + 104)], cls, width=1.8)
+        canvas.arrow([(gateway - 2, y + 142), (24 + w + 2, y + 142)], "gray", width=1.8)
+    else:
+        part(canvas, "Scheduler", 486, y, w, "blue")
+        part(canvas, "Qwen3.5-9B", 712, y, w)
+        for at, cls in [(y + 21, "green"), (y + 51, "gray")]:
+            canvas.arrow([(gateway + w + 2, at), (484, at)], cls, width=1.8)
+        canvas.arrow([(488 + w, y + 36), (710, y + 36)], "gray", width=1.8)
+    canvas.height = node + depth + 8
     return canvas
 
 

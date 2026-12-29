@@ -21,7 +21,7 @@ draw the figures and compute eight of the tables from them.
 
 ## The talk
 
-How long you wait in a talk about a small repository, with the real voice model and the real agent. The talks are held
+How long you wait in the default mode, with a local voice and a hosted coding model. The talks are held
 in silence: macOS's voices say your lines, and nobody has to listen. The machine is a MacBook Pro with an M5 Max, in use
 by other programs meanwhile.
 
@@ -57,7 +57,50 @@ right](../benchmarks/results/2026-12-28-talk/README.md#before-you-have-heard-the
 The voice model has 80 ms for each block of sound. In the ten talks it took 18 ms at the median, and 31 to 103 ms at the
 95th percentile. Its own sound never came too late.
 
-Record: [the talk](../benchmarks/results/2026-12-28-talk/README.md).
+The [v3.0 record](../benchmarks/results/2026-12-28-talk/README.md) includes the talks and voice examination.
+
+### Both models on the Mac
+
+With `--local`, the same voice shares the GPU with Qwen3.5-9B in four bits. Claude Code runs the tools.
+The [local record](../benchmarks/results/2026-12-29-local/README.md) separates the wait for an answer,
+the moment a new instruction reached the agent and what the agent actually did.
+
+In the [first eight shop rehearsals](../benchmarks/results/2026-12-29-local/README.md#waiting),
+each scheduler ran two English and two Chinese talks with the same 256-token batch limit. The agent
+used six tools and received every turn, even a question the voice could answer on its own. The table
+gives median / longest in seconds for observed replies and reads. Only the spoken lines count. If a
+test never reports two failures, the next question never comes.
+
+| Scheduler | Voice replies | Wait for voice | First agent read | Later reads | Playback gaps |
+|---|---:|---:|---:|---:|---:|
+| Flatshare | 16/16 | 1.12 / 2.71 | 7.21 / 8.25 | 6.45 / 15.46 (12/12) | 0 |
+| vLLM | 11/12 | 1.19 / 1.99 | 4.23 / 6.51 | 3.12 / 6.29 (7/8) | 1 of 240 ms |
+
+The model chose different commands in each run. Six of eight [changed the database](../benchmarks/results/2026-12-29-local/README.md#what-happened)
+before permission. One run never got past the opening cue and another left the wrong migration names.
+The latter also exposed a test environment problem with SQLite. These observations use the earlier
+rule that kept renewing through the pause before a voice reply. The record separates the repeats
+with the corrected environment and the current rule.
+
+In the [four repeats](../benchmarks/results/2026-12-29-local/README.md#what-happened), each scheduler
+ran one talk per language. Flatshare answered all seven spoken lines, vLLM all eight. Neither had a gap.
+Median voice times were 1.20 and 1.19 s respectively. Later reads took 6.27 and 4.67 s. One run wrote
+early, one left an incomplete migration, one made no change and one emptied the database after a correct
+migration. In that last run the 20 tests passed both before and after the agent rebuilt the file.
+We checked every trial for empty or missing samples after finding this case.
+
+To measure the scheduler alone we [repeated four remarks](../benchmarks/results/2026-12-29-local/README.md#reading-long-prompts-alongside-speech)
+beside fresh prompts of about 9,000 tokens. With quick follow-ups in `policy-4`, the median wait for a
+voice reply was 1.43 s with the current rule and 1.62 s with no signals. Neither had a playback gap.
+The median wait for the first prompt's content went from 7.03 to 28.70 s. The effect depends on load
+and how close together the remarks are.
+
+In the [interactive page trials](../benchmarks/results/2026-12-29-local/README.md#on-the-page), a scripted operator
+could inspect and refuse a command. In `web-en1` the agent acknowledged permission at 80.247 s, the operator
+approved the migration at 86.204 s and the first change appeared at 86.240 s. The 20 original tests passed.
+Four of five requests to diagnose the failures using `make test` passed the independent checks, two in
+each language. SQLite could not open the file in the fifth. With the broad request to fix the tests,
+neither language reached the second cue under the same decision rules.
 
 ## How the calls and the agents are measured
 

@@ -1,14 +1,15 @@
 # Architecture
 
-Flatshare has two parts. **The talk** runs on your Mac: you speak with a coding agent while it works. **The service**
-runs on a GPU server, where many calls and many agents share one engine. One rule shapes both: *whoever speaks goes
-first*. Something else has to wait for that in each place, and the lowest part that can hold it back decides:
+In **the talk**, you speak with a coding agent while it works on your Mac. **The service** runs calls and agents on
+one GPU. With `./talk --local`, the talk uses the service's gateway and scheduler to run the agent's model on the
+same GPU as the voice. In all three places, *whoever speaks goes first*.
 
 | Where | What would be in the way | What happens instead | Decided by |
 |---|---|---|---|
 | In the conversation | The voice, while it speaks | It listens all the same, makes room and falls silent. News waits until you have had your answer | The voice model and the [line](#the-talk) |
-| In the work | The agent's next action | It does not start before the agent has read what you said | The [floor](#the-floor) |
-| On the GPU | The agents' KV cache and prefill | A waiting turn takes the cache it needs, and no background prefill enters the steps of its first sentence | The [engine's scheduler](#the-engine) |
+| In the work | The agent's next action | It waits up to 20 s for speech and can be turned back while a message is in flight | The [floor](#the-floor) |
+| On the Mac with `--local` | The agent reading a long prompt | A speech signal briefly suspends prefill | [Local inference](#local-inference) |
+| On a server | The agents' KV cache and prefill | A waiting turn takes the cache it needs, and no background prefill enters the steps of its first sentence | The [engine's scheduler](#the-engine) |
 
 The [report](REPORT.md) has the reasons and the measurements for the service, and [PRODUCTION.md](PRODUCTION.md) the
 operator's side.
@@ -17,12 +18,12 @@ operator's side.
 
 <picture>
   <source media="(max-width: 767px)" srcset="figures/talk-narrow.svg">
-  <img src="figures/talk.svg" width="100%" alt="Your voice goes from the page over the line to the voice model, and the model's voice comes back the same way while you speak. The line hands your words on to Claude Code, written down. What Claude Code does is noted on the desk, whose sheet tells the voice model how the work stands. Between Claude Code and the repository stands the floor: an action waits there while you speak.">
+  <img src="figures/talk.svg" width="100%" alt="Your voice goes from the page over the line to the voice model, and the model's voice comes back the same way while you speak. The line hands your words on to Claude Code, written down. What Claude Code does is noted on the desk, whose sheet tells the voice model how the work stands. Between Claude Code and the repository stands the floor, where an action waits while you speak. With --local, the line and Claude Code both reach the gateway. Its scheduler pauses prompt processing for speech on the Mac's GPU.">
 </picture>
 
-[`flatshare-talk`](../python/flatshare_talk/README.md) joins three programs that know nothing of each other: a browser,
-a full-duplex voice model and Claude Code. The upper row of the figure is the conversation and the lower one the work.
-They meet in two places. The line passes your words down to the agent, and the desk tells the voice how the work stands.
+[`flatshare-talk`](../python/flatshare_talk/README.md) connects a browser, a full-duplex voice model and Claude Code.
+The line gives the agent your words in writing. The desk keeps the voice up to date with the agent's work.
+The lower panel shows how the line and the agent also share a scheduler when both models run locally.
 
 | Part | What it does | Code |
 |---|---|---|
@@ -33,6 +34,7 @@ They meet in two places. The line passes your words down to the agent, and the d
 | Floor | Holds an action back while you speak and until your words are read | [`floor.py`](../python/flatshare_talk/src/flatshare_talk/floor.py) |
 | Agent | Claude Code in your repository, through its Agent SDK: what it knows of your words, what it asks you, how far its commands are | [`agent.py`](../python/flatshare_talk/src/flatshare_talk/agent.py), [`minutes.py`](../python/flatshare_talk/src/flatshare_talk/minutes.py), [`asked.py`](../python/flatshare_talk/src/flatshare_talk/asked.py), [`printout.py`](../python/flatshare_talk/src/flatshare_talk/printout.py) |
 | Desk | What the voice has to know and may be asked, on one sheet | [`desk.py`](../python/flatshare_talk/src/flatshare_talk/desk.py), [`phrases.py`](../python/flatshare_talk/src/flatshare_talk/phrases.py) |
+| Node | Runs or borrows the portable node for a local agent and gives speech priority there | [`node.py`](../python/flatshare_talk/src/flatshare_talk/node.py) |
 | Talk | Joins the parts. What becomes news, and which words are a mere "stop" or a mere "okay" | [`talk.py`](../python/flatshare_talk/src/flatshare_talk/talk.py), [`cues.py`](../python/flatshare_talk/src/flatshare_talk/cues.py) |
 
 Everything that happens is one stream of events, the [journal](../python/flatshare_talk/src/flatshare_talk/journal.py).
@@ -63,10 +65,12 @@ question open.
 What you say over the voice, be that an answer or news, is the next exchange: the voice falls silent, and another
 session hears you from your first syllable.
 
-What you say until you hear an answer is one turn. It gets one answer, and is handed on once. If the model has passed it
-on, it is a message to the agent. If not, it is an aside: a working agent gets it with its next step, with the answer
-you had, and an idle one is asked whether it leaves something to do, or has decided its question. So a mistake of the
-model's costs a moment and loses nothing. A cough is for nobody, and nobody answers it. The same goes for a mere "okay"
+What you say until you hear an answer is one turn. It is handed on once. If the voice passes it on, it is a
+message to the agent. Otherwise the default agent gets it as an aside. A working agent gets it with the result
+of its next step, with the answer you had. An idle one is asked whether it leaves something to do, or has decided
+its question. With `--local`, even a turn the voice answered goes directly to the agent as a user message.
+
+A cough is for nobody, and nobody answers it. The same goes for a mere "okay"
 while the agent works or waits for you, unless a question is the last thing that you have heard. If the agent waits, you
 then hear once more for what. So you do if you say something while one of its subagents waits for a click, for the agent
 does not know of that.
@@ -77,17 +81,79 @@ speaks for it. The scribe is Qwen3-ASR with 0.6 billion, and takes a tenth of a 
 
 ### The floor
 
-An action is any call that could change something, such as a command, an edit, a tool of an MCP server or the launch of
-a subagent. Reading and searching never wait.
+The floor lets [known read tools](../python/flatshare_talk/src/flatshare_talk/agent.py) such as `Read`, `Glob` and
+`Grep` through at once. Every other tool counts as an action. That includes edits, MCP tools, launching a subagent
+and every shell command, even `cat`.
 
 | When | What happens to an action |
 |---|---|
 | You speak, or your turn has not been handed on yet | It waits, 20 s at most. After a mere "okay" it waits a second more, since people begin with one and think |
-| Your words are on their way to the agent | It is turned back: the agent reads them first and decides again |
-| The voice answered you itself | It is turned back once, with what you said and what the voice said |
+| Your words are on their way to the agent | It is turned back while Claude Code has yet to acknowledge the message, for up to 20 s from sending it |
+| The voice answered you itself | In the default mode it is turned back once with the exchange. With `--local` the agent receives your message directly |
 | It is a subagent's, which gets no messages | It is turned back once, with all that was said since it began |
 | It waited for your permission, and you have clicked | It starts, unless you have said something since |
 | It already runs | It goes on, in the background if need be. A mere "stop" ends all that runs, there too. "Stop the tests" and "if one fails, stop" are for the agent to carry out |
+
+Time waiting for speech before and after a click comes out of the same 20 seconds. Time waiting for the click
+itself does not count. The [floor](../python/flatshare_talk/src/flatshare_talk/floor.py) gives each sent
+message its own deadline because a hook can drop a message without reporting it. Once that deadline passes,
+the missing acknowledgement alone cannot hold up work. The agent can still misunderstand an instruction
+that did arrive. A permission check is the place to control whether a tool may run.
+
+### Local inference
+
+The voice still runs in its own MLX process. With `--local`, Claude Code sends Messages requests to the
+[portable node](../deploy/portable/README.md) on loopback. Its key permits the interactive class. The gateway gives
+its requests priority 1. The engine runs Qwen3.5-9B on vLLM-Metal with the same scheduler that serves calls.
+
+The talk can also use an existing node. It asks the running gateway on its private socket which loopback port
+serves the node's own engine and what limit applies to replies. The upstream must name the real socket path
+so a switch of a symlink cannot move the next request to another node. It checks the scheduler's report from this
+start and the model's context before starting Claude Code. The agent and the line put the instance ID in
+the base URL. Only that gateway has the route. The first pairing fixes the engine's socket file and peer
+process for the life of the gateway. Paired requests use a separate pool. Before sending anything on a new
+connection, the gateway checks the socket's device and inode and the process at the other end. The talk
+does the same for the voice socket, starting with the unauthenticated readiness check. A replacement at
+the same path cannot take over those requests.
+
+The node keeps its own Claude Code profile and project histories. On first use it creates the directories
+before comparing them to the ordinary profile on disk. This catches aliases even on a case-insensitive
+volume. It refuses symlinks in the local history. It checks the ordinary history for links back to this
+tree, including links to projects the CLI has yet to create. These checks use file metadata. They do not
+read the contents of the other sessions.
+
+The local CLI's supervisor listens on a loopback port for the duration of the CLI. On each new connection it
+connects to the gateway and checks both ends of that connection against the gateway process's open sockets.
+Only then does it forward bytes, including the agent's own key. A different program that takes the gateway's
+port gets no request. This listener adds no credentials and never forwards to the private voice socket.
+It tracks the process groups of long-running commands and takes another snapshot before closing the
+CLI's input. It keeps following a worker after its parent exits, including any new children it observes.
+A process that detaches between observations can escape cleanup.
+
+One talk at a time can start a node in a given directory. The owner holds `talk.lock` until its children
+have exited. A second talk can borrow the node once it is ready. When the owner stops it, both talks end.
+A gateway the talk starts stops on SIGHUP. A borrowed one keeps
+its usual reload behavior and stays up when the talk ends.
+
+The line reads the journal. When either side starts speaking, it requests one token on the gateway's private
+voice socket. A reconnect resumes the signal if the user is still speaking. Opening a connection to report
+news does not reserve the GPU while the line is quiet. The gateway assigns priority 0. This tells the
+scheduler a call needs time on the GPU. For one second it gives no prompt work to a lower class.
+A running decode continues. A signal contains a single period,
+with no audio or transcript. The line renews it twice a second for up to 19 seconds. Renewal stops as soon
+as both speakers are silent, including the pause before an answer. Closing or losing the line stops it too.
+A reconnect or quick reply shares the remaining budget. One second of silence resets it. The scheduler's
+timer expires one second after it receives the last signal. A signal already in flight can arrive later,
+so the GPU hold has no exact 20-second wall-clock bound.
+
+The [floor](#the-floor) still decides whether a tool may start. It works even when the node cannot receive a signal.
+The scheduler decides when to read a prompt. It cannot stop a shell command or take one back.
+
+An interactive local talk adds Claude Code `ask` rules for Bash, Edit and Write. The SDK handles the permission
+decision, including existing deny rules. When a request is pending, the agent holds the proposed inputs with
+the decision. The page can show the full command or change, even after reconnecting. The journal keeps its
+usual short detail. When the request ends, the preview goes away. An unattended rehearsal has its own tool
+permissions and no page.
 
 ## The service
 

@@ -23,8 +23,8 @@
 
 Flatshare puts you on a call with Claude Code. It runs the tests in your repository, and meanwhile you ask how far they
 are, or put in "don't touch the database yet". The voice is a full-duplex model on your Mac. It listens while it speaks,
-answers from what the agent is doing at that moment, and passes on what is for the agent, who has read it before its
-next action.
+answers questions about the work in progress and passes your instructions to the agent. While you speak, the next
+action waits. A command already running can continue.
 
 <picture>
   <source media="(max-width: 767px) and (prefers-color-scheme: dark)" srcset="docs/brand/talk-narrow-dark.png">
@@ -50,18 +50,32 @@ The first start downloads 7 GB of models. Then a page opens and asks for the mic
 Add `--language zh`, or change it on the page, to speak Chinese. [The talk's page](python/flatshare_talk/README.md) has
 the options and what else you can say.
 
+To run the agent's model on the Mac as well, install [Rust](https://rustup.rs) and add `--local`:
+
+```sh
+./talk ~/your/repository --local --language zh
+```
+
+This experimental mode runs Qwen3.5-9B through Flatshare's gateway and vLLM-Metal. Claude Code still runs the tools.
+Allow another 8 GB of disk space for the engine and weights. Both models need room in memory too. We tried
+them on a 48 GB M5 Max. Start in a disposable checkout. Inspect each command or edit on the page before
+approving it. In [six of the first eight unattended trials](benchmarks/results/2026-12-29-local/README.md#the-shop),
+the model changed the database before permission. In a repeat it emptied the file after the tests passed.
+See [setup and limits](python/flatshare_talk/README.md#local-inference).
+
 ## Whoever speaks goes first
 
 This one rule shapes the whole system.
 
 - **In the conversation.** You can talk over the voice at any time. It makes room and falls silent, and news of the work
   waits until you have had your answer.
-- **In the work.** From your first syllable until the agent has read what you said, it starts nothing that could change
-  anything. A test run that is under way goes on.
-- **On the GPU.** Where calls and agents share a server, a call's turn takes the memory and the steps it needs, and the
-  agents get everything else.
+- **In the work.** A new action waits while you speak, for up to 20 seconds. A pending message can send an
+  action back to the agent for another decision. A running test keeps going.
+- **On the GPU.** With `--local`, the line tells the scheduler when someone speaks. The agent can keep writing, but
+  the engine pauses work on its prompts to leave time for the voice. On a server, calls also get first use of the
+  memory.
 
-How long you wait, in seven rehearsed talks with the real voice model and the real agent, on a MacBook Pro with an M5 Max
+How long you wait in the default mode, in seven rehearsals with Claude Code on a MacBook Pro with an M5 Max
 that other programs were using too ([record](benchmarks/results/2026-12-28-talk/README.md)):
 
 | | Median | Longest |
@@ -70,6 +84,10 @@ that other programs were using too ([record](benchmarks/results/2026-12-28-talk/
 | From your last word until the agent has read it | 2.1 s | 2.7 s |
 | The same at the start of a talk | 4.2 s | 6.0 s |
 | From your first word over the voice until it is silent | 1.0 s | 1.1 s |
+
+With both models on the Mac, a reply from the voice can come well before the agent reads the message.
+In [two local repeats](benchmarks/results/2026-12-29-local/README.md#waiting) with Flatshare, the voice
+answered in 1.20 s at the median. The agent took 6.27 s to read later messages and 7.30 s for the first.
 
 ## Calls and agents on one GPU
 
@@ -126,7 +144,7 @@ cached ones included, and of their output. Flatshare's runs used an earlier form
   author  = {Wang, Chuyue},
   title   = {Flatshare},
   year    = {2026},
-  version = {3.0.0},
+  version = {3.1.0},
   url     = {https://github.com/StevenWang-CY/flatshare}
 }
 ```

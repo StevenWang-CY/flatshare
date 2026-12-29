@@ -2,7 +2,7 @@
 
 Talk with a coding agent while it works. The agent is Claude Code in a repository of yours, and the voice is a
 full-duplex model on your Mac, which listens while it speaks. Ask how far the tests are, or put in "don't touch the
-database yet", and the agent has read it before its next action.
+database yet". The next action waits while you speak, for up to 20 seconds. A running command can continue.
 [ARCHITECTURE.md](../../docs/ARCHITECTURE.md#the-talk) says how the parts work together.
 
 ## Start
@@ -22,12 +22,70 @@ the microphone. It is tested in Chrome and Edge, which cancel the voice's echo, 
 | `--language zh` | Speak Chinese. The page can change the language too, and the next talk begins in the one you spoke last |
 | `--voice serena` | Another voice than `ryan` |
 | `--model MODEL` | The agent's model, as Claude Code takes it |
+| `--local` | Run the agent's model on the Mac too. Use this on its own without `--model` |
 | `--continue`, `--resume SESSION` | Go on with the last session of Claude Code in this repository, or with that one |
 | `--port PORT`, `--quiet` | Another port than 18090. Do not open the page |
 
-The agent runs with your settings and the project's, as it does in a terminal. Only its language is the talk's, since
+By default the agent runs with your settings and the project's, as it does in a terminal. Only its language is the talk's, since
 the voice reads to you what it writes. When Ctrl-C ends the talk, the last line says how to go on with its session
 there.
+
+## Local inference
+
+```sh
+./talk ~/your/repository --local
+```
+
+Here Claude Code runs the tools and Qwen3.5-9B decides what to do. Both Qwen and the voice run on your Mac.
+The line tells the agent's engine when someone speaks, so it can pause reading a long prompt and keep the audio
+coming. This is experimental. [Anthropic does not support routing Claude Code to other models through a
+gateway](https://code.claude.com/docs/en/llm-gateway).
+Start with a disposable checkout. In an [unattended trial](../../benchmarks/results/2026-12-29-local/README.md#what-happened)
+the model received a restriction and still changed the database. Later it tried to remove the database.
+The test sandbox blocked removal. **The talk does not sandbox shell commands.**
+
+For a first try, name the test command and ask for a diagnosis. In the
+[example shop](../../benchmarks/results/2026-12-29-local/README.md#on-the-page) we said
+“Read the project README, run make test and tell me which tests fail.” The page showed `make test`.
+During the run we asked how it was going. We could see and approve the migration separately and check
+the second test run. A broad request to fix whatever failed led the same model to try `npm test` in a
+Python project.
+
+The voice can say it is running a command while approval is still pending. Check the
+[card](../../benchmarks/results/2026-12-29-local/web-en1-migration.png) and the command output.
+If the CLI stops, use the exact `--local --resume SESSION` from that talk with the same repository
+and node. Another talk in that repository could be the most recent one.
+
+Use the checkout, macOS 15 or later on Apple silicon, [Rust](https://rustup.rs), uv and Claude Code. The first start
+builds the gateway, installs vLLM and vLLM-Metal in a separate Python environment and downloads another 6 GB of
+weights. The engine and weights live in `~/.cache/flatshare`, alongside the voice. The two models need considerably
+more memory together. The [record](../../benchmarks/results/2026-12-29-local/README.md) is from a 48 GB M5 Max.
+
+- The local agent has Bash, Read, Edit, Write, Glob and Grep. For an interactive local talk, Flatshare adds
+  Claude Code `ask` rules for Bash, Edit and Write. Expect a click even to start a test command. Read the
+  whole command or change in the scrollable card. Decline anything you would not run yourself. Keep your
+  deny rules and use an isolated environment for untrusted work. Running commands and project hooks can
+  act without another click.
+- It gets your whole turn as a message even if the voice has answered a progress question. Both may answer.
+  It has its own Claude Code profile in `~/.flatshare/node/claude`. Use `--local --continue` or
+  `--local --resume SESSION` for its sessions. Keep that profile and its project histories separate
+  from your usual profile. Local startup checks both directories on disk, including on first use,
+  and refuses symbolic links in the local session tree or shared project and session files.
+- The gateway listens on `127.0.0.1:18080`. Its keys, sockets, `gateway.toml`, `gateway.log` and `engine.log` are in
+  `~/.flatshare/node`. Set `FLATSHARE_NODE` to choose a new path or an existing portable node. Let the
+  talk create the directory for a new node. Keep its path short for Unix sockets. New starts append to the logs.
+  If the port is busy, change the loopback port in that directory's `gateway.toml`.
+- When a compatible [portable node](../../deploy/portable/README.md) runs there, the talk uses its model and
+  reply limit and leaves it running. Use the real path to `engine.sock` in the gateway configuration, without
+  symlinks. It needs the current gateway, a local engine, a model that can call tools
+  through the Messages API, at least 100,000 tokens of context and Flatshare's priority scheduler with
+  `--additional-config.make_room.hint_hold_ms 1000`. If a node is too old or has different settings, quit it
+  first or choose another directory and port. Once a gateway has paired, restart it if you replace the
+  engine. A talk that starts a node stops it when you quit.
+- A supervisor checks that the paired gateway accepted each connection before passing on the agent's
+  request. It uses a temporary loopback port. If the talk dies, it stops the local CLI and its remaining
+  descendants. A command that already detached from the process tree can outlive it. Stopping a process
+  cannot undo work it has done.
 
 ## In the talk
 
@@ -36,19 +94,20 @@ there.
 | Say what you want done | The voice says that it will tell the agent, and the agent begins |
 | Ask how it is going | The voice answers from what the agent is doing now: the step, how long it has run, the tests that have passed and failed |
 | Ask anything else | It asks the agent, and tells you the answer |
-| Rule something out, or change your mind | The agent reads it at once. A command that runs goes on, and nothing else starts before |
+| Rule something out, or change your mind | A new action waits up to 20 seconds while you speak. The [floor](../../docs/ARCHITECTURE.md#the-floor) can turn it back for up to 20 seconds after a message goes out. Running commands continue |
 | Say "stop" | What runs is ended, in the background too, and the agent asks what next. "Stop the tests" ends the tests alone: the agent sees to that |
 | Answer the agent | When it ends with a question, the voice asks you that, and then even a mere "yes" goes to the agent |
-| Speak over the voice | It lowers itself, and falls silent if you mean it. "Mm-hmm" does not stop it |
+| Speak over the voice | It lowers its voice, then falls silent if you interrupt. While the agent works or waits for you, a mere "mm-hmm" lets it go on. After the work is over, that can start a new turn |
 | Say nothing | It does too, until the agent has finished, asks you something or needs a permission. You give that on the page, by a click |
 
 You can also type to the agent. "Keep on top" puts the present step into a small window over your editor.
 
 ## Privacy
 
-Your voice is heard, understood and written down on the Mac, and no sound is stored. Claude Code sends the agent what
-you said in writing. The journal of each talk is a file in `~/.flatshare/talks` that only you can read. The page is on
-the loopback address and opens with the key in its address alone.
+The Mac processes the audio. A regular talk stores no recording. Claude Code sends text and tool results to its
+configured provider. With `--local` it sends them to the loopback gateway. Tools and project hooks can still use the
+network. Each talk leaves a private journal in `~/.flatshare/talks` with transcripts and details of the work.
+The page listens on loopback and checks its origin and key.
 
 ## Modules
 
@@ -56,6 +115,8 @@ the loopback address and opens with the key in its address alone.
 |---|---|
 | `cli` | The command: it starts the voice's process, the agent and the page, and ends them |
 | `talk` | One talk, which joins the parts below |
+| `node` | The agent's local model, its gateway and the signal that gives speech priority |
+| `local_cli` | The local Claude Code process and its commands if the talk dies |
 | `journal` | The events, and what each means |
 | `line`, `ear` | The conversation with the voice model, and the detector of your speech |
 | `voice`, `models`, `hub` | The voice's process, the models at the revisions it uses, and how they are downloaded |
@@ -73,14 +134,25 @@ the loopback address and opens with the key in its address alone.
 A rehearsal holds a real talk in silence. macOS speaks your lines into files, they take the microphone's place, and the
 voice's answers are recorded instead of played.
 
+Run this in an isolated environment with a disposable repository. A rehearsal allows Bash, Edit and Write
+without asking, even with `--local`, and denies any request that would wait for a click. A copy of the
+repository alone does not isolate shell commands.
+
 ```sh
 uv run --extra voice python rehearsal/run.py en.json /tmp/rehearsal
 ```
 
 It lets the agent loose on a copy of [`rehearsal/shop`](rehearsal/shop), whose tests fail until its database is
-migrated, asks for progress and rules the database out. The folder then holds the journal, the recording and a summary:
-when each answer began, when the agent had read your words, and when the database changed.
+migrated, asks for progress and rules the database out. The folder then holds the journal, the recording and
+a summary of the waits for the voice and agent. `allowed_s` is the end of a line marked `allows_migration`.
+`first_change_s` is the first change the sampler saw in the database file, checked about every 20 ms.
+`emptied_s` records the first time the file was missing or empty, even after a successful migration.
+`migrated_s` is its final modification time only if the discount column and both migration records are present.
+An edit between samples can go unnoticed. A correct final schema does not show that the agent preserved
+the data. Read the journal to see what it actually did.
 [The record](../../benchmarks/results/2026-12-28-talk/README.md) has ten such talks.
+Add `--local` to the rehearsal command to use the local model. See the
+[local trials](../../benchmarks/results/2026-12-29-local/README.md) for the controls and the checks on the database.
 
 `rehearsal/exam.py` examines the voice alone, on some sixty remarks in each language, at eight points of an agent's work
 and over the voice: does it answer what it can, pass on what is for the agent, and get the words right? Run it after a

@@ -18,8 +18,9 @@ disclosure are agreed there.
 In scope:
 
 - **The talk** ([`python/flatshare_talk`](python/flatshare_talk/README.md)): the page, which can put a coding agent to
-  work, listens on the loopback address and opens only with the key in its address and from its own origin; the voice
-  model's Unix socket; the floor; and the talks' files, which only you can read.
+  work, listens on loopback and checks its origin and key. The voice model's socket, the floor and the journal
+  are also in scope. With `--local`, this includes the agent's connection to the local gateway and the separation of
+  local sessions from the default Claude Code profile.
 - **`flatshare-gateway`** ([`crates/flatshare-gateway`](crates/flatshare-gateway/README.md)): API-key authentication,
   the tenant and class a request gets, the request fields and headers it strips because the engines trust them, the
   scoping of session ids to tenants, the per-tenant `cache_salt`, the metrics key, and its listeners (loopback TCP and
