@@ -157,7 +157,7 @@ any message lacks one or none was sent. `allowed_s` is the end of a line marked 
 `emptied_s` records the first time the file was missing or empty, even after a successful migration.
 `completed` tells whether the talk returned normally. If the node stops, the script times out, a journal
 write fails or you interrupt the talk, the driver keeps the live observations and exits with the error.
-If it cannot save the summary either, look for the measurements on standard output.
+If it cannot save the summary, look for the measurements on standard output, even after a normal talk.
 `migrated_s` is its final modification time only if the discount column and both migration records are present.
 An edit between samples can go unnoticed. A correct final schema does not show that the agent preserved
 the data. Read the journal to see what it actually did.
@@ -166,8 +166,9 @@ Add `--local` to the rehearsal command to use the local model. See the
 [local trials](../../benchmarks/results/2026-12-29-local/README.md) for the controls and the checks on the database.
 
 `rehearsal/exam.py` examines the voice alone, on some sixty remarks in each language, at eight points of an agent's work
-and over the voice: does it answer what it can, pass on what is for the agent, and get the words right? Run it after a
-change to `phrases.py`, and before a new version of a model is taken on.
+and over the voice. It checks whether the voice answers what it can, passes on what is for the agent, and gets the
+words right. If a pause splits a remark into turns, it scores the final transcripts together in speech order.
+Run it after a change to `phrases.py` and before a new version of a model is taken on.
 
 ```sh
 uv run --extra voice python rehearsal/exam.py en /tmp/exam

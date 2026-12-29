@@ -239,7 +239,7 @@ def compare(remark: dict, line: dict) -> dict:
     return {
         "letters": len(letters(remark["say"])),
         "scribe_wrong": wrong(line["heard"]),
-        "model_wrong": wrong(line["passed"][0]) if line["passed"] else None,
+        "model_wrong": wrong(" ".join(line["passed"])) if line["passed"] else None,
     }
 
 

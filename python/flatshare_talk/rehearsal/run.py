@@ -134,15 +134,22 @@ def _line(events: list[dict], i: int, start: float) -> dict:
     news = [e for e in started if not e["turn"]]
 
     def transcripts(name: str) -> list[str]:
-        # A turn can span clips. Use the last word available to each writer,
-        # or the entry's time in older journals, even before you.said.
-        return [
-            e["text"]
-            for e in events
-            if e["event"] == name
-            and (at := e.get("said_at", e["t"])) is not None
-            and start <= at < until
-        ]
+        # One recording can span turns and a turn can be revised. Keep its
+        # last reading in this clip, even if a shorter draft arrives later.
+        latest = {}
+        for i, event in enumerate(events):
+            if event["event"] != name:
+                continue
+            at = event.get("said_at", event["t"])  # older journals
+            if at is None or not start <= at < until:
+                continue
+            turn = event.get("turn", i)
+            # Entry times can place legacy readings but do not tell us how
+            # much of a turn the writer had heard.
+            through = event.get("said_at", 0.0)
+            if turn not in latest or through >= latest[turn][0]:
+                latest[turn] = through, event["text"]
+        return [latest[turn][1] for turn in sorted(latest)]
 
     heard = transcripts("you.text")
 
@@ -154,7 +161,7 @@ def _line(events: list[dict], i: int, start: float) -> dict:
 
     return {
         "said": said["text"],
-        "heard": heard[-1] if heard else "",
+        "heard": " ".join(heard),
         "answer_after_s": after(replies[0]) if replies else None,
         "sent_after_s": after(sent[-1]) if sent else None,
         "read_after_s": max(m["read_after_s"] for m in messages) if complete else None,
@@ -267,7 +274,8 @@ def main() -> None:
             if completed:
                 raise
             print(f"Could not save summary.json: {error}", file=sys.stderr)
-        print(text)
+        finally:
+            print(text)
 
 
 if __name__ == "__main__":

@@ -189,8 +189,12 @@ def test_the_rehearsal_runs_the_talk_in_its_own_process(
     assert json.loads((out / "summary.json").read_text())["completed"] is False
 
 
-def test_a_full_disk_cannot_replace_the_original_exit(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize("completed", [False, True])
+def test_a_full_disk_cannot_hide_the_summary_or_an_earlier_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    completed: bool,
 ) -> None:
     monkeypatch.syspath_prepend(str(REHEARSAL))
     import run
@@ -205,16 +209,25 @@ def test_a_full_disk_cannot_replace_the_original_exit(
             raise OSError("out of space")
 
         observe({"t": 1, "event": "talk.open", "at": time.time()})
+        (out / "shop/shop.db").write_bytes(b"")
         monkeypatch.setattr(Path, "write_text", full)
-        raise SystemExit(75)
+        if not completed:
+            raise SystemExit(75)
 
     monkeypatch.setattr(cli, "main", start)
-    with pytest.raises(SystemExit) as stopped:
-        run.main()
-    assert stopped.value.code == 75
+    if completed:
+        with pytest.raises(OSError, match="out of space"):
+            run.main()
+    else:
+        with pytest.raises(SystemExit) as stopped:
+            run.main()
+        assert stopped.value.code == 75
     captured = capsys.readouterr()
-    assert "out of space" in captured.err
-    assert json.loads(captured.out)["completed"] is False
+    if not completed:
+        assert "out of space" in captured.err
+    result = json.loads(captured.out)
+    assert result["completed"] is completed
+    assert result["first_change_s"] == result["emptied_s"] >= 0
 
 
 @pytest.mark.parametrize("interrupted", [True, False])
@@ -350,6 +363,33 @@ def test_a_pause_can_split_one_instruction_into_two_messages(
         }
         for number, sent in [(1, -2), (2, 0.25)]
     ]
+
+
+@pytest.mark.parametrize("parts", [("Run the tests.", "No migration."), ("跑测试。", "别做迁移。")])
+def test_a_split_line_is_scored_once_per_turn_in_speech_order(
+    monkeypatch: pytest.MonkeyPatch, exam: ModuleType, parts: tuple[str, str]
+) -> None:
+    monkeypatch.syspath_prepend(str(REHEARSAL))
+    import run
+
+    said = " ".join(parts)
+    events = [{"event": "you.say", "t": 1}, {"event": "you.said", "t": 5, "text": said}]
+    # The scribe revises the first turn after it has already written the second.
+    for turn, at, text in [(1, 2, "wrong"), (2, 4, parts[1]), (1, 2.5, parts[0])]:
+        for name in ("voice.pass", "you.text"):
+            events.append(
+                dict(event=name, t=len(events) + 3, turn=turn, since=at - 1, said_at=at, text=text)
+            )
+    [line] = run.received(events)
+    score = exam.compare({"say": said}, line)
+    assert score["model_wrong"] == score["scribe_wrong"] == 0
+    assert line["passed"] == list(parts)
+    assert line["heard"] == said
+    events.extend(
+        dict(event=name, t=13, turn=1, since=1, said_at=2, text="earlier draft")
+        for name in ("voice.pass", "you.text")
+    )
+    assert run.received(events) == [line]
 
 
 @pytest.mark.parametrize("event,field", [("voice.pass", "passed"), ("words.aside", "kept")])
