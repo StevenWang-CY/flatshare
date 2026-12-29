@@ -290,7 +290,8 @@ def sharing():
             jobs = [x for r in selected for x in r["requests"]]
             first = [r["requests"][0] for r in selected if r["requests"]]
             last = [r["signal_start_s"][-1] for r in selected if r["signal_start_s"]]
-            assert all(j["at_s"] < 0.05 for j in first)
+            # In the recorded phases this bounds dispatch to the worker, before its HTTP call.
+            assert all(0 <= j["at_s"] < 0.05 for j in first)
             assert all(0 < j["first_s"] <= j["total_s"] and j["tokens"] >= 9000 for j in jobs)
             data.append(
                 [

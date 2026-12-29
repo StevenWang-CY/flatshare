@@ -363,7 +363,11 @@ opened during user speech.
 A phase waits for its last request to finish before the next phase starts. The final request can finish
 after speech stops. The pairs give median / longest. Last signal estimates when the gateway received the last
 signal in each phase, relative to its first prompt, from the logged completion times and request durations.
-At start measures time to first content for the prompt sent at the start of each phase. The remaining columns
+At start gives the time to first content for the first request of each phase. Here that timer included
+encoding the request body as JSON. The earlier `at_s` timestamp marks dispatch to a worker thread. The
+50 ms check in `tables.py` bounds that dispatch. Thread scheduling and prompt preparation came after it.
+The reproduction script now encodes the body first, then records `at_s` and starts the content timer
+with the same timestamp immediately before the HTTP call. The remaining columns
 include every prompt, even one that started as the voice finished. Later ms/token divides the interval from
 first content through stream completion by 63. These runs isolate scheduling. They do not measure how well an
 agent works.
@@ -595,12 +599,13 @@ reply limit of 32,000. For the comparison add these two arguments to `serve.py` 
 The stock scheduler serves the same one-token requests. It has no Flatshare rule to hold prefill for a second.
 Confirm the scheduler class and batch limit in the engine's startup log. A normal local talk requires the
 Flatshare scheduler report. [stock.py](stock.py) substitutes the PID of the control engine for that one check.
-Use the PID of the running `serve.py` and a fresh copy of the shop created by `run.shop`.
+Use the PID of the running `serve.py`. The same rehearsal driver creates a new shop, samples its
+database and writes `summary.json` in each output directory. Check `completed`, `first_change_s` and
+`emptied_s` alongside the receipts and the final database, as above.
 
 ```sh
-.venv/bin/python -c 'from pathlib import Path; from rehearsal.run import shop; shop(Path("/tmp/control"))'
-STOCK_ENGINE_PID="$engine_pid" .venv/bin/python "$record/stock.py" /tmp/control/shop \
-  --language en --local --rehearse rehearsal/en.json --out /tmp/control/log
+STOCK_ENGINE_PID="$engine_pid" .venv/bin/python "$record/stock.py" en.json /tmp/control-en --local
+STOCK_ENGINE_PID="$engine_pid" .venv/bin/python "$record/stock.py" zh.json /tmp/control-zh --local
 ```
 
 ### Repeat the first-request comparison

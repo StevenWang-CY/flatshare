@@ -56,7 +56,7 @@ LINES = [
 ]
 
 
-def prompt(node: Node, phase: int, index: int) -> dict:
+def prompt(node: Node, phase: int, index: int, phase_start: float) -> dict:
     """An interactive request with a fresh first block and a fixed amount of work."""
     rng = random.Random(index)
     text = f"Sample {phase}. " + " ".join(rng.choice(WORDS) for _ in range(9000))
@@ -77,9 +77,10 @@ def prompt(node: Node, phase: int, index: int) -> dict:
     }
     address = urlsplit(settings["ANTHROPIC_BASE_URL"])
     client = http.client.HTTPConnection(address.netloc, timeout=120)
+    payload = json.dumps(body)
     try:
         begin = time.monotonic()
-        client.request("POST", address.path + "/v1/chat/completions", json.dumps(body), headers)
+        client.request("POST", address.path + "/v1/chat/completions", payload, headers)
         response = client.getresponse()
         if response.status != 200:
             raise RuntimeError(f"Load failed with HTTP {response.status}")
@@ -97,6 +98,7 @@ def prompt(node: Node, phase: int, index: int) -> dict:
         if first is None or usage.get("completion_tokens") != 64:
             raise RuntimeError(f"Incomplete request: {usage}")
         return {
+            "at_s": round(begin - phase_start, 3),
             "first_s": round(first - begin, 3),
             "total_s": round(time.monotonic() - begin, 3),
             "tokens": usage["prompt_tokens"],
@@ -160,9 +162,8 @@ async def phase(
 
     async def load() -> None:
         while not stop.is_set() and mode != "idle":
-            at = time.monotonic() - begin
-            reply = await asyncio.to_thread(prompt, node, index, len(replies))
-            replies.append({"at_s": round(at, 3), **reply})
+            reply = await asyncio.to_thread(prompt, node, index, len(replies), begin)
+            replies.append(reply)
 
     await exam.line.start()
     begin = time.monotonic()
