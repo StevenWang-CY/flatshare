@@ -64,6 +64,18 @@ def test_the_calls_of_a_message_are_older_than_what_one_of_them_brought() -> Non
     assert not minutes.older("", "of an unknown message")
 
 
+def test_a_direct_message_dates_the_decision_even_without_a_hook() -> None:
+    minutes = Minutes()
+    minutes.decided(["a"], "first")
+    minutes.words(words("Wait."))
+    minutes.decided(["b"], "first")  # the CLI sends one tool at a time
+    minutes.decided(["c"], "second")
+    assert minutes.older("", "a") and minutes.older("", "b")
+    assert not minutes.older("", "c") and not minutes.older("sub-1", "b")
+    minutes.words(words("Read the log first."))
+    assert minutes.older("", "b") and minutes.older("", "c")
+
+
 def test_a_long_talk_is_not_told_whole() -> None:
     minutes = Minutes()
     for n in range(LINES_TOLD + 5):

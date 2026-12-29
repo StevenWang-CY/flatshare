@@ -1,11 +1,11 @@
 """The minutes: what has been said, and how much of it each agent knows.
 
-Your words for the agent reach it as a message. What the voice has answered itself does not, and the
-subagents that the agent has sent off get no messages at all. They learn what they have missed with
-their next step, or their next action is turned back for it.
+Your words for the agent reach it as a message. With a local model this includes what the voice has
+answered itself. A hosted agent can miss those words, and subagents get no messages at all. They
+learn what they have missed with their next step, or their next action is turned back for it.
 
-A model decides on all the calls of one message at once. When the first of them brings news, the
-others are older than the news, and those that act are turned back too.
+A model decides on all the calls of one message at once. A new instruction can reach it directly
+or with a tool result. Either way the remaining actions of the old message must be decided again.
 """
 
 from __future__ import annotations
@@ -38,14 +38,19 @@ class Minutes:
         """How many of them each agent knows."""
         self._message: dict[str, str] = {}
         """The model's message that each call is in."""
-        self._told_in: dict[str, str] = {}
-        """The message in which an agent was when it was last told something."""
+        self._recent: set[str] = set()
+        """Model messages seen since your last direct message."""
+        self._older: set[tuple[str, str]] = set()
+        """Which agent's decisions predate something it was told."""
         self.until = 0.0
         """When you had said the last word of it all."""
 
     def words(self, said: Said) -> None:
         """You have told the agent this."""
         self._keep(Entry(said))
+        # A waiting hook can be withdrawn before it wakes. The decision still predates your words.
+        self._older.update(("", message) for message in self._recent)
+        self._recent.clear()
 
     def aside(self, said: Said, answer: str) -> None:
         """You have said this to the voice alone, as far as it takes it."""
@@ -57,7 +62,9 @@ class Minutes:
 
     def decided(self, calls: list[str], message: str) -> None:
         """A model has decided on these calls in one message."""
-        self._message.update(dict.fromkeys(calls, message))
+        if message:
+            self._message.update(dict.fromkeys(calls, message))
+            self._recent.add(message)
 
     def news(self, agent: str = "", call: str = "") -> str:
         """What ``agent`` does not know yet. It is told now, at its call ``call``."""
@@ -81,9 +88,9 @@ class Minutes:
 
     def told(self, agent: str, call: str) -> None:
         """``agent`` is told something at this call."""
-        self._told_in[agent] = self._message.get(call, "")
+        if message := self._message.get(call):
+            self._older.add((agent, message))
 
     def older(self, agent: str, call: str) -> bool:
         """``agent`` has decided on ``call`` before it could read what it was told last."""
-        message = self._message.get(call, "")
-        return message != "" and message == self._told_in.get(agent)
+        return (agent, self._message.get(call, "")) in self._older

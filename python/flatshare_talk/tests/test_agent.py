@@ -380,8 +380,9 @@ def test_every_call_of_a_message_is_older_than_the_news(tmp_path: Path, how: str
 
 
 @pytest.mark.parametrize("pending", [False, True])
+@pytest.mark.parametrize("outcome", ["wait", "withdraw", "cancel"])
 def test_speech_after_a_click_turns_back_the_other_actions_of_the_message(
-    tmp_path: Path, pending: bool
+    tmp_path: Path, pending: bool, outcome: str
 ) -> None:
     async def act(s: Scene) -> None:
         async def ask(id: str, command: str) -> asyncio.Task[dict[str, Any]]:
@@ -398,9 +399,17 @@ def test_speech_after_a_click_turns_back_the_other_actions_of_the_message(
         s.floor.speaks()
         s.agent.clicked("a", True)
         await until(lambda: s.noted("step.wait"))
+        if outcome == "cancel":
+            request = next(iter(s.claude._replies))
+            s.claude.emit({"type": "control_cancel_request", "request_id": request})
+            await until(lambda: s.noted("step.back"))
+            first.cancel()
         await s.overhears(PUSH)
+        if outcome == "withdraw":
+            s.agent._end_all(["a"])  # before the waiting callback wakes
         s.floor.settles()
-        assert (await first)["behavior"] == "deny"
+        if outcome != "cancel":
+            assert (await first)["behavior"] == "deny"
         s.claude.reads()
         await until(lambda: not s.floor.unread)
 
@@ -420,6 +429,20 @@ def test_speech_after_a_click_turns_back_the_other_actions_of_the_message(
         fresh = await ask("c", "git status")
         s.agent.clicked("c", True)
         assert (await fresh)["behavior"] == "allow"
+
+    play(tmp_path, act, local=True)
+
+
+def test_a_late_permission_request_does_not_show_an_obsolete_command(tmp_path: Path) -> None:
+    async def act(s: Scene) -> None:
+        await s.works("Push.")
+        assert await s.claude.makes("m1", "a", "Bash", command="git push") == {}
+        await s.works(PUSH)
+        request = asyncio.create_task(s.claude.permit("a", "Bash", command="git push"))
+        await until(lambda: request.done() or s.noted("agent.needs"))
+        assert not s.noted("agent.needs")
+        assert (await request)["behavior"] == "deny"
+        assert s.noted("step.back") == [{"event": "step.back", "id": "a"}]
 
     play(tmp_path, act, local=True)
 

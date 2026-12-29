@@ -488,13 +488,17 @@ class Agent:
         if verdict is Verdict.BACK:
             self._minutes.told(agent, id)
             return TURNED_BACK
-        call = self._open.get(id)
-        if call and call.step["acts"] and self._minutes.older(agent, id):
+        if self._obsolete(agent, id):
             return TURNED_BACK
         if clicked is not None and self._minutes.until <= clicked:
             return ""
         news = self._minutes.news(agent, id)
         return RECONSIDER.format(said=news) if news else ""
+
+    def _obsolete(self, agent: str, id: str) -> bool:
+        """An older action cannot run, even if permission is still to come."""
+        call = self._open.get(id)
+        return call is not None and call.step["acts"] and self._minutes.older(agent, id)
 
     async def _starts(self, start: Any, *_: Any) -> dict[str, Any]:
         """A subagent starts. What you said while its task was written is not in the task."""
@@ -563,7 +567,8 @@ class Agent:
         agent, id = context.agent_id or "", context.tool_use_id or str(uuid.uuid4())
         with self._deciding(id) as call:
             # Every local request has a step. A late callback cannot revive a withdrawn one.
-            if self._local and call is None:
+            if (self._local and call is None) or self._obsolete(agent, id):
+                self._back(id)
                 return PermissionResultDeny(message=TURNED_BACK)
             if not await self._ask(id, tool, given):
                 self._back(id)
