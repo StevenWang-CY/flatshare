@@ -140,6 +140,14 @@ authorized the change. Never delete data to make a test pass."""
 
 
 @dataclass
+class Call:
+    """A step in the journal and its speech budget across a permission decision."""
+
+    step: dict[str, Any]
+    wait: Wait
+
+
+@dataclass
 class Permission:
     """The decision and what the user needs to see until they make it."""
 
@@ -206,7 +214,7 @@ class Agent:
         """What it is asked about, until the turn in which it reads that has ended."""
         self._needs: dict[str, Permission] = {}
         """The permissions that it needs, until you have clicked."""
-        self._open: dict[str, dict[str, Any]] = {}
+        self._open: dict[str, Call] = {}
         """The calls that have started and not ended."""
         self._behind: dict[str, str] = {}
         """Those of them that go on in the background, after their result, and their tasks."""
@@ -429,7 +437,7 @@ class Agent:
                 }
             }
         self._journal.note("step.start", **step)
-        self._open[id] = {**step, "wait": wait}
+        self._open[id] = Call(step, wait)
         return {}
 
     async def _holds_up(self, agent: str, step: dict[str, Any], wait: Wait) -> str:
@@ -495,7 +503,7 @@ class Agent:
         came of it, for a command that was over before there was a file of what it prints."""
         if id not in self._open:
             return
-        step = self._open.pop(id)
+        step = self._open.pop(id).step
         self._behind.pop(id, None)
         if following := self._follows.pop(id, None):
             following.cancel()
@@ -545,13 +553,32 @@ class Agent:
         # You had the call before your eyes. So of what the voice keeps, only what you say after your
         # click can bear on it.
         clicked = self._journal.now()
-        wait = self._open.get(id, {}).get("wait")
-        back = await self._floor.enter(reads=not agent, wait=wait) is Verdict.BACK
+        call = self._open.get(id)
+        waited = False
+
+        def waits() -> None:
+            nonlocal waited
+            if call:  # a judging agent's look-up has no step
+                self._journal.note("step.wait", id=id)
+                waited = True
+
+        try:
+            verdict = await self._floor.enter(
+                waits, reads=not agent, wait=call.wait if call else None
+            )
+        except asyncio.CancelledError:
+            self._back(id)
+            raise
+        if self._open.get(id) is not call:  # the step ended while the floor was closed
+            return PermissionResultDeny(message=TURNED_BACK)
+        back = verdict is Verdict.BACK
         news = self._minutes.news(agent, id) if self._minutes.until > clicked else ""
         if back or news:
             self._back(id)
             why = TURNED_BACK if back else RECONSIDER.format(said=news)
             return PermissionResultDeny(message=why)
+        if call and waited:
+            self._journal.note("step.start", **call.step)
         return PermissionResultAllow()
 
     def _back(self, id: str) -> None:
@@ -620,8 +647,8 @@ class Agent:
                 ended = {data.get("tool_use_id"), data.get("task_id")}
                 if status in TERMINAL_TASK_STATUSES:
                     ok = {"completed": True, "failed": False}.get(status)
-                    for id, step in list(self._open.items()):
-                        if ended & {id, self._behind.get(id, step["by"])}:
+                    for id, call in list(self._open.items()):
+                        if ended & {id, self._behind.get(id, call.step["by"])}:
                             self._end(id, ok=ok)
 
     def _reads(self, sent: str) -> None:
@@ -640,7 +667,9 @@ class Agent:
             if not self._floor.awaits(words):  # a hook of yours has dropped them
                 del self._words[sent]
         # Of its own calls, those that are still open have been interrupted.
-        self._end_all([i for i, s in self._open.items() if not s["by"] and i not in self._behind])
+        self._end_all(
+            [i for i, c in self._open.items() if not c.step["by"] and i not in self._behind]
+        )
         ok, last, more = not message.is_error, self._last(message), bool(self._words)
         doubt = self._judges
         if doubt and last and ok:
@@ -684,7 +713,7 @@ class Agent:
         while True:
             for path in self._scratch.glob(f"claude-*/*/*/tasks/{task}.output"):
                 if id not in self._outputs:
-                    self._outputs[id] = Growing(path, tests=runs_tests(self._open[id]))
+                    self._outputs[id] = Growing(path, tests=runs_tests(self._open[id].step))
             if (growing := self._outputs.get(id)) and growing.reads():
                 self._note_print(id, growing.out)
             await asyncio.sleep(PRINT_EVERY_S)

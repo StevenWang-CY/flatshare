@@ -229,6 +229,27 @@ def test_the_driver_keeps_the_samples_even_when_a_talk_is_cut_short(
     assert result["migrated_s"] is None and result["lines"] == []
 
 
+@pytest.mark.parametrize("post_click_wait", [True, False])
+def test_waiting_on_either_side_of_a_click_counts_as_one_call(
+    monkeypatch: pytest.MonkeyPatch, post_click_wait: bool
+) -> None:
+    monkeypatch.syspath_prepend(str(REHEARSAL))
+    import run
+
+    events = [
+        {"event": "step.start", "t": 1, "id": "a"},
+        {"event": "step.wait", "t": 1, "id": "a"},
+        {"event": "step.start", "t": 3, "id": "a"},
+        {"event": "you.click", "t": 7, "id": "a"},
+    ]
+    if post_click_wait:
+        events.append({"event": "step.wait", "t": 7, "id": "a"})
+    events.append({"event": "step.back", "t": 8, "id": "a"})
+    assert run.summary(events)["calls_held"] == [
+        {"waited_s": 3 if post_click_wait else 2, "turned_back": True}
+    ]
+
+
 def test_a_pause_can_deliver_words_before_the_recording_ends(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

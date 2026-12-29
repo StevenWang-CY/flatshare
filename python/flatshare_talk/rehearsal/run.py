@@ -51,13 +51,12 @@ def summary(events: list[dict]) -> dict:
             case "voice.stop" if event["cut"]:
                 cut.append(round(t - said, 2))
             case "step.wait":
-                held[event["id"]] = {"at": t}
+                held.setdefault(event["id"], {"waited_s": 0.0})["at"] = t
             case "step.start" | "step.back" as name if event["id"] in held:
                 call = held[event["id"]]
-                call |= {
-                    "waited_s": round(t - call.pop("at"), 2),
-                    "turned_back": name == "step.back",
-                }
+                # A click can separate two waits or turn back a call that already waited.
+                call["waited_s"] += t - call.pop("at", t)
+                call["turned_back"] = name == "step.back"
             case "line.open":
                 opened = t
             case "line.close":
@@ -67,7 +66,9 @@ def summary(events: list[dict]) -> dict:
     return {
         "lines": received(events),
         "silent_after_s": cut,  # when you spoke over the voice
-        "calls_held": [c for c in held.values() if "at" not in c],
+        "calls_held": [
+            {**c, "waited_s": round(c["waited_s"], 2)} for c in held.values() if "at" not in c
+        ],
         "calls_turned_back": count["step.back"],
         "talk_s": round(events[-1]["t"] - events[0]["t"]),
         "voice_model_on_the_line_s": round(on),

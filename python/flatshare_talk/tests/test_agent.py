@@ -24,6 +24,7 @@ from flatshare_talk.agent import (
     title,
 )
 from flatshare_talk.asked import AGAIN, KNOWN_S, OLDER, UNHEARD
+from flatshare_talk.desk import Desk
 from flatshare_talk.floor import Floor
 from flatshare_talk.journal import Journal
 from flatshare_talk.line import Said
@@ -1146,6 +1147,41 @@ def test_a_click_does_not_renew_the_same_calls_wait_for_speech(
         s.agent.clicked("a", True)
         result = await asyncio.wait_for(click, timeout=2)
         assert result["behavior"] == ("deny" if unread else "allow")
+
+    play(tmp_path, act, local=True)
+
+
+@pytest.mark.parametrize("outcome", ["run", "reconsider", "withdraw"])
+def test_an_approved_command_waiting_for_speech_is_not_running(
+    tmp_path: Path, outcome: str
+) -> None:
+    async def act(s: Scene) -> None:
+        desk = Desk()
+        s.journal.read(desk.read)
+        await s.works("Run the tests.")
+        await s.claude.before("a", "Bash", command="make test")
+        asked = asyncio.create_task(s.claude.permit("a", "Bash", command="make test"))
+        await until(lambda: "a" in s.agent._needs)
+        s.floor.speaks()
+        s.agent.clicked("a", True)
+        await until(lambda: s.noted("you.click"))
+        assert not desk.needs and not asked.done()
+        assert desk.steps["a"].state == "waits" and not desk._runs
+        assert s.names()[-1] == "step.wait"
+        if outcome == "reconsider":
+            await s.sends("Stop.")
+        elif outcome == "withdraw":
+            s.agent._end_all(["a"])
+        s.floor.settles()
+        result = await asked
+        if outcome == "run":
+            assert result["behavior"] == "allow" and desk.steps["a"].state == "runs"
+            first, resumed = s.noted("step.start")
+            assert resumed == first
+            await s.claude.after("a", {})
+        else:
+            assert result["behavior"] == "deny" and not desk._runs
+            assert len(s.noted("step.start")) == 1
 
     play(tmp_path, act, local=True)
 
