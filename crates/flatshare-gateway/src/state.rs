@@ -1,6 +1,6 @@
 //! The state every listener's routes share ([`Shared`]), and each listener's own ([`App`]).
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use flatshare_proto::LifecycleEvent;
 use prometheus_client::registry::Registry;
@@ -16,6 +16,7 @@ use crate::intake::{Intake, Limits};
 use crate::ledger::Load;
 use crate::metrics::{self, EngineSeries, Metrics};
 use crate::nodes::{Closing, Nodes};
+use crate::upstream::LocalEngine;
 
 /// What the gateway sends its requests to.
 #[derive(Debug)]
@@ -26,6 +27,10 @@ pub(crate) enum Engines {
 
 #[derive(Debug)]
 pub(crate) struct Shared {
+    /// Identifies this instance across its listeners, never across a reload.
+    pub instance: String,
+    /// A talk's URL has one engine for the lifetime of this instance.
+    pub local: OnceLock<LocalEngine>,
     pub config: Config,
     pub tenants: Tenants,
     pub engines: Engines,
@@ -72,6 +77,8 @@ impl Shared {
         let gauges = metrics.intake.clone();
         let intake = Intake::new(limits, &tenants, Arc::clone(&changed), gauges);
         Self {
+            instance: crate::util::random_hex(),
+            local: OnceLock::new(),
             tenants,
             engines,
             intake: Arc::new(intake),
@@ -150,4 +157,6 @@ pub(crate) struct App {
     pub listener_tenant: Option<usize>,
     /// Whether the listener is a Unix socket, which its file mode keeps from other users of the host.
     pub private: bool,
+    /// The request came through the instance-specific prefix.
+    pub paired: bool,
 }

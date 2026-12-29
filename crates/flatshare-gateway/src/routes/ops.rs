@@ -4,15 +4,17 @@ use std::time::Duration;
 
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
+use flatshare_proto::SloClass;
 use http::header::{CONTENT_TYPE, HeaderMap, HeaderValue};
 use http::{StatusCode, Uri};
 
 use super::{may_read_metrics, refuse};
 use crate::answer::Answer;
+use crate::config::{ListenAddr, UpstreamAddr, Upstreams};
 use crate::metrics::render;
 use crate::state::{App, Engines};
 use crate::types::EngineState;
-use crate::upstream::Upstream;
+use crate::upstream::{LocalEngine, Peer, Upstream};
 
 /// `GET /ready` succeeds while the engine's `/health` has answered within this window.
 const READY_WINDOW: Duration = Duration::from_secs(1);
@@ -75,11 +77,72 @@ fn scraped_engine<'a>(app: &'a App, query: Option<&str>) -> Result<&'a Upstream,
 /// `GET /ready`: 200 while the engine serves ([`crate::canary`]), its requests go to it, and its `/health` has answered
 /// within [`READY_WINDOW`], asking it once more otherwise. With `[[nodes]]`, 200 while an available node takes each
 /// role. 503 says what is not ready, and that the gateway drains.
-pub(crate) async fn ready(State(app): State<App>) -> Response {
-    match readiness(&app).await {
-        Ok(()) => (StatusCode::OK, "ready\n").into_response(),
-        Err(why) => (StatusCode::SERVICE_UNAVAILABLE, format!("{why}\n")).into_response(),
+pub(crate) async fn ready(State(app): State<App>, request: axum::extract::Request) -> Response {
+    if let Err(why) = readiness(&app).await {
+        return (StatusCode::SERVICE_UNAVAILABLE, format!("{why}\n")).into_response();
     }
+    if app.private && request.uri().query() == Some("local") {
+        return match local(&app, request.headers()).await {
+            Some(details) => {
+                ([(CONTENT_TYPE, "application/json")], format!("{details}\n")).into_response()
+            }
+            None => (
+                StatusCode::CONFLICT,
+                "no local voice and interactive pair\n",
+            )
+                .into_response(),
+        };
+    }
+    (StatusCode::OK, "ready\n").into_response()
+}
+
+/// On the voice socket only, tell a local interactive client which listener reaches this same
+/// engine. The configuration on disk may already describe a different gateway.
+async fn local(app: &App, headers: &HeaderMap) -> Option<serde_json::Value> {
+    let config = &app.shared.config;
+    let Upstreams::One(UpstreamAddr::Unix(path)) = &config.upstreams else {
+        return None;
+    };
+    let voice = &config.tenants[app.listener_tenant?];
+    let agent = app.shared.tenants.authenticate(headers, None)?;
+    let interactive = if agent.trusted || agent.allow_class_header {
+        agent.max_class <= SloClass::Interactive
+    } else {
+        agent.default_class == SloClass::Interactive
+    };
+    if !interactive
+        || voice.default_class != SloClass::Realtime
+        || !config.engine.priority.vllm_header
+    {
+        return None;
+    }
+    let tcp = config
+        .listeners
+        .iter()
+        .find_map(|listen| match listen.addr {
+            ListenAddr::Tcp(addr) if addr.is_ipv4() => Some(addr),
+            _ => None,
+        })?;
+    let peer = tokio::time::timeout(READY_WINDOW, Peer::at(path))
+        .await
+        .ok()?
+        .ok()?;
+    let local = app
+        .shared
+        .local
+        .get_or_init(|| LocalEngine::new(path, peer, config.engine.idle_timeout));
+    if local.peer != peer {
+        return None;
+    }
+    Some(serde_json::json!({
+        "pid": std::process::id(),
+        "engine_pid": peer.pid,
+        "socket_id": peer.socket,
+        "instance": app.shared.instance,
+        "tcp": tcp,
+        "engine": path,
+        "max_reply_tokens": config.class(SloClass::Interactive).max_reply_tokens,
+    }))
 }
 
 async fn readiness(app: &App) -> Result<(), String> {

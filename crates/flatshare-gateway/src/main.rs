@@ -22,6 +22,9 @@ struct Args {
     /// The configuration file (TOML).
     #[arg(long)]
     config: PathBuf,
+    /// Stop on SIGHUP. A gateway owned by a single talk must never spawn a successor.
+    #[arg(long)]
+    no_reload: bool,
 }
 
 fn main() -> ExitCode {
@@ -34,7 +37,7 @@ fn main() -> ExitCode {
         }
     };
     init_logging(config.log_format, config.log_level);
-    match run(config) {
+    match run(config, args.no_reload) {
         Ok(()) => ExitCode::SUCCESS,
         Err((what, err)) => {
             tracing::error!(error = %err, "{what}");
@@ -44,7 +47,7 @@ fn main() -> ExitCode {
 }
 
 /// Runs the gateway to its end, or says what failed and why.
-fn run(config: Config) -> Result<(), (&'static str, io::Error)> {
+fn run(config: Config, no_reload: bool) -> Result<(), (&'static str, io::Error)> {
     let failed = |what| move |err| (what, err);
     // Before the runtime's threads: reading LISTEN_FDS removes it from the environment.
     let inherited = Inherited::from_env().map_err(failed("cannot take the inherited sockets"))?;
@@ -58,6 +61,11 @@ fn run(config: Config) -> Result<(), (&'static str, io::Error)> {
         let server = Server::bind(config, inherited)
             .await
             .map_err(failed("cannot listen"))?;
+        if no_reload {
+            handover::ready(&server).await;
+            server.run(signals.until_exit()).await;
+            return Ok(());
+        }
         let listeners = server
             .listener_fds()
             .map_err(failed("cannot keep the listening sockets for a reload"))?;

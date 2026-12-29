@@ -65,8 +65,13 @@ impl Unit {
 
     /// Starts the gateway, on the sockets if there are any, its log in the unit's file.
     fn start(&self, sockets: Option<(TcpListener, UnixListener)>) -> Process {
+        self.start_with(sockets, &[])
+    }
+
+    fn start_with(&self, sockets: Option<(TcpListener, UnixListener)>, args: &[&str]) -> Process {
         let mut command = Command::new(env!("CARGO_BIN_EXE_flatshare-gateway"));
         command
+            .args(args)
             .arg("--config")
             .arg(&self.config)
             .env_remove("LISTEN_FDS")
@@ -227,6 +232,84 @@ async fn the_binary_serves_the_sockets_systemd_passes_and_says_when_it_is_ready(
     assert_eq!(mock.last().header("x-vllm-priority"), Some("0"));
     gateway.stop().await;
     assert!(unit.socket.exists(), "the socket unit's file stays");
+}
+
+#[tokio::test]
+async fn a_talk_owned_gateway_stops_on_hangup_without_a_successor() {
+    let mock = Mock::start_unix(Script::Json("{}")).await;
+    let (unit, tcp, unix) = Unit::new(&upstream(&mock, ""));
+    let gateway = unit.start_with(Some((tcp, unix)), &["--no-reload"]);
+    unit.ready().await;
+    gateway.signal(Signal::SIGHUP);
+    gateway.exited().await;
+    assert!(TcpListener::bind(unit.tcp).is_ok());
+}
+
+#[tokio::test]
+async fn a_paired_talk_does_not_follow_the_path_to_a_new_socket() {
+    let path = socket_path();
+    let old = Mock::start_unix_at(&path, Script::Json("{}")).await;
+    let gw = Gateway::start(&old, "").await;
+    let info = get(&gw.unix, "/ready?local", &[BENCH_AUTH]).await.json();
+    let local = format!("/local/{}{COMPLETIONS}", info["instance"].as_str().unwrap());
+    // The first model connection has yet to open. Even a second listener in
+    // the same process must not receive the previous talk's request.
+    std::fs::rename(&path, socket_path()).unwrap();
+    let other = Mock::start_unix_at(&path, Script::Json("{}")).await;
+    assert_eq!(post(&gw.tcp, &local, &[BENCH_AUTH], CHAT).await.status, 502);
+    assert!(other.requests().is_empty());
+    assert!(old.requests().is_empty());
+    assert_eq!(
+        get(&gw.unix, "/ready?local", &[BENCH_AUTH]).await.status,
+        409
+    );
+    assert_eq!(chat(&gw.tcp, &[BENCH_AUTH]).await.status, 200);
+}
+
+#[tokio::test]
+async fn a_paired_talk_never_follows_a_reload_to_another_engine() {
+    let original = Mock::start_unix(Script::Json("{}")).await;
+    let replacement = Mock::start(Script::Json("{}")).await;
+    let (unit, first) = Unit::running(&upstream(&original, LONG_DRAIN)).await;
+    let [tcp, voice] = unit.targets();
+    let pair = get(&voice, "/ready?local", &[BENCH_AUTH]).await.json();
+    let prefix = format!("/local/{}", pair["instance"].as_str().unwrap());
+    let chat_path = format!("{prefix}{COMPLETIONS}");
+    assert_eq!(
+        post(&tcp, &chat_path, &[BENCH_AUTH], CHAT).await.status,
+        200
+    );
+    assert_eq!(original.last().path, COMPLETIONS);
+    let active = held(&tcp, "in-flight");
+    original.await_requests(2).await;
+    let config = std::fs::read_to_string(&unit.config).unwrap();
+    std::fs::write(
+        &unit.config,
+        config.replace(&original.upstream, &replacement.upstream),
+    )
+    .unwrap();
+    let second = unit.reload(&first).await;
+    // READY precedes the predecessor's stop signal. Wait for the successor to
+    // serve while the original process still owns a request.
+    await_metric(&voice, PREDECESSORS, 1.0).await;
+    assert_eq!(
+        post(&tcp, &chat_path, &[BENCH_AUTH], CHAT).await.status,
+        404
+    );
+    assert_eq!(post(&voice, &chat_path, &[], CHAT).await.status, 404);
+    assert_eq!(
+        get(&voice, &format!("{prefix}/v1/models"), &[])
+            .await
+            .status,
+        404
+    );
+    assert!(replacement.requests().is_empty());
+    assert_eq!(chat(&tcp, &[BENCH_AUTH]).await.status, 200);
+    assert_eq!(replacement.requests().len(), 1);
+    original.release(1);
+    assert_eq!(soon(active).await.unwrap().status, 200);
+    first.exited().await;
+    second.stop().await;
 }
 
 #[tokio::test]

@@ -38,7 +38,7 @@ pub(crate) fn router(app: App) -> Router {
             .with_state((app.clone(), Arc::clone(nodes))),
         None => Router::new(),
     };
-    router
+    let model = Router::new()
         .route("/v1/chat/completions", inference(Route::ChatCompletions))
         .route("/v1/completions", inference(Route::Completions))
         .route("/v1/responses", inference(Route::Responses))
@@ -47,7 +47,16 @@ pub(crate) fn router(app: App) -> Router {
         .route(
             "/v1/models",
             get(|State(app): State<App>, request: Request| proxy::models(app, request)),
-        )
+        );
+    // Only this process recognizes a paired talk's base URL. A successor (including
+    // an older binary) has no such route. Nesting removes the prefix before proxying.
+    let paired = model.clone().with_state(App {
+        paired: true,
+        ..app.clone()
+    });
+    router
+        .nest(&format!("/local/{}", app.shared.instance), paired)
+        .merge(model)
         .route("/v1/events", post(events::post))
         .route("/metrics", get(ops::metrics))
         .route("/metrics/engine", get(ops::engine_metrics))

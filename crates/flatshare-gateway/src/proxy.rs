@@ -254,6 +254,16 @@ async fn forward(app: &App, mut ex: Exchange, ready: Ready) -> Response {
     aim(&mut request, &engine);
     *request.version_mut() = Version::HTTP_11;
     request.extensions_mut().clear();
+    if app.paired {
+        let Some(local) = shared.local.get() else {
+            return ex.answer(Answer::new(
+                StatusCode::CONFLICT,
+                "not_paired",
+                "this gateway has no paired engine",
+            ));
+        };
+        request.extensions_mut().insert(local.clone());
+    }
     ex.admit(ticket.is_some());
     // A request that the drain's cut ends before its response is dropped, as is a shed one or one whose deadline
     // passes: that closes its connection, which aborts the engine's work.
@@ -313,6 +323,8 @@ fn again(request: &http::Request<UpstreamBody>) -> http::Request<UpstreamBody> {
     *again.uri_mut() = request.uri().clone();
     *again.version_mut() = request.version();
     *again.headers_mut() = request.headers().clone();
+    // Only the paired engine survives the clearing of inbound extensions in forward.
+    *again.extensions_mut() = request.extensions().clone();
     again
 }
 

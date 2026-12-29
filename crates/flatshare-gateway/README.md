@@ -213,6 +213,20 @@ engine is `warming` until a request succeeds, `serving` after that, and `degrade
 failed in a row. The canary asks for one token at the lowest priority, only when nothing succeeded for `interval_s`.
 `/ready` answers 200 while the engine serves and its `/health` answers. With nodes, it needs one for each role.
 
+On the private voice socket, `GET /ready?local` with the interactive key lets a talk check that both clients
+reach the same local engine. A ready gateway returns its process ID, instance ID, bound IPv4 loopback address,
+engine socket and interactive reply limit as JSON (`pid`, `instance`, `tcp`, `engine`, `max_reply_tokens`).
+`engine_pid` is the process at the other end of the Unix connection. `socket_id` is the socket file's
+device and inode. Pairing requires a platform that reports the peer PID. A gateway that cannot pair returns
+409. A TCP listener returns the ordinary readiness text.
+
+Both clients use `/local/{instance}` before the model routes. The gateway removes the prefix and sends
+these requests on a separate connection pool. It checks the socket file and peer on each new connection
+before forwarding. The first pairing fixes that engine for the life of the gateway. After replacing the
+engine, restart the gateway to pair another talk. A gateway's successor, even an older binary with the same
+keys and port, has no such route and returns 404. Other clients can continue across a reload. With
+`--no-reload`, a gateway owned by one talk stops on SIGHUP.
+
 ## Metrics and logs
 
 [`metrics.txt`](metrics.txt) and, for several nodes, [`metrics-nodes.txt`](metrics-nodes.txt) list every metric with its

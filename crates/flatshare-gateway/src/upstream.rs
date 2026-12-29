@@ -7,6 +7,7 @@
 use std::convert::Infallible;
 use std::future::Future;
 use std::io;
+use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,7 +23,7 @@ use http::uri::{self, Authority, PathAndQuery, Scheme, Uri};
 use http_body::{Frame, SizeHint};
 use http_body_util::{BodyExt, Limited};
 use hyper_util::client::legacy::connect::HttpConnector;
-use hyper_util::client::legacy::{Client, ResponseFuture};
+use hyper_util::client::legacy::{Builder, Client, ResponseFuture};
 use hyper_util::rt::{TokioExecutor, TokioIo, TokioTimer};
 use prometheus_client::metrics::gauge::Gauge;
 use prometheus_client::metrics::histogram::Histogram;
@@ -69,9 +70,57 @@ impl Pool {
     }
 }
 
+/// A paired connection must still reach both the socket and the process from the handshake.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct Peer {
+    pub pid: i32,
+    pub socket: [u64; 2],
+}
+
+impl Peer {
+    fn of(path: &Path, stream: &UnixStream) -> io::Result<Self> {
+        let file = std::fs::metadata(path)?;
+        let pid = stream
+            .peer_cred()?
+            .pid()
+            .filter(|pid| *pid > 0)
+            .ok_or_else(|| io::Error::other("no engine PID on the Unix connection"))?;
+        Ok(Self {
+            pid,
+            socket: [file.dev(), file.ino()],
+        })
+    }
+
+    pub async fn at(path: &Path) -> io::Result<Self> {
+        Self::of(path, &UnixStream::connect(path).await?)
+    }
+}
+
+/// Connections from before pairing or from an ordinary client must never enter the talk's pool.
+#[derive(Clone, Debug)]
+pub(crate) struct LocalEngine {
+    pub peer: Peer,
+    client: Client<UnixConnector, UpstreamBody>,
+}
+
+impl LocalEngine {
+    pub fn new(path: &Path, peer: Peer, idle_timeout: Duration) -> Self {
+        let client = builder(idle_timeout).build(UnixConnector(path.into(), Some(peer)));
+        Self { peer, client }
+    }
+}
+
+fn builder(idle_timeout: Duration) -> Builder {
+    let mut builder = Client::builder(TokioExecutor::new());
+    builder
+        .pool_timer(TokioTimer::new())
+        .pool_idle_timeout(idle_timeout);
+    builder
+}
+
 /// Connects to one Unix socket whatever the URI.
 #[derive(Clone, Debug)]
-struct UnixConnector(Arc<Path>);
+struct UnixConnector(Arc<Path>, Option<Peer>);
 
 impl tower_service::Service<Uri> for UnixConnector {
     type Response = TokioIo<UnixStream>;
@@ -83,8 +132,16 @@ impl tower_service::Service<Uri> for UnixConnector {
     }
 
     fn call(&mut self, _: Uri) -> Self::Future {
-        let path = Arc::clone(&self.0);
-        Box::pin(async move { UnixStream::connect(&*path).await.map(TokioIo::new) })
+        let Self(path, paired) = self.clone();
+        Box::pin(async move {
+            let stream = UnixStream::connect(&*path).await?;
+            if let Some(expected) = paired
+                && Peer::of(&path, &stream)? != expected
+            {
+                return Err(io::Error::other("the paired engine has changed"));
+            }
+            Ok(TokioIo::new(stream))
+        })
     }
 }
 
@@ -96,23 +153,22 @@ impl Upstream {
         ready_gauge: Gauge,
         node: Option<Arc<str>>,
     ) -> Self {
-        let builder = || {
-            let mut builder = Client::builder(TokioExecutor::new());
-            builder
-                .pool_timer(TokioTimer::new())
-                .pool_idle_timeout(idle_timeout);
-            builder
-        };
         let (pool, authority) = match &addr {
             UpstreamAddr::Tcp(authority) => {
                 let mut connector = HttpConnector::new();
                 connector.set_nodelay(true);
-                (Pool::Tcp(builder().build(connector)), authority.clone())
+                (
+                    Pool::Tcp(builder(idle_timeout).build(connector)),
+                    authority.clone(),
+                )
             }
             UpstreamAddr::Unix(path) => {
-                let connector = UnixConnector(path.as_path().into());
+                let connector = UnixConnector(path.as_path().into(), None);
                 let localhost = Authority::from_static("localhost");
-                (Pool::Unix(builder().build(connector)), localhost)
+                (
+                    Pool::Unix(builder(idle_timeout).build(connector)),
+                    localhost,
+                )
             }
         };
         ready_gauge.set(1);
@@ -177,7 +233,10 @@ impl Upstream {
     }
 
     /// Sends a request on a pooled connection; the future completes with the response headers.
-    pub fn request(&self, request: http::Request<UpstreamBody>) -> ResponseFuture {
+    pub fn request(&self, mut request: http::Request<UpstreamBody>) -> ResponseFuture {
+        if let Some(local) = request.extensions_mut().remove::<LocalEngine>() {
+            return local.client.request(request);
+        }
         self.pool.request(request)
     }
 

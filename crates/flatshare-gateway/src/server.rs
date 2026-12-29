@@ -54,9 +54,15 @@ impl Server {
     /// Takes each configured listener from `inherited`, the socket of the same address, and binds the others. Nothing
     /// is served until [`Server::run`]. An inherited socket that no listener names is an error: nothing would accept on
     /// it.
-    pub async fn bind(config: Config, inherited: Inherited) -> io::Result<Self> {
+    pub async fn bind(mut config: Config, inherited: Inherited) -> io::Result<Self> {
         let given = inherited.len();
         let (listeners, sockets) = bind_listeners(&config, inherited).await?;
+        // A private client asking where to connect needs the bound port, even on port zero.
+        for (listen, (listener, _)) in config.listeners.iter_mut().zip(&listeners) {
+            if let Listener::Tcp(tcp) = listener {
+                listen.addr = ListenAddr::Tcp(tcp.local_addr()?);
+            }
+        }
         Ok(Self {
             shared: Arc::new(Shared::new(config)),
             listeners,
@@ -116,6 +122,7 @@ impl Server {
                 shared: Arc::clone(shared),
                 listener_tenant,
                 private: matches!(listener, Listener::Unix(..)),
+                paired: false,
             });
             let accepting = accepting.clone();
             let stopped = dropped(stopped.clone());

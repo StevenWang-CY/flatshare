@@ -58,6 +58,16 @@ impl Signals {
             hangup: signal(SignalKind::hangup())?,
         })
     }
+
+    /// For a supervisor that owns one process for its entire lifetime, all three signals stop it.
+    pub async fn until_exit(mut self) -> Stopped {
+        tokio::select! {
+            _ = self.terminate.recv() => (),
+            _ = self.interrupt.recv() => (),
+            _ = self.hangup.recv() => (),
+        }
+        Stopped::Stop
+    }
 }
 
 /// How a gateway's serving ended.

@@ -1,6 +1,47 @@
 //! `/metrics` and `/metrics/engine`: who may read them, and the series each policy exports.
 
+use std::os::unix::fs::MetadataExt;
+
 use crate::common::*;
+
+#[tokio::test]
+async fn only_the_private_socket_can_pair_the_agent_with_a_local_engine() {
+    let mock = Mock::start_unix(Script::Json("{}")).await;
+    let gw = Gateway::start(&mock, "[classes.interactive]\nmax_reply_tokens = 6400").await;
+    let Target::Tcp(tcp) = gw.tcp else {
+        unreachable!()
+    };
+    let path = "/ready?local";
+    assert_eq!(get(&gw.unix, "/ready", &[]).await.text(), "ready\n");
+    assert_eq!(get(&gw.tcp, path, &[BENCH_AUTH]).await.text(), "ready\n");
+    assert_eq!(get(&gw.unix, path, &[]).await.status, 409);
+    let actual = get(&gw.unix, path, &[BENCH_AUTH]).await;
+    assert_eq!(actual.status, 200);
+    let details = actual.json();
+    let file = std::fs::metadata(mock.upstream.strip_prefix("unix:").unwrap()).unwrap();
+    let instance = details["instance"].as_str().unwrap();
+    assert_eq!(instance.len(), 32);
+    assert_eq!(
+        details,
+        serde_json::json!({
+            "pid": std::process::id(),
+            "engine_pid": std::process::id(),
+            "socket_id": [file.dev(), file.ino()],
+            "instance": instance,
+            "tcp": tcp,
+            "engine": mock.upstream.strip_prefix("unix:").unwrap(),
+            "max_reply_tokens": 6400,
+        })
+    );
+    let remote = Mock::start(Script::Json("{}")).await;
+    let other = Gateway::start(&remote, "").await;
+    assert_eq!(get(&other.unix, path, &[BENCH_AUTH]).await.status, 409);
+
+    assert_eq!(
+        get(&gw.unix, path, &[BENCH_AUTH]).await.json()["instance"],
+        instance
+    );
+}
 
 /// A request refused for its metrics key.
 fn unauthorized(reply: &Reply) {
