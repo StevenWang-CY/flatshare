@@ -1088,6 +1088,39 @@ def test_the_local_page_can_show_the_whole_proposal_only_while_it_waits(
     play(tmp_path, act, local=True)
 
 
+@pytest.mark.parametrize("fail_at", ["step.start", "step.wait"])
+def test_an_unrecorded_start_cannot_leave_a_running_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fail_at: str
+) -> None:
+    class Full:
+        def write(self, line: str) -> None:
+            event = json.loads(line)["event"]
+            if event in (fail_at, "step.back"):
+                raise OSError(f"out of space at {event}")
+
+    async def act(s: Scene) -> None:
+        desk = Desk()
+        s.journal.read(desk.read)
+        if fail_at == "step.wait":
+            s.floor.speaks()
+        with monkeypatch.context() as patch:
+            patch.setattr(s.journal, "_file", Full())
+            with pytest.raises(OSError, match=f"out of space at {fail_at}"):
+                await s.agent._before(
+                    {
+                        "tool_use_id": "a",
+                        "tool_name": "Bash",
+                        "tool_input": {"command": "make test"},
+                    }
+                )
+        s.floor.settles()
+        assert not s.agent._open and not desk.running
+        assert s.noted("step.back", "step.stop") == [{"event": "step.back", "id": "a"}]
+        assert desk.steps["a"].state == "back"
+
+    play(tmp_path, act, local=True)
+
+
 def test_a_failed_journal_write_does_not_leave_a_permission_pending(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1162,7 +1195,25 @@ def test_a_click_does_not_renew_the_same_calls_wait_for_speech(
     play(tmp_path, act, local=True)
 
 
-@pytest.mark.parametrize("outcome", ["run", "reconsider", "withdraw"])
+def test_an_ended_local_call_cannot_be_approved_later(tmp_path: Path) -> None:
+    async def act(s: Scene) -> None:
+        await s.works()
+        s.floor.speaks()
+        action = asyncio.create_task(s.claude.before("a", "Bash", command="make test"))
+        await until(lambda: "step.wait" in s.names())
+        await s.is_done()
+        s.floor.settles()
+        assert (await action)["permissionDecision"] == "deny"
+        late = asyncio.create_task(s.claude.permit("a", "Bash", command="make test"))
+        await until(lambda: late.done() or "a" in s.agent._needs)
+        s.agent.clicked("a", True)
+        assert (await late)["behavior"] == "deny" and not s.noted("agent.needs")
+        assert s.noted("step.back", "step.stop") == [{"event": "step.back", "id": "a"}]
+
+    play(tmp_path, act, local=True)
+
+
+@pytest.mark.parametrize("outcome", ["run", "reconsider", "withdraw", "ended", "on click"])
 def test_an_approved_command_waiting_for_speech_is_not_running(
     tmp_path: Path, outcome: str
 ) -> None:
@@ -1175,6 +1226,12 @@ def test_an_approved_command_waiting_for_speech_is_not_running(
         await until(lambda: "a" in s.agent._needs)
         s.floor.speaks()
         s.agent.clicked("a", True)
+        if outcome == "on click":
+            s.agent._end_all(["a"])
+            s.floor.settles()
+            assert (await asked)["behavior"] == "deny"
+            assert s.noted("step.back", "step.stop") == [{"event": "step.back", "id": "a"}]
+            return
         await until(lambda: s.noted("you.click"))
         assert not desk.needs and not asked.done()
         assert desk.steps["a"].state == "waits" and not desk._runs
@@ -1183,6 +1240,8 @@ def test_an_approved_command_waiting_for_speech_is_not_running(
             await s.sends("Stop.")
         elif outcome == "withdraw":
             s.agent._end_all(["a"])
+        elif outcome == "ended":
+            await s.claude.after("a", failed=True)
         s.floor.settles()
         result = await asked
         if outcome == "run":
@@ -1193,6 +1252,8 @@ def test_an_approved_command_waiting_for_speech_is_not_running(
         else:
             assert result["behavior"] == "deny" and not desk._runs
             assert len(s.noted("step.start")) == 1
+            assert s.noted("step.back", "step.stop") == [{"event": "step.back", "id": "a"}]
+            assert desk.steps["a"].state == "back"
 
     play(tmp_path, act, local=True)
 

@@ -18,7 +18,7 @@ import shlex
 import shutil
 import tempfile
 import uuid
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -145,6 +145,8 @@ class Call:
 
     step: dict[str, Any]
     wait: Wait
+    deciding: bool = False
+    """A hook or a permission callback still has to let the tool run."""
 
 
 @dataclass
@@ -404,6 +406,24 @@ class Agent:
 
     # What it does -----------------------------------------------------------------------------
 
+    @contextlib.contextmanager
+    def _deciding(self, id: str) -> Iterator[Call | None]:
+        """While either check is open, cancellation or a failed hook means the call never ran."""
+        call = self._open.get(id)  # a judging agent's look-up has no step
+        if call:
+            call.deciding = True
+        try:
+            yield call
+        except BaseException:
+            # The journal hands events to live readers even if its file is full.
+            # Close the step for them without masking the original error.
+            with contextlib.suppress(OSError):
+                self._back(id)
+            raise
+        finally:
+            if call:
+                call.deciding = False
+
     async def _before(self, call: Any, *_: Any) -> dict[str, Any]:
         """A call is about to start."""
         tool, given, id = call["tool_name"], call["tool_input"], call["tool_use_id"]
@@ -428,16 +448,19 @@ class Agent:
             "by": agent,
         }
         wait = Wait()
-        if acts and (why := await self._holds_up(agent, step, wait)):
-            return {
-                "hookSpecificOutput": {
-                    "hookEventName": "PreToolUse",
-                    "permissionDecision": "deny",
-                    "permissionDecisionReason": why,
-                }
-            }
-        self._journal.note("step.start", **step)
         self._open[id] = Call(step, wait)
+        with self._deciding(id) as pending:
+            why = await self._holds_up(agent, step, wait) if acts else ""
+            if why or self._open.get(id) is not pending:
+                self._back(id)
+                return {
+                    "hookSpecificOutput": {
+                        "hookEventName": "PreToolUse",
+                        "permissionDecision": "deny",
+                        "permissionDecisionReason": why or TURNED_BACK,
+                    }
+                }
+            self._journal.note("step.start", **step)
         return {}
 
     async def _holds_up(self, agent: str, step: dict[str, Any], wait: Wait) -> str:
@@ -450,11 +473,7 @@ class Agent:
             self._journal.note("step.start", **step)
             self._journal.note("step.wait", id=id)
 
-        try:
-            verdict = await self._floor.enter(waits, reads=not agent, wait=wait)
-        except asyncio.CancelledError:  # Claude Code has withdrawn the call
-            self._journal.note("step.back", id=id)
-            raise
+        verdict = await self._floor.enter(waits, reads=not agent, wait=wait)
         if self._minutes.older(agent, id):
             why = TURNED_BACK
         elif verdict is Verdict.BACK:
@@ -463,10 +482,8 @@ class Agent:
         else:
             news = self._minutes.news(agent, id)
             why = RECONSIDER.format(said=news) if news else ""
-        if why:
-            if not waited:
-                self._journal.note("step.start", **step)
-            self._journal.note("step.back", id=id)
+        if why and not waited:
+            self._journal.note("step.start", **step)
         return why
 
     async def _starts(self, start: Any, *_: Any) -> dict[str, Any]:
@@ -503,6 +520,12 @@ class Agent:
         came of it, for a command that was over before there was a file of what it prints."""
         if id not in self._open:
             return
+        if self._open[id].deciding:
+            if (request := self._needs.get(id)) and not request.click.done():
+                request.click.set_result(False)
+            else:
+                self._back(id)
+            return
         step = self._open.pop(id).step
         self._behind.pop(id, None)
         if following := self._follows.pop(id, None):
@@ -521,16 +544,26 @@ class Agent:
     def _end_all(self, ids: list[str]) -> None:
         """Nothing more comes of these calls."""
         for id in ids:
-            if id in self._needs:
-                self.clicked(id, False)
-            else:
-                self._end(id, ok=None)
+            self._end(id, ok=None)
 
     async def _permit(
         self, tool: str, given: dict[str, Any], context: ToolPermissionContext
     ) -> PermissionResultAllow | PermissionResultDeny:
         """Your settings leave this call to you."""
         agent, id = context.agent_id or "", context.tool_use_id or str(uuid.uuid4())
+        with self._deciding(id) as call:
+            # Every local request has a step. A late callback cannot revive a withdrawn one.
+            if self._local and call is None:
+                return PermissionResultDeny(message=TURNED_BACK)
+            if not await self._ask(id, tool, given):
+                self._back(id)
+                return PermissionResultDeny(message="The user does not allow this.")
+            if self._open.get(id) is not call:
+                return PermissionResultDeny(message=TURNED_BACK)
+            return await self._approved(id, agent, call)
+
+    async def _ask(self, id: str, tool: str, given: dict[str, Any]) -> bool:
+        """Keep the full proposal only while it is on the page."""
         click: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
         self._needs[id] = Permission(click, tool, given)
         allowed = False
@@ -539,21 +572,17 @@ class Agent:
                 "agent.needs", id=id, title=self._title(tool, given), detail=detail(given)
             )
             allowed = await click  # what you say meanwhile has Claude Code withdraw the call
+            return allowed
         finally:
             del self._needs[id]
-            recorded = False
-            try:
-                self._journal.note("you.click", id=id, allowed=allowed)
-                recorded = True
-            finally:
-                if not allowed or not recorded:
-                    self._back(id)
-        if not allowed:
-            return PermissionResultDeny(message="The user does not allow this.")
+            self._journal.note("you.click", id=id, allowed=allowed)
+
+    async def _approved(
+        self, id: str, agent: str, call: Call | None
+    ) -> PermissionResultAllow | PermissionResultDeny:
         # You had the call before your eyes. So of what the voice keeps, only what you say after your
         # click can bear on it.
         clicked = self._journal.now()
-        call = self._open.get(id)
         waited = False
 
         def waits() -> None:
@@ -562,13 +591,7 @@ class Agent:
                 self._journal.note("step.wait", id=id)
                 waited = True
 
-        try:
-            verdict = await self._floor.enter(
-                waits, reads=not agent, wait=call.wait if call else None
-            )
-        except asyncio.CancelledError:
-            self._back(id)
-            raise
+        verdict = await self._floor.enter(waits, reads=not agent, wait=call.wait if call else None)
         if self._open.get(id) is not call:  # the step ended while the floor was closed
             return PermissionResultDeny(message=TURNED_BACK)
         back = verdict is Verdict.BACK
@@ -582,7 +605,7 @@ class Agent:
         return PermissionResultAllow()
 
     def _back(self, id: str) -> None:
-        """A call that has asked for your permission does not run."""
+        """A call at the floor or awaiting permission does not run."""
         if id in self._open:  # else it was a look-up of a judging agent, and no step
             del self._open[id]
             self._journal.note("step.back", id=id)
