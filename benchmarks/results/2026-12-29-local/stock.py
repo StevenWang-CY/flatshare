@@ -29,12 +29,12 @@ class Control(node.Node):
             # Node.start would otherwise start a Flatshare node in an empty directory.
             raise RuntimeError(f"Start the control gateway in {self.folder} first") from error
 
-    def launcher(self, folder: Path) -> int:
+    def _scheduler(self) -> int:
         # serve.py starts engine_group.py as group leader. The API process paired
         # with this gateway belongs to that group.
         parent = psutil.Process(os.getpgid(self._server)).parent()
         if parent is None or parent.pid != int(os.environ["STOCK_ENGINE_PID"]):
-            raise RuntimeError(f"{folder}/engine.sock does not belong to the control launcher")
+            raise RuntimeError(f"{self.folder}/engine.sock does not belong to the control launcher")
         command = parent.cmdline()
         parser = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
         parser.add_argument("--scheduler-cls")
@@ -52,11 +52,7 @@ class Control(node.Node):
 def main() -> None:
     if len(sys.argv) != 4 or sys.argv[-1] != "--local":
         raise SystemExit("Use stock.py SCENE NEW_OUTPUT_DIRECTORY --local")
-    control = Control()
-    with (
-        patch.object(cli, "Node", return_value=control),
-        patch.object(node, "scheduler", control.launcher),
-    ):
+    with patch.object(cli, "Node", Control):
         runpy.run_path(str(DRIVER), run_name="__main__")
 
 

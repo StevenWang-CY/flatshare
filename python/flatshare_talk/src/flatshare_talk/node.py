@@ -83,28 +83,6 @@ def loopback(address: str, *, binding: bool = False) -> int:
     return int(port)
 
 
-def scheduler(folder: Path) -> int:
-    """Check the running scheduler, not the command that was meant to start it."""
-    report = folder / "scheduler/effective.json"
-    try:
-        if report.stat().st_mtime_ns >= (folder / "engine.lock").stat().st_mtime_ns:
-            current = json.loads(report.read_text())
-            pid = int(current["pid"])
-            if (
-                pid > 0
-                and current["scheduler"]["policy"] == "priority"
-                and current["make_room"]["hint_hold_ms"] == HOLD_MS
-            ):
-                os.kill(pid, 0)
-                return pid
-    except (OSError, LookupError, ValueError, TypeError):
-        pass
-    raise RuntimeError(
-        f"Expected Flatshare's priority scheduler with hint_hold_ms={HOLD_MS} in {report}. "
-        "Restart the portable node or let --local start it."
-    )
-
-
 class Node:
     def __init__(self, folder: Path | None = None) -> None:
         folder = folder or Path(os.environ.get("FLATSHARE_NODE") or Path.home() / ".flatshare/node")
@@ -195,7 +173,7 @@ class Node:
                 f"Cannot confirm this gateway serves {self.folder}/engine.sock (HTTP {status}). "
                 "Use its real engine path without symlinks. Rebuild and restart the portable node."
             ) from error
-        self._engine = scheduler(self.folder)
+        self._engine = self._scheduler()
         status, body = await asyncio.to_thread(self._ask, "GET", "/v1/models")
         try:
             if status != 200:
@@ -210,6 +188,27 @@ class Node:
                 f"This model fits {self.context:,} tokens. Claude Code's auto-compact window "
                 f"needs at least {CONTEXT:,}."
             )
+
+    def _scheduler(self) -> int:
+        """The portable launcher puts the API and its workers in one process group."""
+        report = self.folder / "scheduler/effective.json"
+        try:
+            if report.stat().st_mtime_ns >= (self.folder / "engine.lock").stat().st_mtime_ns:
+                current = json.loads(report.read_text())
+                pid = int(current["pid"])
+                if (
+                    pid > 0
+                    and os.getpgid(pid) == os.getpgid(self._server)
+                    and current["scheduler"]["policy"] == "priority"
+                    and current["make_room"]["hint_hold_ms"] == HOLD_MS
+                ):
+                    return pid
+        except (OSError, LookupError, ValueError, TypeError, OverflowError):
+            pass
+        raise RuntimeError(
+            f"Expected the paired engine's priority scheduler with hint_hold_ms={HOLD_MS} in {report}. "
+            "Restart the portable node or let --local start it."
+        )
 
     def watch(self, ends: asyncio.Event) -> None:
         """End promptly on replacement. The gateway also checks each connection before forwarding."""

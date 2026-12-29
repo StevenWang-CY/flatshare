@@ -83,7 +83,8 @@ more memory together. The [record](../../benchmarks/results/2026-12-29-local/REA
   reply limit and leaves it running. Use the real path to `engine.sock` in the gateway configuration, without
   symlinks. It needs the current gateway, a local engine, a model that can call tools
   through the Messages API, at least 100,000 tokens of context and Flatshare's priority scheduler with
-  `--additional-config.make_room.hint_hold_ms 1000`. If a node is too old or has different settings, quit it
+  `--additional-config.make_room.hint_hold_ms 1000`. The scheduler named in `scheduler/effective.json` must
+  belong to the API server's process group. If a node is too old or has different settings, quit it
   first or choose another directory and port. Once a gateway has paired, restart it if you replace the
   engine. A talk that starts a node stops it when you quit.
 - A supervisor checks that the paired gateway accepted each connection before passing on the agent's

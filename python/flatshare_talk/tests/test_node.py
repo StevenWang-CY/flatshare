@@ -707,6 +707,33 @@ def test_an_incompatible_node_cannot_silently_take_the_talk(wrong: str) -> None:
     asyncio.run(whole())
 
 
+@pytest.mark.parametrize("separate", [False, True])
+def test_a_live_scheduler_must_belong_to_the_paired_engine_group(separate: bool) -> None:
+    async def whole() -> None:
+        async with Gateway() as gateway:
+            with subprocess.Popen(
+                [sys.executable, "-c", "import sys; sys.stdin.read()"],
+                stdin=subprocess.PIPE,
+                start_new_session=separate,
+            ) as worker:
+                report = json.loads(gateway.report.read_text())
+                report["pid"] = worker.pid
+                gateway.report.write_text(json.dumps(report))
+                here = Node(gateway.folder)
+                try:
+                    if separate:
+                        with pytest.raises(RuntimeError, match="scheduler"):
+                            await here.start()
+                        assert not any(path == "/v1/models" for path, _ in gateway.asked)
+                    else:
+                        await here.start()
+                        assert here._engine == worker.pid
+                finally:
+                    here.stop()
+
+    asyncio.run(whole())
+
+
 def test_a_gateway_that_never_recovers_times_out(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(node, "READY_S", -1)
 
