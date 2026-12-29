@@ -28,8 +28,7 @@ def record(out: Path, name: str, **fields) -> None:
         print(line, file=file)
 
 
-def stream(node: Node, path: str, body: dict) -> Iterator[dict]:
-    settings = node.asks()
+def stream(settings: dict[str, str], path: str, body: dict) -> Iterator[dict]:
     headers = {
         "Authorization": "Bearer " + settings["ANTHROPIC_AUTH_TOKEN"],
         **dict(line.split(": ", 1) for line in settings["ANTHROPIC_CUSTOM_HEADERS"].splitlines()),
@@ -52,11 +51,11 @@ def stream(node: Node, path: str, body: dict) -> Iterator[dict]:
         client.close()
 
 
-def first(node: Node, out: Path, case: str, step: str, body: dict) -> None:
+def first(settings: dict[str, str], out: Path, case: str, step: str, body: dict) -> None:
     content = started = None
     usage = {}
     begin = time.monotonic()
-    for event in stream(node, "/v1/messages?beta=true", body):
+    for event in stream(settings, "/v1/messages?beta=true", body):
         started = started or time.monotonic()
         if event["type"] == "content_block_delta":
             content = content or time.monotonic()
@@ -76,13 +75,13 @@ def first(node: Node, out: Path, case: str, step: str, body: dict) -> None:
     )
 
 
-def prompts(node: Node, out: Path, bodies: dict[str, Path], reverse: bool) -> None:
+def prompts(settings: dict[str, str], out: Path, bodies: dict[str, Path], reverse: bool) -> None:
     cases = ["all", "six", "six", "all"] * 2
     for index, case in enumerate(cases):
         if reverse:
             case = "six" if case == "all" else "all"
         body = json.loads(bodies[case].read_text())
-        body.update(model=node.model, max_tokens=16)
+        body.update(model=settings["ANTHROPIC_MODEL"], max_tokens=16)
         # Change an early tool description between trials, keeping it fixed within a warm pair.
         tool = body["tools"][0]
         tool["description"] = f"Trial {index}. " + tool.get("description", "")
@@ -90,14 +89,14 @@ def prompts(node: Node, out: Path, bodies: dict[str, Path], reverse: bool) -> No
         direct["tools"][0]["description"] = "Blind. " + tool["description"]
         before = {**body, "messages": [{"role": "user", "content": "Hello."}], "max_tokens": 1}
         if index % 2 == 0:
-            first(node, out, case, "direct", direct)
-        first(node, out, case, "cold", before)
-        first(node, out, case, "warm", body)
+            first(settings, out, case, "direct", direct)
+        first(settings, out, case, "cold", before)
+        first(settings, out, case, "warm", body)
         if index % 2:
-            first(node, out, case, "direct", direct)
+            first(settings, out, case, "direct", direct)
 
 
-def decoding(node: Node, out: Path, reverse: bool) -> None:
+def decoding(node: Node, settings: dict[str, str], out: Path, reverse: bool) -> None:
     """Count token IDs arriving on the same stream in alternating five-second windows."""
     arrivals = []
     done = threading.Event()
@@ -112,7 +111,7 @@ def decoding(node: Node, out: Path, reverse: bool) -> None:
             "stream": True,
             "return_token_ids": True,
         }
-        for event in stream(node, "/v1/completions", body):
+        for event in stream(settings, "/v1/completions", body):
             if done.is_set():
                 break
             for choice in event.get("choices", []):
@@ -168,11 +167,16 @@ async def main() -> None:
     node = Node()
     try:
         await node.start()
+        # Check session directories once, outside both request timers.
+        settings = node.asks()
         if args.prompts:
             prompts(
-                node, args.out, dict(zip(("all", "six"), args.prompts, strict=True)), args.reverse
+                settings,
+                args.out,
+                dict(zip(("all", "six"), args.prompts, strict=True)),
+                args.reverse,
             )
-        decoding(node, args.out, args.reverse)
+        decoding(node, settings, args.out, args.reverse)
     finally:
         node.stop()
 

@@ -453,7 +453,8 @@ tool sets and changed whether the direct request ran first or last. Every row in
 method. Direct measures time to the first content delta in a normal request. The pre-read asks for a
 single token in reply to a greeting. For a stream without a content delta, the timer uses the first event.
 Warm uses the same prefix for the real request. Combined includes the entire pre-read and the wait to first
-content of the real request, paired within a trial.
+content of the real request, paired within a trial. The original driver read its connection settings
+before timing any request. The replay script also checks the session directories once before timing.
 
 Limiting the tool set cut the direct prompt from 11,980 to 5,220 tokens. Time to first content fell from
 9.59 to 3.76 s in one order and from 8.90 to 3.67 s in the other. We kept the six tools. The agent's
