@@ -155,10 +155,14 @@ def test_the_local_agent_reads_the_whole_turn_even_if_the_voice_answers(
     tmp_path: Path, text: str
 ) -> None:
     async def act(s: Scene) -> None:
+        desk = Desk()
+        s.journal.read(desk.read)
         await s.works()
         s.floor.speaks()
         call = asyncio.create_task(s.claude.before("a", "Bash", command="make migrate"))
         await until(lambda: "step.wait" in s.names())
+        s.journal.note("voice.start", reply=1, turn=7)
+        s.journal.note("voice.text", reply=1, text="Two failed.")
         await s.overhears(text, "Two failed.")
         s.floor.settles()
         assert (await call)["permissionDecision"] == "deny"
@@ -167,6 +171,10 @@ def test_the_local_agent_reads_the_whole_turn_even_if_the_voice_answers(
         s.claude.reads()
         await until(lambda: not s.floor.unread)
         assert len(s.noted("words.read")) == len(s.noted("words.send")) == 2
+        assert desk.task[-1].read and desk.task[-1].text == text
+        assert "Two failed." in [line.text for line in desk.lines]
+        for news in (True, False):
+            assert text in desk.sheet(news) and "Two failed." not in desk.sheet(news)
 
     play(tmp_path, act, local=True)
 

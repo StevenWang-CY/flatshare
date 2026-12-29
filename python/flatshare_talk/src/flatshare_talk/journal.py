@@ -21,9 +21,10 @@ Event              Fields                            Meaning
 ``voice.pass``     text                              The model passes your words on. ``text`` is its own
                                                      writing of them, which is not used
 ``voice.gap``      ms                                Its sound came too late, and the page fell silent
-``words.send``     id, turn, text, since, at, by     Your words go to the agent: ``by`` voice, as an
-                                                     aside that it has taken on, or by key, typed or by a
-                                                     click. ``at``: their last one. ``turn``: 0 if typed
+``words.send``     id, turn, text, since, at, by     Your words go to the agent. ``by`` is voice, key
+                                                     (typed or clicked), aside (it took one on), or
+                                                     overheard (sent locally even though the voice
+                                                     answered). ``at``: their last one. ``turn``: 0 if typed
 ``words.read``     id                                The agent has read it
 ``words.aside``    turn, text                        The voice has answered it and not passed it on
 ``words.drop``     turn, text                        It is for nobody: a mere "okay", with nothing to say

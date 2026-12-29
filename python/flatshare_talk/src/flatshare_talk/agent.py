@@ -360,7 +360,7 @@ class Agent:
         # A local model can ignore a new instruction embedded in a tool result. Give the
         # whole turn the user's role and the same floor as a turn the voice passed on.
         if self._local:
-            await self.send(said)
+            await self.send(said, by="overheard")
             return
         self._journal.note("words.aside", turn=said.turn, text=said.text)
         self._minutes.aside(said, answer)

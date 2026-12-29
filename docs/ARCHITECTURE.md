@@ -69,6 +69,8 @@ What you say until you hear an answer is one turn. It is handed on once. If the 
 message to the agent. Otherwise the default agent gets it as an aside. A working agent gets it with the result
 of its next step, with the answer you had. An idle one is asked whether it leaves something to do, or has decided
 its question. With `--local`, even a turn the voice answered goes directly to the agent as a user message.
+The next sheet keeps your words and leaves out the voice's answer to that turn. You can still see that
+answer in the transcript.
 
 A cough is for nobody, and nobody answers it. The same goes for a mere "okay"
 while the agent works or waits for you, unless a question is the last thing that you have heard. If the agent waits, you

@@ -87,6 +87,8 @@ class Line:
     """The number under which it went to the agent, if it did."""
     read: bool = False
     """Whether the agent has read it."""
+    overheard: bool = False
+    """The agent got your words even though the voice answered on its own."""
 
 
 class Desk:
@@ -135,6 +137,7 @@ class Desk:
                         self.remark = ""
                 words = self._line(True, event["turn"], event["since"])
                 words.text, words.words = event["text"], event["id"]
+                words.overheard = event["by"] == "overheard"
                 self.task.append(words)
             case "words.read":
                 for words in self.task:
@@ -226,7 +229,9 @@ class Desk:
         """What you told the agent, and what the voice answered to that. The rest of the conversation
         is questions about the work, and news of it: with old answers and old news before it, the
         voice repeats them, and not what the sheet says now."""
-        told = {line.number for line in self.lines if line.words and line.number}
+        told = {
+            line.number for line in self.lines if line.words and line.number and not line.overheard
+        }
         return [line for line in self.lines if line.text and (line.words or line.turn in told)]
 
     def work(self) -> str:
