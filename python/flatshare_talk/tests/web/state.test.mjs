@@ -40,12 +40,27 @@ test('a call that was turned back never ran', () => {
 test('the running time excludes the wait for permission and any speech after the click', () => {
   const s = after(
     [1, 'step.start', step('a', 'Run tests')],
-    [2, 'agent.needs', { id: 'a', title: 'Run tests', detail: 'make test' }],
-    [42, 'you.click', { id: 'a', allowed: true }])
+    [2, 'agent.needs', { id: 'a', title: 'Run tests', detail: 'make test' }])
+  const spans = () => s.spans.map(({ state, from, to }) => [state, from, to])
+  assert.deepEqual(spans(), [['waits', 1, null]])
+  take(s, { t: 42, event: 'you.click', id: 'a', allowed: true })
   assert.equal(s.steps[0].from, 42)
+  assert.deepEqual(spans(), [['waits', 1, 42], ['runs', 42, null]])
   take(s, { t: 42, event: 'step.wait', id: 'a' })
   take(s, { t: 50, event: 'step.start', ...step('a', 'Run tests') })
   assert.equal(s.steps[0].from, 50)
+  assert.deepEqual(spans(), [['waits', 1, 42], ['waits', 42, 50], ['runs', 50, null]])
+})
+
+test('a click cannot start a new span after withdrawal', () => {
+  const s = after(
+    [1, 'step.start', step('a', 'Run tests')],
+    [2, 'agent.needs', { id: 'a', title: 'Run tests', detail: 'make test' }],
+    [3, 'step.back', { id: 'a' }],
+    [3, 'you.click', { id: 'a', allowed: true }])
+  assert.equal(s.needs.length, 0)
+  assert.equal(s.steps[0].state, 'back')
+  assert.deepEqual(s.spans.map(({ state, from, to }) => [state, from, to]), [['back', 1, 3]])
 })
 
 test('each line stands where it began', () => {

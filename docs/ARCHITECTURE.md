@@ -161,8 +161,9 @@ local profile and project rules. A deny still wins. Grants and hooks from the or
 When a request is pending, the agent holds the proposed inputs with
 the decision. The page shows the full command or tool arguments, including the scope of a local search,
 even after reconnecting. The journal keeps its usual short detail. When the request ends, the preview
-goes away. If speech still holds the approved
-call, the page and the desk show it waiting until the floor admits it or turns it back.
+goes away. If speech still holds an approved call, the page and the desk show it waiting until the
+floor admits it or turns it back. The timeline and timer exclude both waits from the running time.
+A call withdrawn during either check counts as turned back, including one you already approved.
 An unattended rehearsal has its own tool permissions and no page.
 
 ## The service

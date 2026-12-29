@@ -34,6 +34,13 @@ function line(s, who, number, since) {
 const works = s => { s.busy = true; s.result = null }
 const writes = (s, e) => { s.remark = e.text || s.remark; s.question = e.asks || s.question }
 
+function starts(s, step, t) {
+  step.state = 'runs'
+  step.from = t
+  shut(s, span => span.id === step.id, t)
+  open(s, 'agent', t, { id: step.id, title: step.title, state: 'runs' })
+}
+
 export function take(s, e) {
   const { t } = e
   const step = e.id && last(s.steps, step => step.id === e.id)
@@ -56,13 +63,13 @@ export function take(s, e) {
     }
     case 'words.aside': Object.assign(line(s, 'you', e.turn, t), { text: e.text, aside: true }); break
     case 'words.read': s.words.find(words => words.id === e.id).read = t; break
-    case 'step.start':
+    case 'step.start': {
       if (!e.by) works(s) // a subagent's step may come after the agent's last message
-      if (step) Object.assign(step, { state: 'runs', from: t })
-      else s.steps.push({ ...e, from: t, to: null, state: 'runs', print: null })
-      shut(s, span => span.id === e.id, t)
-      open(s, 'agent', t, { id: e.id, title: e.title, state: 'runs' })
+      const current = step ?? { ...e, to: null, print: null }
+      if (!step) s.steps.push(current)
+      starts(s, current, t)
       break
+    }
     case 'step.wait':
       step.state = 'waits'
       last(s.spans, span => span.id === e.id).state = 'waits'
@@ -81,10 +88,13 @@ export function take(s, e) {
     case 'agent.open': s.model = e.model; break
     case 'agent.say': works(s); writes(s, e); break
     case 'agent.settle': s.question = ''; break
-    case 'agent.needs': s.needs.push(e); break
+    case 'agent.needs':
+      s.needs.push(e)
+      if (step) last(s.spans, span => span.id === e.id).state = 'waits'
+      break
     case 'you.click':
       s.needs = s.needs.filter(need => need.id !== e.id)
-      if (step && e.allowed) step.from = t
+      if (step && step.to === null && e.allowed) starts(s, step, t)
       break
     case 'agent.done':
       writes(s, e)
