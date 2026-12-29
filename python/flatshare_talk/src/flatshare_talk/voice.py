@@ -42,9 +42,6 @@ MEMORY_GB = models.VOICE_GB + 4
 """Past this MLX refuses, where macOS would begin to swap."""
 WRITES_S = 20.0
 """How long the scribe may take for a turn, and to load if the process has died."""
-LIBRARIES = "misaki.en, mlx.core, scipy.signal"
-"""What brings nine in ten of its compiled libraries. There are 190, and macOS takes a second to look
-through each when it is loaded for the first time."""
 PATIENCE_S = 30.0
 """After so long you are told why it takes so long."""
 TURN_BYTES = 64 << 20
@@ -87,14 +84,7 @@ class VoiceProcess:
 
     async def _start(self) -> None:
         if not models.here():
-            nothing = subprocess.DEVNULL
-            first = [*models.PYTHON, "-c", f"import {LIBRARIES}"]
-            looks = subprocess.Popen(first, stdout=nothing, stderr=nothing)  # meanwhile
-            try:
-                await models.download()
-            finally:
-                looks.kill()
-                looks.wait()
+            await models.download()
         with contextlib.suppress(FileNotFoundError):
             os.unlink(self.socket)
         with self._log.open("ab") as log:

@@ -14,6 +14,7 @@ import contextlib
 import json
 import logging
 import re
+import shlex
 import shutil
 import tempfile
 import uuid
@@ -43,7 +44,7 @@ from claude_agent_sdk._errors import MessageParseError
 
 from .asked import AGAIN, Asked
 from .cues import ASKS
-from .floor import Floor, Verdict
+from .floor import Floor, Verdict, Wait
 from .journal import Journal
 from .line import Said
 from .minutes import Minutes
@@ -101,12 +102,16 @@ DECIDES = (
 NOTHING, DECIDED = "Nothing to add", "Question decided"
 ENDED = "Claude Code has ended. Start the talk again with --continue to go on."
 
+ASIDES = """\
+What it has answered by itself reaches you as a note beside a step's result. Heed what was meant for you, and \
+write nothing about the rest. Its answers are right at that moment and soon out of date, so do not \
+correct them."""
+DIRECT = """\
+You get each turn as a user message, even if the voice has already reported progress. Read the \
+whole message. A question and a change of instructions may come together."""
 GUIDANCE = """\
 The user talks with you by voice while you work, at first in {language}. A voice assistant passes \
-their words on to you, tells them what you write, and answers for you how far you are. What it has \
-answered by itself reaches you as a note beside a step's result. Heed what was meant for you, and \
-write nothing about the rest. Its answers are right at that moment and soon out of date, so do not \
-correct them.
+their words on to you, tells them what you write, and answers for you how far you are. {delivery}
 - Their words come from speech recognition. Read past small mistakes, and ask when a name or a \
 number matters.
 - What they say while you work applies from then on. If they rule something out, leave it until \
@@ -125,6 +130,22 @@ tests.
 reads along, to say how far they are.\
 """
 LANGUAGES = {"en": "English", "zh": "Chinese"}
+LOCAL_TOOLS = ["Bash", "Read", "Edit", "Write", "Glob", "Grep"]
+"""A shorter prompt for the local model. Choosing tools grants no permission to use them."""
+LOCAL_GUIDANCE = """
+- Before choosing a build or test command, read the project's README or build script. Use the \
+documented command and report its actual result. Do not replace the project's tests with your own.
+- Preserve existing data. Ask before changing persistent data unless the user has explicitly \
+authorized the change. Never delete data to make a test pass."""
+
+
+@dataclass
+class Permission:
+    """The decision and what the user needs to see until they make it."""
+
+    click: asyncio.Future[bool]
+    tool: str
+    given: dict[str, Any]
 
 
 @dataclass
@@ -155,10 +176,12 @@ class Agent:
         *,
         heard: Callable[[Said], bool] = lambda said: True,
         language: str = "en",
+        local: bool = False,
         transport: Transport | None = None,
         **options: Any,
     ) -> None:
         self.repo, self._journal, self._floor = repo, journal, floor
+        self._local = local
         self.language = language
         """That of the steps' titles where the agent gives none."""
         self.model = ""
@@ -181,7 +204,7 @@ class Agent:
         """The last words of yours that the voice has kept."""
         self._doubt: Doubt | None = None
         """What it is asked about, until the turn in which it reads that has ended."""
-        self._needs: dict[str, asyncio.Future[bool]] = {}
+        self._needs: dict[str, Permission] = {}
         """The permissions that it needs, until you have clicked."""
         self._open: dict[str, dict[str, Any]] = {}
         """The calls that have started and not ended."""
@@ -191,16 +214,29 @@ class Agent:
         self._outputs: dict[str, Growing] = {}
         """What the calls print that run for a while."""
         self._follows: dict[str, asyncio.Task[None]] = {}
+        cli = options.pop("cli_path", None) or shutil.which("claude")
+        if local and transport is None and not cli:
+            raise FileNotFoundError("Local talks require a supervised Claude Code executable")
         # Claude Code writes what a command prints to a file in here while it runs.
         self._scratch = Path(tempfile.mkdtemp(prefix="flatshare-talk-"))
+        guidance = GUIDANCE.format(
+            language=LANGUAGES[language], delivery=DIRECT if local else ASIDES
+        )
+        if local:
+            options["tools"] = LOCAL_TOOLS
+            guidance += LOCAL_GUIDANCE
+            if transport is None:
+                from . import local_cli
+
+                cli = local_cli.command(self._scratch, cli)
         self._client = ClaudeSDKClient(
             ClaudeAgentOptions(
                 cwd=repo,
-                cli_path=options.pop("cli_path", None) or shutil.which("claude"),
+                cli_path=cli,
                 system_prompt={
                     "type": "preset",
                     "preset": "claude_code",
-                    "append": GUIDANCE.format(language=LANGUAGES[language]),
+                    "append": guidance,
                 },
                 max_buffer_size=64 << 20,  # a picture that it reads is one line of its output
                 # So that a message counts as read when the model begins to think about it. Without them
@@ -298,6 +334,13 @@ class Agent:
 
     def _gone(self, why: str) -> None:
         self._turn = False
+        if self._local and why == ENDED:
+            why = "Claude Code has ended. The local session could not be identified."
+            if self.session:
+                why = (
+                    "Claude Code has ended. In the same repository with the same FLATSHARE_NODE, "
+                    f"restart with --local --resume {shlex.quote(self.session)}"
+                )
         self._end_all(list(self._open))
         self._asked.settle()
         self._journal.note("agent.done", ok=False, text=why, asks="", more=False)
@@ -306,6 +349,11 @@ class Agent:
         """Words of yours that the voice has answered and not passed on, in case that was a mistake.
         A working agent learns of them with its next step. An idle one is asked at once whether they
         leave it something to do, and you hear of it only if they do."""
+        # A local model can ignore a new instruction embedded in a tool result. Give the
+        # whole turn the user's role and the same floor as a turn the voice passed on.
+        if self._local:
+            await self.send(said)
+            return
         self._journal.note("words.aside", turn=said.turn, text=said.text)
         self._minutes.aside(said, answer)
         self._aside = said
@@ -334,8 +382,17 @@ class Agent:
 
     def clicked(self, id: str, allowed: bool) -> None:
         """You have allowed a call, or have not."""
-        if (click := self._needs.get(id)) and not click.done():
-            click.set_result(allowed)
+        if (request := self._needs.get(id)) and not request.click.done():
+            request.click.set_result(allowed)
+
+    def preview(self, id: str) -> str:
+        """The whole command or proposed change for the page, without copying it to the journal."""
+        if request := self._needs.get(id):
+            if request.tool == "Bash":
+                return request.given.get("command", "")
+            if request.tool in ("Edit", "Write"):
+                return json.dumps(request.given, ensure_ascii=False, indent=2)
+        return ""
 
     # What it does -----------------------------------------------------------------------------
 
@@ -362,7 +419,8 @@ class Agent:
             "acts": acts,
             "by": agent,
         }
-        if acts and (why := await self._holds_up(agent, step)):
+        wait = Wait()
+        if acts and (why := await self._holds_up(agent, step, wait)):
             return {
                 "hookSpecificOutput": {
                     "hookEventName": "PreToolUse",
@@ -371,10 +429,10 @@ class Agent:
                 }
             }
         self._journal.note("step.start", **step)
-        self._open[id] = step
+        self._open[id] = {**step, "wait": wait}
         return {}
 
-    async def _holds_up(self, agent: str, step: dict[str, Any]) -> str:
+    async def _holds_up(self, agent: str, step: dict[str, Any], wait: Wait) -> str:
         """Have a call that acts wait while you speak. If it is turned back then, this is why."""
         id, waited = step["id"], False
 
@@ -385,7 +443,7 @@ class Agent:
             self._journal.note("step.wait", id=id)
 
         try:
-            verdict = await self._floor.enter(waits, reads=not agent)
+            verdict = await self._floor.enter(waits, reads=not agent, wait=wait)
         except asyncio.CancelledError:  # Claude Code has withdrawn the call
             self._journal.note("step.back", id=id)
             raise
@@ -441,11 +499,14 @@ class Agent:
         self._behind.pop(id, None)
         if following := self._follows.pop(id, None):
             following.cancel()
+        reported = False
         if growing := self._outputs.pop(id, None):
+            # A final carriage return can replace a count or percentage, even with zero.
+            reported = growing.out.progress
             out = growing.ends()
         else:
             out = _counted(came) if came and runs_tests(step) else Printout()
-        if out.passed or out.failed:
+        if reported or out.progress:
             self._note_print(id, out)
         self._journal.note("step.stop", id=id, ok=ok)
 
@@ -462,24 +523,30 @@ class Agent:
     ) -> PermissionResultAllow | PermissionResultDeny:
         """Your settings leave this call to you."""
         agent, id = context.agent_id or "", context.tool_use_id or str(uuid.uuid4())
-        click = self._needs[id] = asyncio.get_running_loop().create_future()
-        self._journal.note(
-            "agent.needs", id=id, title=self._title(tool, given), detail=detail(given)
-        )
+        click: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
+        self._needs[id] = Permission(click, tool, given)
         allowed = False
         try:
+            self._journal.note(
+                "agent.needs", id=id, title=self._title(tool, given), detail=detail(given)
+            )
             allowed = await click  # what you say meanwhile has Claude Code withdraw the call
         finally:
             del self._needs[id]
-            self._journal.note("you.click", id=id, allowed=allowed)
-            if not allowed:
-                self._back(id)
+            recorded = False
+            try:
+                self._journal.note("you.click", id=id, allowed=allowed)
+                recorded = True
+            finally:
+                if not allowed or not recorded:
+                    self._back(id)
         if not allowed:
             return PermissionResultDeny(message="The user does not allow this.")
         # You had the call before your eyes. So of what the voice keeps, only what you say after your
         # click can bear on it.
         clicked = self._journal.now()
-        back = await self._floor.enter(reads=not agent) is Verdict.BACK
+        wait = self._open.get(id, {}).get("wait")
+        back = await self._floor.enter(reads=not agent, wait=wait) is Verdict.BACK
         news = self._minutes.news(agent, id) if self._minutes.until > clicked else ""
         if back or news:
             self._back(id)

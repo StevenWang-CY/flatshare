@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import functools
 import json
 import os
 import shutil
@@ -11,6 +10,7 @@ import signal
 import socket
 import subprocess
 from pathlib import Path
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from websockets.asyncio.client import connect
@@ -92,18 +92,24 @@ def test_a_second_talk_learns_at_once_that_the_port_is_in_use(
             cli.main()
 
 
+@pytest.mark.parametrize("local", [True, False])
 def test_the_page_hears_that_the_talk_is_over(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], local: bool
 ) -> None:
     async def whole() -> None:
         async with FakeVoice() as voice:
             monkeypatch.setattr(shutil, "which", lambda name: name)
             monkeypatch.setattr(cli.VoiceProcess, "dial", lambda _: voice.dial())
-            claude = functools.partial(Talk, transport=FakeClaude())
+            claude = Mock(side_effect=lambda *a, **kw: Talk(*a, **kw, transport=FakeClaude()))
             monkeypatch.setattr(cli, "Talk", claude)
             with socket.create_server(("127.0.0.1", 0)) as free:
                 port = free.getsockname()[1]
             arguments = [str(tmp_path), f"--port={port}", f"--out={tmp_path}", "--quiet"]
+            if local:
+                arguments.append("--local")
+                monkeypatch.setattr(cli.Node, "start", AsyncMock())
+                monkeypatch.setattr(cli.Node, "watch", lambda *_: None)
+                monkeypatch.setattr(cli.Node, "asks", lambda _, repo: {})
             monkeypatch.setattr("sys.argv", ["flatshare-talk", *arguments])
             talk = asyncio.create_task(cli.talk(cli.arguments()))
             printed = ""
@@ -111,6 +117,16 @@ def test_the_page_hears_that_the_talk_is_over(
                 await asyncio.sleep(0.01)
                 printed += capsys.readouterr().out
             key = printed.split("/#")[1].split()[0]
+            options = claude.call_args.kwargs
+            if local:
+                assert json.loads(options["settings"]) == {
+                    "permissions": {"ask": ["Bash", "Edit", "Write"]}
+                }
+                assert "allowed_tools" not in options
+                assert claude.call_args.args[1].preview is not None
+            else:
+                assert "settings" not in options
+                assert claude.call_args.args[1].preview is None
             home = f"http://127.0.0.1:{port}"
             line = f"{home.replace('http', 'ws')}/line?key={key}"
             async with connect(line, origin=home, proxy=None) as page:
@@ -148,3 +164,47 @@ def test_the_agent_works_in_your_environment_and_not_in_flatshares(tmp_path: Pat
         [tmp_path / "talk", "/repo", "--quiet"], env=env, capture_output=True, text=True, check=True
     )
     assert ran.stdout.splitlines() == ["uv in none: sync", "talk in /yours: /repo --quiet"]
+
+
+def test_an_unattended_rehearsal_denies_calls_that_need_a_click() -> None:
+    assert cli.ALIKE["permission_mode"] == "dontAsk"
+    assert cli.ALIKE["allowed_tools"] == ["Bash", "Edit", "Write"]
+
+
+def test_a_local_talk_cannot_also_choose_a_remote_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("sys.argv", ["flatshare-talk", "--local", "--model", "remote"])
+    with pytest.raises(SystemExit) as error:
+        cli.arguments()
+    assert error.value.code == 2
+
+
+@pytest.mark.parametrize("why", ["interrupt", "error", "rehearsal"])
+def test_a_local_start_ends_with_the_talk_even_before_the_voice_starts(
+    why: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stopped = []
+
+    async def load(_: cli.Node) -> None:
+        if why == "error":
+            raise RuntimeError("No gateway")
+        os.kill(os.getpid(), signal.SIGINT)
+        await asyncio.sleep(60)
+
+    monkeypatch.setattr(shutil, "which", lambda name: name)
+    monkeypatch.setattr(cli.Node, "start", load)
+    monkeypatch.setattr(cli.Node, "stop", lambda self: stopped.append(self))
+    monkeypatch.setattr(cli, "Talk", lambda *_a, **_kw: pytest.fail("started an agent"))
+    args = ["flatshare-talk", "--port=0", "--local", "--out", str(tmp_path)]
+    monkeypatch.setattr("sys.argv", args)
+    if why == "error":
+        with pytest.raises(SystemExit, match="No gateway"):
+            cli.main()
+    elif why == "rehearsal":
+        scene = tmp_path / "scene.json"
+        scene.write_text('{"lines":[]}')
+        args += ["--rehearse", str(scene)]
+        with pytest.raises(SystemExit, match="rehearsal was interrupted"):
+            cli.main()
+    else:
+        cli.main()
+    assert len(stopped) == 1

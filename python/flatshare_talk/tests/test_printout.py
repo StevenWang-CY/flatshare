@@ -192,6 +192,89 @@ def test_what_is_no_test_run_counts_none() -> None:
     out = Printout(tests=False)
     out.feed(built)
     assert (out.passed, out.last) == (0, "✓ built in 32ms")
+    out.feed("EE...")
+    assert (out.passed, out.failed) == (0, 0)
+
+
+def test_a_quiet_unittest_run_reports_errors_while_its_line_grows() -> None:
+    out = Printout()
+    assert out.feed("EE")
+    assert (out.passed, out.failed) == (0, 2)
+    assert out.feed("..")
+    assert (out.passed, out.failed) == (2, 2)
+    assert not out.feed("")
+    out.feed(".\n")
+    assert (out.passed, out.failed) == (3, 2)
+    out.feed("Ran 5 tests in 5s\nFAILED (errors=2)\n")
+    assert (out.passed, out.failed) == (3, 2)
+
+
+def test_progress_tracks_an_unfinished_line_and_its_replacement() -> None:
+    out = Printout()
+    out.feed("collected 10 items\n.....")
+    assert (out.passed, out.percent) == (5, 50)
+    out.feed("\rWaiting")
+    assert (out.passed, out.percent) == (0, 0)
+    out.feed("\r...E\n")
+    assert (out.passed, out.failed, out.percent) == (3, 1, 40)
+
+
+def test_skipped_and_expected_failures_still_advance_the_run() -> None:
+    out = Printout()
+    out.feed("collected 10 items\na.py ssss. [ 50%]\nb.py ..")
+    assert (out.passed, out.failed, out.percent) == (3, 0, 70)
+    out.feed("\rb.py sxX")
+    assert (out.passed, out.failed, out.percent) == (1, 0, 80)
+    out.feed("\rb.py sx\n")
+    assert (out.passed, out.failed, out.percent) == (1, 0, 70)
+
+
+def test_even_the_first_mark_can_be_followed_by_a_long_wait() -> None:
+    out = Printout()
+    out.feed("F")
+    assert out.failed == 1
+    out.feed("\n")
+    assert out.failed == 1
+    out = Printout()
+    out.feed("collected 10 items\nsxX\rs")
+    assert (out.passed, out.failed, out.percent) == (0, 0, 10)
+
+
+@pytest.mark.parametrize(
+    ("marks", "summary"),
+    [
+        ("F [100%]", "FAILED tests/a.py::test_price - AssertionError"),
+        ("E", "ERROR: test_price (tests.shop.Prices.test_price)"),
+    ],
+)
+def test_a_failure_summary_names_the_mark_already_counted(marks: str, summary: str) -> None:
+    out = Printout()
+    out.feed(marks + "\n")
+    assert out.failed == 1
+    out.feed(summary + "\n")
+    assert out.failed == 1 and out.names == ["test_price"]
+    out.feed("FAILED tests/a.py::test_more\n")
+    assert out.failed == 2 and out.names == ["test_price", "test_more"]
+
+
+def test_only_selected_cases_count_toward_the_total() -> None:
+    out = Printout()
+    out.feed("collected 10 items / 6 deselected / 4 selected\na.py .s [ 50%]\n")
+    assert out.percent == 50
+    out.feed("b.py x")
+    assert (out.passed, out.failed, out.percent) == (1, 0, 75)
+    out.feed("F\n")
+    assert (out.passed, out.failed, out.percent) == (1, 1, 100)
+
+
+def test_the_last_partial_line_can_be_overwritten() -> None:
+    out = Printout()
+    out.feed(".F\nfile.py EE")
+    assert (out.passed, out.failed) == (1, 3)
+    out.feed("\rfile.py ...")
+    assert (out.passed, out.failed, out.names) == (4, 1, [])
+    out.feed("\n")
+    assert (out.passed, out.failed, out.names) == (4, 1, [])
 
 
 def test_the_last_line_is_what_a_terminal_would_show() -> None:

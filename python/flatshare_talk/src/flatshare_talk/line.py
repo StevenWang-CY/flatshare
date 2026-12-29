@@ -126,8 +126,12 @@ class Turn:
 
     def said(self, text: str) -> Said:
         """Its words, which the scribe has written as ``text``."""
-        spoken = [block.at for block in self.blocks if block.voiced]
-        return Said(self.number, text, spoken[0], spoken[-1])
+        since = next(block.at for block in self.blocks if block.voiced)
+        return Said(self.number, text, since, self.last_word())
+
+    def last_word(self) -> float:
+        """Time of the last voiced block, available even if transcription fails."""
+        return next(block.at for block in reversed(self.blocks) if block.voiced)
 
 
 @dataclass
@@ -155,6 +159,8 @@ class Reply:
     """Your turn that it answers, until that is handed on. News answers none."""
     answers: int
     """That turn's number, or 0."""
+    said_at: float | None
+    """Its last word. The turn can go to the agent before playback begins."""
     news: News | None
     knew: float
     """When the sheet was written that it knows of the work."""
@@ -354,6 +360,7 @@ class Line:
         if self._opening is not None:
             self._opening.cancel()
             self._opening = None
+            self._journal.note("line.close", heard=0)
         if self._socket is not None:
             self._journal.note("line.close", heard=self._heard)
             self._do(self._socket.close())
@@ -683,7 +690,14 @@ class Line:
         turn = self._take()
         self._replies += 1
         number = turn.number if turn else 0
-        self._reply = Reply(self._replies, turn, number, self._telling, self._knows)
+        self._reply = Reply(
+            self._replies,
+            turn,
+            number,
+            turn.last_word() if turn else None,
+            self._telling,
+            self._knows,
+        )
         if self._passing is not None:
             self._pass_on()
         elif turn:
@@ -779,7 +793,9 @@ class Line:
             if reply.news and not reply.heard:
                 reply.news.begun += 1
             reply.given = reply.heard = True  # even if the server has just taken it back
-            self._journal.note("voice.start", reply=reply.number, turn=reply.answers)
+            self._journal.note(
+                "voice.start", reply=reply.number, turn=reply.answers, said_at=reply.said_at
+            )
             self._note_text()
 
     def gap(self, ms: int) -> None:

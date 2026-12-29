@@ -61,6 +61,8 @@ class Scene:
         await self.passes(text)
 
     async def passes(self, text: str) -> None:
+        # After barge-in the previous session has closed. Wait for the one that hears this turn.
+        await until(lambda: self.talk.line._socket is not None)
         arguments = {"text": text, "kind": "task"}
         call = {"type": "tool_call", "frame": 1, "name": "delegate", "arguments": arguments}
         sent = len(self.claude.messages)

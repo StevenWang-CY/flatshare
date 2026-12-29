@@ -277,14 +277,20 @@ def test_a_first_start_has_the_libraries_looked_through_meanwhile_and_says_why_i
 ) -> None:
     begun = tmp_path / "begun"
     looks = f"os, time; open({str(begun)!r}, 'w').write(str(os.getpid())); time.sleep(60)"
-    monkeypatch.setattr(voice, "LIBRARIES", looks)
+    monkeypatch.setattr(models, "LIBRARIES", looks)
     monkeypatch.setattr(voice, "PATIENCE_S", 0.0)
     monkeypatch.setattr(models, "here", begun.exists)
 
-    async def download() -> None:
+    def fetch() -> None:
+        limit = time.monotonic() + 10
         while not (begun.exists() and begun.read_text()):
-            await asyncio.sleep(0.01)
+            assert time.monotonic() < limit
+            time.sleep(0.01)
 
+    async def download() -> None:
+        await asyncio.to_thread(models._first_start)
+
+    monkeypatch.setattr(models, "fetch", fetch)
     monkeypatch.setattr(models, "download", download)
 
     async def whole() -> None:

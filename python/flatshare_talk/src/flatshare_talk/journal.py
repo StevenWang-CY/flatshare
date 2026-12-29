@@ -14,8 +14,8 @@ Event              Fields                            Meaning
 ``you.stop``                                         and hears it no more
 ``you.text``       turn, since, text                 What you say, whole each time. A turn goes on until
                                                      you are answered; ``since``: its first word
-``voice.start``    reply, turn                       The page begins to play a reply: the answer to that
-                                                     turn of yours, or news (0)
+``voice.start``    reply, turn, said_at              The page plays an answer to that turn, whose last
+                                                     word was at said_at, or news (0, null)
 ``voice.text``     reply, text                       What it says, whole each time
 ``voice.stop``     reply, cut                        It has been played to its end, or you cut it off
 ``voice.pass``     text                              The model passes your words on. ``text`` is its own
@@ -97,10 +97,14 @@ class Journal:
 
     def put(self, event: Event) -> None:
         self.events.append(event)
-        if self._file is not None:
-            self._file.write(json.dumps(event, ensure_ascii=False) + "\n")
-        for reader in self._readers:
-            reader(event)
+        try:
+            if self._file is not None:
+                self._file.write(json.dumps(event, ensure_ascii=False) + "\n")
+        finally:
+            # Live readers must see the same events as a reconnecting page, even
+            # when the write fails and the caller has to abandon a pending step.
+            for reader in self._readers:
+                reader(event)
 
     def close(self) -> None:
         if self._file is not None:

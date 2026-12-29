@@ -183,6 +183,18 @@ def play(act: Callable[[Scene], Awaitable[None]]) -> None:
 # Picking up and hanging up
 
 
+def test_leaving_before_the_model_picks_up_closes_the_line() -> None:
+    async def act(s: Scene) -> None:
+        s.voice.loads.clear()
+        await s.hear(*said("Don't touch the database yet."))
+        assert s.names("line") == ["line.open"]
+        s.line.leaves()
+        assert s.names("line") == ["line.open", "line.close"]
+        s.voice.loads.set()
+
+    play(act)
+
+
 def test_the_model_picks_up_at_your_first_syllable_and_hears_it_from_the_start() -> None:
     async def act(s: Scene) -> None:
         await s.line.start()
@@ -1391,6 +1403,9 @@ def test_without_the_scribe_the_model_s_own_writing_has_to_do() -> None:
         await s.answer()
         await s.ends()
         assert not s.asides and not s.floor.yours
+        start = next(e for e in s.journal.events if e["event"] == "voice.start")
+        assert start["turn"] == 2
+        assert start["said_at"] <= start["t"]
 
     play(act)
 

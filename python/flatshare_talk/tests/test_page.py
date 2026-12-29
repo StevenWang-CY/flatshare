@@ -59,6 +59,19 @@ def test_the_page_gets_the_past_and_then_each_event() -> None:
         assert s.told[1] == {"type": "stop"}
 
 
+def test_a_permission_preview_is_live_even_after_reconnecting() -> None:
+    s = Scene()
+    waiting = {"one": "the complete command"}
+    s.page.preview = lambda id: waiting.get(id, "")
+    s.journal.note("agent.needs", id="one", detail="short")
+    with s.line() as line:
+        assert json.loads(line.receive_text())["events"][0]["detail"] == "the complete command"
+        waiting.clear()
+        with s.line() as next_line:
+            assert json.loads(next_line.receive_text())["events"][0]["detail"] == "short"
+    assert s.journal.events[0]["detail"] == "short"
+
+
 def test_it_is_said_that_a_page_has_closed() -> None:
     s = Scene()
     with s.line() as line:
@@ -98,7 +111,12 @@ def test_the_newest_page_has_the_line() -> None:
             assert s.told == [{"type": "left"}], "what the first one played is over"
             second.send_text(json.dumps({"type": "speak"}))
             assert json.loads(second.receive_text())["type"] == "segment"
+            assert second.receive_bytes() == b"\1\0" * 480
+            first.send_text(json.dumps({"type": "click", "id": "old", "allowed": True}))
+            second.send_text(json.dumps({"type": "speak"}))
+            assert json.loads(second.receive_text())["type"] == "segment"
         assert s.told[-1] == {"type": "left"}
+        assert not any(message["type"] == "click" for message in s.told)
         s.told.clear()
     assert not s.told, "the first had left before"
 

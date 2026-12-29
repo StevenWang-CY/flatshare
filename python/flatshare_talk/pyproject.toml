@@ -16,6 +16,7 @@ dependencies = [
     "claude-agent-sdk>=0.2.205,<0.3",
     "numpy>=1.26",
     "onnxruntime>=1.18",
+    "psutil>=7.0",
     "silero-vad==6.2.1",
     "starlette>=0.45",
     "uvicorn>=0.34",

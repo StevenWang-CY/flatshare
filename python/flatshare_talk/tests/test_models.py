@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import os
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Collection
@@ -14,7 +15,7 @@ import pytest
 
 from flatshare_talk import cli, models
 
-from .fakes import program
+from .fakes import program, until
 
 
 @pytest.fixture
@@ -110,3 +111,45 @@ def test_a_download_that_fails_ends_in_a_line(git: Path) -> None:
     program(git, "exit 1")
     with pytest.raises(RuntimeError, match="could not be downloaded"):
         asyncio.run(models.download())
+
+
+def test_a_killed_talk_leaves_no_downloader_git_or_scan(
+    git: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pids = git.with_suffix(".pids")
+    program(git, f'echo "$PPID $$" > "{pids}"', "exec sleep 60")
+    scan = tmp_path / "scan"
+    # Stand in for the first library. No model, Metal device or network required.
+    (tmp_path / "misaki.py").write_text(
+        f"import os, time, pathlib\npathlib.Path({str(scan)!r}).write_text(str(os.getpid()))\ntime.sleep(60)"
+    )
+    monkeypatch.setenv(
+        "PYTHONPATH", os.pathsep.join([str(tmp_path), os.environ.get("PYTHONPATH", "")])
+    )
+    command = """
+import asyncio
+from pathlib import Path
+from flatshare_talk.voice import VoiceProcess
+asyncio.run(VoiceProcess("ryan", "en", Path("unused"))._start())
+"""
+
+    def gone(pid: int) -> bool:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        return False
+
+    async def whole() -> None:
+        with subprocess.Popen([sys.executable, "-c", command]) as parent:
+            try:
+                await until(lambda: pids.is_file() and pids.read_text().strip())
+                await until(lambda: scan.is_file() and scan.read_text())
+                download, helper = map(int, pids.read_text().split())
+                inspector = int(scan.read_text())
+                assert not any(map(gone, (download, helper, inspector)))
+            finally:
+                parent.kill()
+        await until(lambda: all(map(gone, (download, helper, inspector))))
+
+    asyncio.run(whole())

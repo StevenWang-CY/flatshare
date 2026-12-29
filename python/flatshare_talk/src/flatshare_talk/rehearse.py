@@ -195,6 +195,8 @@ class Rehearsal:
 
     def save(self, path: Path) -> None:
         """Write the recording: you on the left, the voice on the right."""
+        if not self._yours:  # the talk ended before its first block
+            return
         you = np.repeat(np.concatenate(self._yours), 3)
         voice = np.zeros_like(you)
         voice[: len(self._voice)] = self._voice[: len(you)]

@@ -12,6 +12,7 @@ import contextlib
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import socket
@@ -27,6 +28,7 @@ import uvicorn
 from claude_agent_sdk import CanUseToolShadowedWarning, ClaudeSDKError
 
 from .journal import Journal
+from .node import ROOT, Node
 from .page import Page
 from .rehearse import Rehearsal
 from .talk import Talk
@@ -38,7 +40,7 @@ TALKS = Path.home() / ".flatshare/talks"
 """Where each talk's journal is kept."""
 
 
-def arguments() -> argparse.Namespace:
+def arguments(args: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="flatshare-talk", description="Talk with Claude Code while it works in a repository."
     )
@@ -46,7 +48,11 @@ def arguments() -> argparse.Namespace:
     add("repo", type=Path, nargs="?", default=Path(), help="where it works (default: here)")
     add("--language", choices=["en", "zh"], default=language(), help="yours (default: %(default)s)")
     add("--voice", choices=["ryan", "serena"], default="ryan", help="who speaks")
-    add("--model", help="the agent's model, as Claude Code takes it")
+    route = parser.add_mutually_exclusive_group()
+    route.add_argument("--model", help="the agent's model, as Claude Code takes it")
+    route.add_argument(
+        "--local", action="store_true", help="run the agent's model on this Mac, beside the voice"
+    )
     add("--resume", metavar="SESSION", help="go on with this session of Claude Code's")
     add("--continue", dest="last", action="store_true", help="go on with the last one")
     add("--port", type=int, default=PORT, help="of the page (default: %(default)s)")
@@ -55,7 +61,7 @@ def arguments() -> argparse.Namespace:
     add("--rehearse", type=Path, metavar="SCENE", help="your lines, and when to say them")
     add("--echo", type=float, metavar="DB", help="have the microphone hear so much of the voice")
     add("--out", type=Path, metavar="FOLDER", help="where the journal goes, and the recording")
-    return parser.parse_args()
+    return parser.parse_args(args)
 
 
 def language() -> str:
@@ -89,7 +95,8 @@ async def talk(options: argparse.Namespace) -> None:
     repo = options.repo.expanduser().resolve()
     if not repo.is_dir():
         sys.exit(f"{repo} is no folder")
-    if shutil.which("claude") is None:
+    executable = shutil.which("claude")
+    if executable is None:
         sys.exit("Claude Code is not installed: https://code.claude.com/docs/en/setup")
     port = None if options.rehearse else listen(options.port)
     began = time.time()
@@ -103,23 +110,53 @@ async def talk(options: argparse.Namespace) -> None:
         speaker = Rehearsal(json.loads(options.rehearse.read_text()), echo=options.echo)
     else:
         speaker = Page(journal, port=options.port)
-    held = Talk(
-        repo,
-        speaker,
-        voice,
-        journal=journal,
-        language=options.language,
-        model=options.model,
-        resume=options.resume,
-        continue_conversation=options.last,
-        **(ALIKE if options.rehearse else {}),
-    )
     ends = asyncio.Event()
     for sign in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):  # the last if its window closes
         asyncio.get_running_loop().add_signal_handler(sign, ends.set)
-    print("Loading the voice model.", flush=True)
+    agent: dict[str, Any] = {"model": options.model, **(ALIKE if options.rehearse else {})}
+    node = None
+    held = None
+
+    def interrupted() -> bool:
+        if node and node.lost:
+            sys.exit("The local node stopped. The talk ended early.")
+        if ends.is_set() and options.rehearse:
+            sys.exit("The rehearsal was interrupted.")
+        return ends.is_set()
+
     try:
+        if options.local:
+            node = Node()
+            print("Loading the agent's model.", flush=True)
+            await unless(ends, node.start())
+            if interrupted():
+                return
+            node.watch(ends)
+            agent |= {
+                "model": node.model,
+                "local": True,
+                "cli_path": os.path.abspath(executable),
+                "env": {**agent.get("env", {}), **node.asks(repo)},
+            }
+            if not options.rehearse:
+                # The local model can hear a restriction and still issue the command.
+                # Ask through Claude Code so that its own deny rules still win.
+                agent["settings"] = json.dumps({"permissions": {"ask": ACTIONS}})
+            journal.read(node.reads)
+        held = Talk(
+            repo,
+            speaker,
+            voice,
+            journal=journal,
+            language=options.language,
+            resume=options.resume,
+            continue_conversation=options.last,
+            **agent,
+        )
+        print("Loading the voice model.", flush=True)
         await unless(ends, held.start())
+        if interrupted():
+            return
         journal.note(
             "talk.open",
             repo=str(repo),
@@ -133,6 +170,8 @@ async def talk(options: argparse.Namespace) -> None:
             speaker.save(folder / f"{name}.wav")
         elif not ends.is_set():
             speaker.hear, speaker.told = held.line.hear, held.told
+            if options.local:
+                speaker.preview = held.agent.preview
             server = Server(uvicorn.Config(speaker.app(), log_level="warning", lifespan="off"))
             print(f"Talk at {speaker.address}\nCtrl-C ends it.", flush=True)
             if not options.quiet:
@@ -143,15 +182,34 @@ async def talk(options: argparse.Namespace) -> None:
     except (RuntimeError, OSError) as error:  # no voice
         sys.exit(str(error))
     finally:
-        await held.close()
-        voice.stop()
-    if held.agent.session:
-        print(f"Its session goes on with: claude --resume {held.agent.session}")
+        try:
+            if held:
+                await held.close()
+            else:
+                journal.close()
+        finally:
+            voice.stop()
+            if node:
+                node.stop()
+    if held.agent.session and not options.rehearse:
+        command = ["claude"]
+        if node:
+            command = [
+                "env",
+                f"FLATSHARE_NODE={node.folder}",
+                str(ROOT / "talk"),
+                str(repo),
+                "--local",
+            ]
+        print(f"Its session goes on with: {shlex.join([*command, '--resume', held.agent.session])}")
+    interrupted()
 
 
+ACTIONS = ["Bash", "Edit", "Write"]
 ALIKE: dict[str, Any] = {
     "setting_sources": [],
-    "allowed_tools": ["Bash", "Edit", "Write"],
+    "allowed_tools": ACTIONS,
+    "permission_mode": "dontAsk",  # refuse anything else that would wait for a click
     "env": {"CLAUDE_CODE_DISABLE_CLAUDE_MDS": "1", "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"},
     "extra_args": {"no-session-persistence": None},
 }
@@ -170,8 +228,8 @@ async def unless(ends: asyncio.Event, act: Coroutine[Any, Any, None]) -> None:
         await doing
 
 
-def main() -> None:
-    asyncio.run(talk(arguments()))
+def main(args: list[str] | None = None) -> None:
+    asyncio.run(talk(arguments(args)))
 
 
 if __name__ == "__main__":

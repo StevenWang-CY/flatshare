@@ -34,7 +34,7 @@ PUSH = "Don't push until I've looked at it."
 
 
 class Scene:
-    def __init__(self, repo: Path) -> None:
+    def __init__(self, repo: Path, *, local: bool = False) -> None:
         self.passed = 0.0
         """The time that has gone by without anybody waiting for it."""
         self.journal = Journal(clock=lambda: time.monotonic() + self.passed)
@@ -46,6 +46,7 @@ class Scene:
             self.journal,
             self.floor,
             heard=lambda said: self.heard,
+            local=local,
             transport=self.claude,
             cli_path="/usr/bin/true",
         )
@@ -97,8 +98,8 @@ class Scene:
 
 
 @asynccontextmanager
-async def scene(repo: Path) -> AsyncIterator[Scene]:
-    s = Scene(repo)
+async def scene(repo: Path, *, local: bool = False) -> AsyncIterator[Scene]:
+    s = Scene(repo, local=local)
     await s.agent.start()
     try:
         yield s
@@ -115,15 +116,58 @@ def test_it_is_told_in_which_language_the_talk_begins(
     assert f"by voice while you work, at first in {name}." in prompt["append"]
 
 
-def play(repo: Path, act: Callable[[Scene], Awaitable[None]]) -> None:
+def play(repo: Path, act: Callable[[Scene], Awaitable[None]], *, local: bool = False) -> None:
     async def whole() -> None:
-        async with asyncio.timeout(30), scene(repo) as s:
+        async with asyncio.timeout(30), scene(repo, local=local) as s:
             await act(s)
 
     asyncio.run(whole())
 
 
+@pytest.mark.parametrize("local", [True, False])
+def test_the_local_prompt_limits_tools_but_grants_none(tmp_path: Path, local: bool) -> None:
+    agent = Agent(tmp_path, Journal(), Floor(), local=local, transport=FakeClaude())
+    options = agent._client.options
+    assert options.tools == (["Bash", "Read", "Edit", "Write", "Glob", "Grep"] if local else None)
+    assert not options.allowed_tools
+    assert bool(options.can_use_tool)
+    assert ("documented command" in options.system_prompt["append"]) is local
+    assert ("Preserve existing data" in options.system_prompt["append"]) is local
+    assert ("note beside a step" in options.system_prompt["append"]) is not local
+
+
+def test_local_mode_cannot_fall_back_to_the_sdks_unsupervised_cli(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("PATH", "")
+    with pytest.raises(FileNotFoundError, match="supervised Claude Code"):
+        Agent(tmp_path, Journal(), Floor(), local=True)
+
+
 # Your words
+
+
+@pytest.mark.parametrize(
+    "text", ["How's it going? Don't touch the database yet.", "进度怎么样了？先别动数据库。"]
+)
+def test_the_local_agent_reads_the_whole_turn_even_if_the_voice_answers(
+    tmp_path: Path, text: str
+) -> None:
+    async def act(s: Scene) -> None:
+        await s.works()
+        s.floor.speaks()
+        call = asyncio.create_task(s.claude.before("a", "Bash", command="make migrate"))
+        await until(lambda: "step.wait" in s.names())
+        await s.overhears(text, "Two failed.")
+        s.floor.settles()
+        assert (await call)["permissionDecision"] == "deny"
+        assert s.read == text and s.floor.unread and "words.aside" not in s.names()
+        assert s.claude.messages[-1]["message"]["role"] == "user"
+        s.claude.reads()
+        await until(lambda: not s.floor.unread)
+        assert len(s.noted("words.read")) == len(s.noted("words.send")) == 2
+
+    play(tmp_path, act, local=True)
 
 
 def test_words_reach_the_agent_now_and_are_unread_until_it_says_so(tmp_path: Path) -> None:
@@ -170,11 +214,13 @@ def test_words_that_it_never_says_it_has_read(tmp_path: Path) -> None:
     play(tmp_path, act)
 
 
-def test_words_for_an_agent_that_has_ended(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("local", "session"), [(False, "one"), (True, "one"), (True, "")])
+def test_words_for_an_agent_that_has_ended(tmp_path: Path, local: bool, session: str) -> None:
     async def act(s: Scene) -> None:
         async def write(_: str) -> None:  # as the SDK's own transport does
             raise CLIConnectionError("Cannot write to terminated process (exit code: 1)")
 
+        s.agent.session = session
         s.claude._out.put_nowait(None)
         await until(lambda: s.noted("agent.done"))
         s.claude.write = write  # type: ignore[method-assign]
@@ -183,8 +229,18 @@ def test_words_for_an_agent_that_has_ended(tmp_path: Path) -> None:
         done = s.noted("agent.done")
         assert len(done) == 3 and not any(e["ok"] for e in done)
         assert "has ended" in done[1]["text"]
+        if local:
+            assert "--continue" not in done[1]["text"]
+            if session:
+                assert "--local --resume one" in done[1]["text"]
+                assert "FLATSHARE_NODE" in done[1]["text"]
+            else:
+                assert "--resume" not in done[1]["text"]
+                assert "session" in done[1]["text"]
+        else:
+            assert "--continue" in done[1]["text"]
 
-    play(tmp_path, act)
+    play(tmp_path, act, local=local)
 
 
 def test_nothing_goes_on_when_it_has_ended(tmp_path: Path) -> None:
@@ -608,7 +664,9 @@ def test_words_from_before_its_last_message_do_not_answer_that(tmp_path: Path) -
 def test_it_judges_whether_words_answer_a_question_that_you_have_not_heard(tmp_path: Path) -> None:
     async def act(s: Scene) -> None:
         async def says(text: str) -> None:
-            s.passed += KNOWN_S
+            # At exactly KNOWN_S the message still counts as older (see test_asked).
+            # Do not rely on a real millisecond elapsing between the two events.
+            s.passed += KNOWN_S + 0.1
             await s.sends(text)
             s.claude.reads()
 
@@ -768,6 +826,30 @@ def test_all_of_a_long_output_counts(tmp_path: Path, how: str) -> None:
             await s.claude.after("a", error, failed=True)
         counts = [(e["passed"], e["failed"]) for e in s.noted("step.print")][-1:]
         assert counts == ([] if how == "fails at once" else [(1995, 5)])
+
+    play(tmp_path, act)
+
+
+@pytest.mark.parametrize(
+    ("first", "last", "field", "expected"),
+    [
+        ("...", "No tests collected", "passed", [3, 0]),
+        ("collected 10 items\nsxX", "s", "percent", [30, 10]),
+    ],
+)
+def test_a_command_can_erase_a_provisional_count(
+    tmp_path: Path, first: str, last: str, field: str, expected: list[int]
+) -> None:
+    async def act(s: Scene) -> None:
+        task = {"task_id": "t1", "tool_use_id": "a", "task_type": "local_bash", "description": ""}
+        await s.claude.before("a", "Bash", command="pytest", description="Run the tests")
+        s.claude.system("task_started", **task)
+        s.prints("t1", first)
+        await until(lambda: s.noted("step.print"))
+        result = f"{first}\r{last}\n"
+        s.prints("t1", result)
+        await s.claude.after("a", result, failed=True)
+        assert [e[field] for e in s.noted("step.print")] == expected
 
     play(tmp_path, act)
 
@@ -965,6 +1047,109 @@ def test_what_your_settings_leave_open_is_asked_of_you(tmp_path: Path, allowed: 
     play(tmp_path, act)
 
 
+@pytest.mark.parametrize(
+    ("tool", "given"),
+    [
+        ("Bash", {"command": "echo " + "x" * 2100 + " && echo final"}),
+        ("Edit", {"file_path": "note", "old_string": "a", "new_string": "a\nfinal"}),
+        ("Write", {"file_path": "note", "content": "final"}),
+    ],
+)
+def test_the_local_page_can_show_the_whole_proposal_only_while_it_waits(
+    tmp_path: Path, tool: str, given: dict[str, str]
+) -> None:
+    async def act(s: Scene) -> None:
+        await s.claude.before("a", tool, **given)
+        asked = asyncio.create_task(s.claude.permit("a", tool, **given))
+        await until(lambda: s.noted("agent.needs"))
+        preview = s.agent.preview("a")
+        if tool == "Bash":
+            assert preview == given["command"]
+        else:
+            assert json.loads(preview) == given
+        assert s.agent.preview("another") == ""
+        assert "final" not in s.noted("agent.needs")[0]["detail"]
+        s.agent.clicked("a", False)
+        assert (await asked)["behavior"] == "deny"
+        assert s.agent.preview("a") == ""
+
+    play(tmp_path, act, local=True)
+
+
+def test_a_failed_journal_write_does_not_leave_a_permission_pending(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Full:
+        def write(self, _: str) -> None:
+            raise OSError("out of space")
+
+    async def act(s: Scene) -> None:
+        given = {"command": "make test"}
+        await s.claude.before("a", "Bash", **given)
+        with monkeypatch.context() as patch:
+            patch.setattr(s.journal, "_file", Full())
+            with pytest.raises(OSError, match="out of space"):
+                await s.agent._permit("Bash", given, module.ToolPermissionContext(tool_use_id="a"))
+        assert not s.agent.preview("a")
+        assert not s.agent._open
+        cards = s.noted("agent.needs", "you.click")
+        assert not cards or cards[-1] == {"event": "you.click", "id": "a", "allowed": False}
+
+    play(tmp_path, act, local=True)
+
+
+def test_an_unrecorded_approval_closes_its_card_and_abandons_the_step(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Full:
+        def write(self, _: str) -> None:
+            raise OSError("out of space")
+
+    async def act(s: Scene) -> None:
+        events = []
+        s.journal.read(lambda event: events.append(event["event"]))
+        given = {"command": "make test"}
+        await s.claude.before("a", "Bash", **given)
+        asked = asyncio.create_task(
+            s.agent._permit("Bash", given, module.ToolPermissionContext(tool_use_id="a"))
+        )
+        await until(lambda: "agent.needs" in events)
+        with monkeypatch.context() as patch:
+            patch.setattr(s.journal, "_file", Full())
+            s.agent.clicked("a", True)
+            with pytest.raises(OSError, match="out of space"):
+                await asked
+        assert events[-2:] == ["you.click", "step.back"]
+        assert not s.agent._open and not s.agent.preview("a")
+
+    play(tmp_path, act, local=True)
+
+
+@pytest.mark.parametrize("unread", [False, True])
+def test_a_click_does_not_renew_the_same_calls_wait_for_speech(
+    tmp_path: Path, unread: bool
+) -> None:
+    async def act(s: Scene) -> None:
+        now = 0.0
+        s.floor._clock = lambda: now
+        s.floor.speaks()
+        action = asyncio.create_task(s.claude.before("a", "Bash", command="git push"))
+        await until(lambda: s.noted("step.wait"))
+        now += s.floor.longest_s
+        s.floor.settles()
+        assert await action == {}
+        click = asyncio.create_task(s.claude.permit("a", "Bash", command="git push"))
+        await until(lambda: "a" in s.agent._needs)
+        s.floor.speaks()
+        if unread:
+            await s.sends(PUSH)
+        s.agent.clicked("a", True)
+        result = await asyncio.wait_for(click, timeout=2)
+        assert result["behavior"] == ("deny" if unread else "allow")
+
+    play(tmp_path, act, local=True)
+
+
 @pytest.mark.parametrize("voice", ["passes it on", "keeps it"])
 def test_a_permission_does_not_overtake_what_you_say(tmp_path: Path, voice: str) -> None:
     async def act(s: Scene) -> None:
@@ -1087,13 +1272,14 @@ for line in sys.stdin:
 """
 
 
-def test_a_picture_does_not_end_the_talk(tmp_path: Path) -> None:
+@pytest.mark.parametrize("local", [False, True])
+def test_a_picture_does_not_end_the_talk(tmp_path: Path, local: bool) -> None:
     async def act() -> None:
         program = tmp_path / "claude"  # it gives out a picture that it has read on one line
         program.write_text(PROGRAM.format(python=sys.executable))
         program.chmod(0o700)
         journal = Journal()
-        agent = Agent(tmp_path, journal, Floor(), cli_path=str(program))
+        agent = Agent(tmp_path, journal, Floor(), local=local, cli_path=str(program))
         await agent.start()
         await agent.send(Said(0, "Look at the screenshot.", 0.0, 0.0))
         await until(lambda: "agent.done" in [e["event"] for e in journal.events], within=20)

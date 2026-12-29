@@ -16,6 +16,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -51,6 +52,8 @@ PYTHON = sys.executable, "-P"
 DOWNLOAD_GB = 7
 VOICE_GB = 6
 """The memory that all of it takes."""
+LIBRARIES = "misaki.en, mlx.core, scipy.signal"
+"""Most of the voice's native libraries. macOS scans each on its first load."""
 
 
 def cache() -> Path:
@@ -76,7 +79,14 @@ def here() -> bool:
 async def download() -> None:
     """Fetch what is not here, in a process of its own: its threads would hold up a Ctrl-C."""
     print(f"Downloading the voice, {DOWNLOAD_GB} GB, this once.", flush=True)
-    fetching = await asyncio.create_subprocess_exec(*PYTHON, "-m", "flatshare_talk.models")
+    fetching = await asyncio.create_subprocess_exec(
+        *PYTHON,
+        "-m",
+        "flatshare_talk.models",
+        "--owned",
+        stdin=subprocess.PIPE,
+        start_new_session=True,
+    )
     try:
         if await fetching.wait():
             raise RuntimeError(
@@ -84,13 +94,32 @@ async def download() -> None:
             )
     finally:
         if fetching.returncode is None:
-            fetching.terminate()
+            assert fetching.stdin
+            fetching.stdin.close()
             await fetching.wait()
+
+
+def _watch_owner() -> None:
+    """The talk closed the pipe or died. End the download including any Git helpers."""
+    os.read(0, 1)
+    os.killpg(0, signal.SIGKILL)
+
+
+def _first_start() -> None:
+    """Overlap the Mac's first scan with the download, in the same process group."""
+    nothing = subprocess.DEVNULL
+    command = [*PYTHON, "-c", f"import {LIBRARIES}"]
+    scan = subprocess.Popen(command, stdin=nothing, stdout=nothing, stderr=nothing)
+    try:
+        fetch()
+    finally:
+        scan.kill()
+        scan.wait()
 
 
 def fetch() -> None:
     """Download what is not here yet."""
-    with _alone():
+    with alone():
         if not runtime().exists():
             _code(runtime())
         missing = [(*PARTS[part], path) for part, path in weights().items() if not path.exists()]
@@ -100,10 +129,10 @@ def fetch() -> None:
 
 
 @contextlib.contextmanager
-def _alone() -> Iterator[None]:
-    """While no other start downloads: two would write into the same files."""
+def alone(name: str = "lock") -> Iterator[None]:
+    """Serialize writers of the same files. The voice and the agent have separate caches."""
     cache().mkdir(parents=True, exist_ok=True)
-    with (cache() / "lock").open("w") as lock:
+    with (cache() / name).open("w") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
@@ -131,8 +160,16 @@ def _code(path: Path) -> None:
 
 if __name__ == "__main__":
     signal.signal(signal.SIGINT, signal.SIG_DFL)  # Ctrl-C ends it at once, without a word
+    owned = sys.argv[1:] == ["--owned"]
+    if owned:
+        if os.getsid(0) != os.getpid():
+            sys.exit("Start the voice download with ./talk.")
+        threading.Thread(target=_watch_owner, daemon=True).start()
     try:
-        fetch()
+        if owned:
+            _first_start()
+        else:
+            fetch()
     except Exception as error:
         print(f"\n{type(error).__name__}: {error}", file=sys.stderr, flush=True)
         os._exit(1)  # without a wait for the lines that still try

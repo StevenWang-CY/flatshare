@@ -26,7 +26,7 @@ from starlette.staticfiles import StaticFiles
 from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from .ear import BLOCK
-from .journal import Journal
+from .journal import Event, Journal
 
 WEB = Path(__file__).with_name("web")
 BLOCK_BYTES = 2 * BLOCK
@@ -60,13 +60,20 @@ class Page:
         """What is on its way to the page that is open."""
         self.hear: Callable[[bytes], None]
         self.told: Callable[[dict[str, Any]], Awaitable[None]]
-        journal.read(lambda event: self.cue("event", of=event))
+        self.preview: Callable[[str], str] | None = None
+        journal.read(lambda event: self.cue("event", of=self._shown(event)))
 
     @property
     def address(self) -> str:
         return f"http://127.0.0.1:{self.port}/#{self.key}"
 
     # What goes to the page -----------------------------------------------------------------------
+
+    def _shown(self, event: Event) -> Event:
+        """An open permission card can show more than belongs in the permanent record."""
+        if self.preview and event["event"] == "agent.needs" and (full := self.preview(event["id"])):
+            return {**event, "detail": full}
+        return event
 
     def sound(self, pcm: bytes) -> None:
         if self._out is not None:
@@ -107,13 +114,18 @@ class Page:
             self.cue("taken")
             await self.told({"type": "left"})
         out = self._out = asyncio.Queue()
-        past = {"type": "past", "now": self._journal.now(), "events": self._journal.events}
+        events = self._journal.events
+        past = {
+            "type": "past",
+            "now": self._journal.now(),
+            "events": [self._shown(e) for e in events] if self.preview else events,
+        }
         out.put_nowait(json.dumps(past, ensure_ascii=False))
         writer = asyncio.create_task(self._write(socket, out))
         try:
             while self._out is out:
                 message = await socket.receive()
-                if message["type"] == "websocket.disconnect":
+                if self._out is not out or message["type"] == "websocket.disconnect":
                     break
                 if block := message.get("bytes"):
                     if len(block) == BLOCK_BYTES:

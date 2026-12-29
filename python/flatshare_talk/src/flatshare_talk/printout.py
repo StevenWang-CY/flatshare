@@ -23,10 +23,9 @@ _WHERE = re.compile(r"^[^\s\[]*(?:::|/)")
 _ESCAPE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07")
 _PERCENT = re.compile(r"(?<![\d.])(\d{1,3})(?:\.\d+)?\s?%")
 _OF = re.compile(r"\[\s*(\d+)\s*/\s*(\d+)\s*\]")
-_DOTS = re.compile(
-    r"^(?:(?P<file>\S+\.py)\s+)?(?P<marks>[.FEsxX]{2,}|(?<=\s)[.FEsxX])\s*(?:\[.*\])?$"
-)
+_DOTS = re.compile(r"^(?:(?P<file>\S+\.py)\s+)?(?P<marks>[.FEsxX]+)\s*(?:\[.*\])?$")
 _TOTAL = re.compile(r"^(?:running|collected) (\d+) (?:tests?|items?)\b")
+_SELECTED = re.compile(r"\b(\d+) selected\b")
 _FAILED = (
     re.compile(r"^(?P<name>\S+::\S+) (?:FAILED|ERROR)\b"),  # pytest -v
     re.compile(r"^(?:FAILED|ERROR) (?P<name>[^\s(]\S*)(?: - .*)?$"),  # pytest's summary
@@ -54,12 +53,20 @@ _HOW = re.compile(r"^(?:OK|FAILED)(?: \((.+)\))?$")
 """unittest says it on two lines."""
 
 
+def _counts(marks: str) -> tuple[int, int, int]:
+    passed = marks.count(".")
+    failed = marks.count("F") + marks.count("E")
+    return passed, failed, len(marks) - passed - failed
+
+
 @dataclass
 class Run:
     """The tests of one runner. A command may start several."""
 
     passed: int = 0
     failed: int = 0
+    unnamed: int = 0
+    """Failures counted as F or E whose names have yet to appear in a summary."""
     said: set[str] = field(default_factory=set)
     """Of what the runner has said how many it were."""
 
@@ -70,7 +77,7 @@ class Printout:
 
     tests: bool = True
     """It is of tests. Other commands print dots and check marks too."""
-    percent: int | None = None
+    _percent: int | None = None
     last: str = ""
     """The last line that says something."""
     _names: list[str] = field(default_factory=list)
@@ -78,15 +85,33 @@ class Printout:
     _ran: int = 0
     _total: int = 0
     _partial: str = ""
+    _skipped: int = 0
+    _pending: tuple[int, int, int] = (0, 0, 0)
+    """Passes, failures and other outcomes on the line a carriage return can still replace."""
     _seen: set[str] = field(default_factory=set)
 
     @property
+    def percent(self) -> int | None:
+        if self._total and any(self._pending):
+            return self._progress()
+        return self._percent
+
+    def _progress(self) -> int:
+        done = self.passed + self.failed + self._skipped + self._pending[2]
+        return min(100, 100 * done // self._total)
+
+    @property
+    def progress(self) -> bool:
+        """Even an all-skipped run can have a percentage to report."""
+        return self.percent is not None or bool(self.passed or self.failed)
+
+    @property
     def passed(self) -> int:
-        return sum(run.passed for run in self._runs)
+        return sum(run.passed for run in self._runs) + self._pending[0]
 
     @property
     def failed(self) -> int:
-        return sum(run.failed for run in self._runs)
+        return sum(run.failed for run in self._runs) + self._pending[1]
 
     @property
     def names(self) -> list[str]:
@@ -102,10 +127,13 @@ class Printout:
         """Read ``text``, the next piece of the output. True if it changes what can be said."""
         before = (self.percent, self.passed, self.failed, self.last)
         *lines, self._partial = (self._partial + text).split("\n")
+        self._pending = (0, 0, 0)
         for line in lines:
             self._line(line)
         # A line of dots grows for minutes before it ends.
         tail = self._clean(self._partial)
+        if self.tests and (marks := _DOTS.match(tail)):
+            self._pending = _counts(marks["marks"])
         if tail and len(self._partial) < 4096:
             self.last = tail
         return (self.percent, self.passed, self.failed, self.last) != before
@@ -124,25 +152,32 @@ class Printout:
             self._count(line)
         if of := _OF.search(line):
             done, total = int(of[1]), int(of[2])
-            self.percent = min(100, 100 * done // total) if total else self.percent
+            self._percent = min(100, 100 * done // total) if total else self._percent
         elif percent := _PERCENT.findall(line):
-            self.percent = min(100, int(percent[-1]))
+            self._percent = min(100, int(percent[-1]))
         elif self._total:
-            self.percent = min(100, 100 * (self.passed + self.failed) // self._total)
+            self._percent = self._progress()
 
     def _count(self, line: str) -> None:
         if total := _TOTAL.match(line):
-            self._total += int(total[1])
+            self._total += int((_SELECTED.search(line) or total)[1])
         if marks := _DOTS.match(line):
-            run, bad = self._run(), marks["marks"].count("F") + marks["marks"].count("E")
-            run.passed += marks["marks"].count(".")
+            run = self._run()
+            passed, bad, skipped = _counts(marks["marks"])
+            run.passed += passed
             run.failed += bad
+            run.unnamed += bad
+            self._skipped += skipped
             if bad and marks["file"]:
                 self._name(marks["file"])
         elif failure := next((m for rule in _FAILED if (m := rule.match(line))), None):
             # A runner names a failure where it happens and again in its summary.
             if self._name(failure["name"], failure.groupdict().get("of", "")):
-                self._run().failed += 1
+                run = self._run()
+                if run.unnamed and line.startswith(("FAILED ", "ERROR ", "FAIL:", "ERROR:")):
+                    run.unnamed -= 1
+                else:
+                    run.failed += 1
         elif any(rule.match(line) for rule in _PASSED):
             self._run().passed += 1
         elif _IN_ALL.match(line):

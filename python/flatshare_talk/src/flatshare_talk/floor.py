@@ -23,6 +23,7 @@ import asyncio
 import contextlib
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from enum import Enum
 
 LONGEST_S = 20.0
@@ -33,6 +34,13 @@ class Verdict(Enum):
     GO = "go"
     BACK = "back"
     """Not now: words of yours that the agent has not read are on their way to it."""
+
+
+@dataclass
+class Wait:
+    """Time one call has spent waiting for speech, excluding time it waits for a click."""
+
+    seconds: float = 0.0
 
 
 class Floor:
@@ -73,11 +81,16 @@ class Floor:
         self._unread.pop(words, None)
 
     async def enter(
-        self, on_wait: Callable[[], None] | None = None, *, reads: bool = True
+        self,
+        on_wait: Callable[[], None] | None = None,
+        *,
+        reads: bool = True,
+        wait: Wait | None = None,
     ) -> Verdict:
         """A call that acts asks to start. ``on_wait`` is called if it has to wait. Who does not get
         your messages, as a subagent does not, waits until you have said everything (``reads``)."""
-        limit = self._clock() + self.longest_s
+        began = self._clock()
+        limit = began + self.longest_s - (wait.seconds if wait else 0.0)
         while self.yours and not (reads and self.unread) and self._clock() < limit:
             if on_wait is not None:
                 on_wait()
@@ -86,4 +99,6 @@ class Floor:
             with contextlib.suppress(TimeoutError):
                 async with asyncio.timeout(limit - self._clock()):
                     await self._changed.wait()
+        if wait:
+            wait.seconds += self._clock() - began
         return Verdict.BACK if reads and self.unread else Verdict.GO
