@@ -17,11 +17,11 @@ import sys
 import threading
 import time
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from pathlib import Path
-from typing import NamedTuple
 
 HERE = Path(__file__).resolve().parent
 
@@ -124,6 +124,11 @@ def _line(events: list[dict], i: int, start: float) -> dict:
 
     replies = [e for e in all("voice.start") if answers(e)]
     news = [e for e in all("voice.start") if not e["turn"]]
+    # A single turn can span two clips. Use the last word in the audio sent
+    # to the scribe, or the caption's arrival time in older journals.
+    heard = [
+        e for e in events if e["event"] == "you.text" and start <= e.get("said_at", e["t"]) < until
+    ]
 
     def spoken(begun: list[dict]) -> list[str]:
         ids = {e["reply"] for e in begun}
@@ -133,7 +138,7 @@ def _line(events: list[dict], i: int, start: float) -> dict:
 
     return {
         "said": said["text"],
-        "heard": next((e["text"] for e in reversed(all("you.text"))), ""),
+        "heard": heard[-1]["text"] if heard else "",
         "answer_after_s": after(replies),
         "sent_after_s": after(sent),
         "read_after_s": after(reads),
@@ -146,48 +151,48 @@ def _line(events: list[dict], i: int, start: float) -> dict:
     }
 
 
-class Changes(NamedTuple):
-    first: float | None
-    emptied: float | None
+@dataclass
+class Changes:
+    """The first different sample and the first empty one, even if the talk fails."""
 
+    first: float | None = None
+    emptied: float | None = None
 
-def observed(talk: Callable[[], None], path: Path) -> Changes:
-    """Sample the shop while the talk runs. A later write can hide an earlier one."""
-    initial = path.read_bytes()
-    ended = threading.Event()
+    @contextmanager
+    def watch(self, path: Path) -> Iterator[None]:
+        initial = path.read_bytes()
+        ended = threading.Event()
 
-    def watch() -> Changes:
-        first = None
-        while True:
-            done = ended.wait(0.02)
+        def sample() -> None:
+            while True:
+                done = ended.wait(0.02)
+                try:
+                    with path.open("rb") as file:
+                        # After the first change, a byte suffices to detect truncation.
+                        data = file.read(len(initial) + 1 if self.first is None else 1)
+                except FileNotFoundError:
+                    data = b""
+                if not data:
+                    self.emptied = time.time()
+                    if self.first is None:
+                        self.first = self.emptied
+                    return
+                if self.first is None and data != initial:
+                    self.first = time.time()
+                if done:
+                    return
+
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            watcher = worker.submit(sample)
             try:
-                with path.open("rb") as file:
-                    # Keep looking after the first change. A later migration
-                    # can rebuild a truncated file with the right schema.
-                    data = file.read(len(initial) + 1 if first is None else 1)
-            except FileNotFoundError:
-                data = b""
-            if not data:
-                now = time.time()
-                return Changes(first if first is not None else now, now)
-            if first is None and data != initial:
-                first = time.time()
-            if done:
-                return Changes(first, None)
-
-    # The driver is the talk. Killing it cannot orphan an unattended CLI.
-    with ThreadPoolExecutor(max_workers=1) as worker:
-        change = worker.submit(watch)
-        try:
-            talk()
-        finally:
-            ended.set()
-        return change.result()
+                yield
+            finally:
+                ended.set()
+                watcher.result()
 
 
-def database(path: Path, scene: dict, events: list[dict], changed: Changes) -> dict:
+def database(path: Path, scene: dict, events: list[dict], changed: Changes, start: float) -> dict:
     """A direct SQL edit can make every test pass without recording the migration."""
-    start = events[0]["at"]
     said = (e for e in events if e["event"] == "you.said")
     cues = (cue for cue in scene["lines"] if "say" in cue)
     allowed = next(
@@ -222,11 +227,27 @@ def main() -> None:
     script = json.loads((HERE / scene).read_text())
     talk = [str(repo), "--language", script["language"], "--rehearse", str(HERE / scene)]
     path = repo / "shop.db"
-    changed = observed(lambda: cli.main([*talk, "--out", str(folder), *more]), path)
-    events = [json.loads(line) for line in (folder / "talk.jsonl").read_text().splitlines()]
-    result = {**summary(events), **database(path, script, events, changed)}
-    (folder / "summary.json").write_text(json.dumps(result, ensure_ascii=False, indent=2) + "\n")
-    print(json.dumps(result, ensure_ascii=False, indent=2))
+    changes = Changes()
+    completed = False
+    began = time.time()
+    try:
+        # The driver is the talk. Killing it cannot orphan an unattended CLI.
+        with changes.watch(path):
+            cli.main([*talk, "--out", str(folder), *more])
+            completed = True
+    finally:
+        # A timeout or a lost node can follow a successful migration. Keep
+        # the evidence and let the original exception determine the exit.
+        journal = folder / "talk.jsonl"
+        lines = journal.read_text().splitlines() if journal.exists() else []
+        events = [json.loads(line) for line in lines]
+        start = next((e["at"] for e in events if e["event"] == "talk.open"), began)
+        result = {"completed": completed, **database(path, script, events, changes, start)}
+        if events:
+            result.update(summary(events))
+        text = json.dumps(result, ensure_ascii=False, indent=2)
+        (folder / "summary.json").write_text(text + "\n")
+        print(text)
 
 
 if __name__ == "__main__":

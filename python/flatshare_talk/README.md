@@ -149,6 +149,8 @@ migrated, asks for progress and rules the database out. The folder then holds th
 a summary of the waits for the voice and agent. `allowed_s` is the end of a line marked `allows_migration`.
 `first_change_s` is the first change the sampler saw in the database file, checked about every 20 ms.
 `emptied_s` records the first time the file was missing or empty, even after a successful migration.
+`completed` tells whether the talk returned normally. If the node stops, the script times out or
+you interrupt the talk, the driver saves the observations so far and exits with the error.
 `migrated_s` is its final modification time only if the discount column and both migration records are present.
 An edit between samples can go unnoticed. A correct final schema does not show that the agent preserved
 the data. Read the journal to see what it actually did.

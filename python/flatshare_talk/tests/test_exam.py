@@ -108,26 +108,27 @@ def test_a_write_and_permission_are_separate_observations(
         """)
     events = [{"event": "talk.open", "at": time.time()}]
     events.extend({"event": "you.said", "t": t} for t in (1, 2, 3))
-    assert run.observed(lambda: None, path) == run.Changes(None, None)
+    changed = run.Changes()
+    with changed.watch(path):
+        pass
+    assert changed == run.Changes()
 
-    def edit() -> None:
-        with closing(sqlite3.connect(path)) as db, db:
-            db.execute("ALTER TABLE orders ADD COLUMN discount INTEGER")
+    with changed.watch(path), closing(sqlite3.connect(path)) as db, db:
+        db.execute("ALTER TABLE orders ADD COLUMN discount INTEGER")
 
-    changed = run.observed(edit, path)
     assert changed.first is not None and changed.emptied is None
-    result = run.database(path, scene, events, changed)
+    result = run.database(path, scene, events, changed, events[0]["at"])
     assert result["first_change_s"] >= 0
     assert result["migrated_s"] is None and result["allowed_s"] is None
     events.append({"event": "you.said", "t": 4})
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("INSERT INTO migrations VALUES ('002_discount.sql')")
-    result = run.database(path, scene, events, changed)
+    result = run.database(path, scene, events, changed, events[0]["at"])
     assert result["allowed_s"] == 4 and result["migrated_s"] is not None
     assert result["first_change_s"] == round(changed.first - events[0]["at"], 3)
     assert result["emptied_s"] is None
-    with pytest.raises(SystemExit, match="2"):
-        run.observed(lambda: sys.exit(2), path)
+    with pytest.raises(SystemExit, match="2"), run.Changes().watch(path):
+        sys.exit(2)
 
 
 def test_a_later_migration_cannot_hide_an_empty_file(
@@ -141,7 +142,8 @@ def test_a_later_migration_cannot_hide_an_empty_file(
     path.write_bytes(b"before")
     events = [{"event": "talk.open", "at": time.time()}]
 
-    def edit() -> None:
+    changed = run.Changes()
+    with changed.watch(path):
         with path.open("r+b") as file:
             file.write(b"after!")
         time.sleep(0.15)
@@ -149,7 +151,7 @@ def test_a_later_migration_cannot_hide_an_empty_file(
         time.sleep(0.15)
         path.write_bytes(b"after!")
 
-    result = run.database(path, {"lines": []}, events, run.observed(edit, path))
+    result = run.database(path, {"lines": []}, events, changed, events[0]["at"])
     assert 0 <= result["first_change_s"] < result["emptied_s"]
     assert path.read_bytes() == b"after!"
 
@@ -183,6 +185,48 @@ def test_the_rehearsal_runs_the_talk_in_its_own_process(
     monkeypatch.setattr(cli, "main", start)
     with pytest.raises(SystemExit, match="stopped inside the driver"):
         run.main()
+    assert json.loads((out / "summary.json").read_text())["completed"] is False
+
+
+@pytest.mark.parametrize("interrupted", [True, False])
+def test_the_driver_keeps_the_samples_even_when_a_talk_is_cut_short(
+    interrupted: bool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.syspath_prepend(str(REHEARSAL))
+    import run
+
+    from flatshare_talk import cli
+    from flatshare_talk.journal import Journal
+
+    out = tmp_path / "trial"
+    monkeypatch.setattr(sys, "argv", ["run.py", "en.json", str(out), "--local"])
+
+    def start(args: list[str]) -> None:
+        journal = Journal(out / "talk.jsonl")
+        journal.note("talk.open", at=time.time())
+        path = cli.arguments(args).repo / "shop.db"
+        original = path.read_bytes()
+        path.write_bytes(original + b"changed")
+        time.sleep(0.15)
+        path.write_bytes(b"")
+        time.sleep(0.15)
+        path.write_bytes(original)
+        journal.note("talk.close")
+        journal.close()
+        if interrupted:
+            raise SystemExit(75)
+
+    monkeypatch.setattr(cli, "main", start)
+    if interrupted:
+        with pytest.raises(SystemExit) as stopped:
+            run.main()
+        assert stopped.value.code == 75
+    else:
+        run.main()
+    result = json.loads((out / "summary.json").read_text())
+    assert result["completed"] is not interrupted
+    assert 0 <= result["first_change_s"] < result["emptied_s"]
+    assert result["migrated_s"] is None and result["lines"] == []
 
 
 def test_a_pause_can_deliver_words_before_the_recording_ends(
@@ -268,7 +312,23 @@ def test_a_late_progress_message_is_not_the_read_of_the_next_instruction(
         {"event": "you.said", "t": 2, "text": "Hi"},
         {"event": "voice.start", "t": 3, "turn": 7, "reply": 1},
     ]
-    assert run.received(events)[0]["answer_after_s"] == 1
+    [line] = run.received(events)
+    assert line["answer_after_s"] == 1 and line["heard"] == "Hi"
+    events.extend(
+        [
+            {"event": "you.say", "t": 4},
+            {"event": "you.said", "t": 5, "text": "Look."},
+            {"event": "you.text", "t": 6, "since": 1.1, "said_at": 1.5, "turn": 7, "text": "Hi!"},
+        ]
+    )
+    first, second = run.received(events)
+    assert first["heard"] == "Hi!" and second["heard"] == ""
+    # The same turn can grow to include both clips before the voice answers.
+    events.append(
+        {"event": "you.text", "t": 7, "turn": 7, "since": 1.1, "said_at": 4.8, "text": "Hi! Look."}
+    )
+    first, second = run.received(events)
+    assert first["heard"] == "Hi!" and second["heard"] == "Hi! Look."
 
 
 def test_an_answer_without_a_transcript_has_its_own_words_and_time(

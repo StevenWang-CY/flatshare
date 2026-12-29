@@ -126,8 +126,10 @@ class Turn:
 
     def said(self, text: str) -> Said:
         """Its words, which the scribe has written as ``text``."""
-        since = next(block.at for block in self.blocks if block.voiced)
-        return Said(self.number, text, since, self.last_word())
+        return Said(self.number, text, self.first_word(), self.last_word())
+
+    def first_word(self) -> float:
+        return next(block.at for block in self.blocks if block.voiced)
 
     def last_word(self) -> float:
         """Time of the last voiced block, available even if transcription fails."""
@@ -523,6 +525,8 @@ class Line:
 
     async def _write(self, turn: Turn) -> str | None:
         """Your turn so far, as the scribe writes it. None if the scribe does not answer."""
+        # The same turn can grow while the scribe works on this recording.
+        at = turn.last_word()
         try:
             text = await self._voice.write(b"".join(block.pcm for block in turn.blocks))
         except (OSError, WebSocketException, RuntimeError, TimeoutError) as error:
@@ -530,7 +534,9 @@ class Line:
             return None
         if text:
             turn.written = text
-            self._journal.note("you.text", turn=turn.number, since=turn.said(text).since, text=text)
+            self._journal.note(
+                "you.text", turn=turn.number, since=turn.first_word(), said_at=at, text=text
+            )
         return text
 
     def _take(self) -> Turn | None:

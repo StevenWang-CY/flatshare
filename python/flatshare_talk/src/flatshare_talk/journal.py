@@ -12,8 +12,8 @@ Event              Fields                            Meaning
 ``talk.close``                                       It ends
 ``you.start``                                        The microphone hears speech
 ``you.stop``                                         and hears it no more
-``you.text``       turn, since, text                 What you say, whole each time. A turn goes on until
-                                                     you are answered; ``since``: its first word
+``you.text``       turn, since, said_at, text        The turn so far. The first and last words in this
+                                                     recording are at ``since`` and ``said_at``
 ``voice.start``    reply, turn, said_at              The page plays an answer to that turn, whose last
                                                      word was at said_at, or news (0, null)
 ``voice.text``     reply, text                       What it says, whole each time

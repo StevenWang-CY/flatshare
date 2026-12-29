@@ -919,6 +919,8 @@ def test_you_see_what_you_say_while_you_say_it() -> None:
         assert len(texts) > 2 and texts[-1]["text"] == "Run the tests and then fix what has failed."
         assert all(texts[-1]["text"].startswith(e["text"]) for e in texts)
         assert {(e["turn"], e["since"]) for e in texts} == {(1, texts[0]["since"])}
+        assert texts[0]["said_at"] < texts[-1]["said_at"]
+        assert all(e["since"] <= e["said_at"] <= e["t"] for e in texts)
         assert s.names("you")[0] == "you.start" and "you.stop" in s.names()
 
     play(act)
