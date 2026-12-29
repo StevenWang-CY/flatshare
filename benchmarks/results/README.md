@@ -9,6 +9,7 @@ gives the numbers by the question they answer.
 | Record | What was measured |
 |---|---|
 | [`2026-12-28-talk`](2026-12-28-talk/README.md) | Whole talks with Claude Code at work: how long you wait, and whether the agent heeds you. The voice on single remarks |
+| [`2026-12-29-local`](2026-12-29-local/README.md) | The voice and the coding model sharing one Mac GPU |
 
 ## Calls beside agents
 
