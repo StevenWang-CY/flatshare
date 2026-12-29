@@ -597,11 +597,15 @@ reply limit of 32,000. For the comparison add these two arguments to `serve.py` 
 ```
 
 The stock scheduler serves the same one-token requests. It has no Flatshare rule to hold prefill for a second.
-Confirm the scheduler class and batch limit in the engine's startup log. A normal local talk requires the
-Flatshare scheduler report. [stock.py](stock.py) substitutes the PID of the control engine for that one check.
-Use the PID of the running `serve.py`. The same rehearsal driver creates a new shop, samples its
-database and writes `summary.json` in each output directory. Check `completed`, `first_change_s` and
-`emptied_s` alongside the receipts and the final database, as above.
+Confirm the scheduler class and batch limit in the engine's startup log. Set `FLATSHARE_NODE` to the
+directory of the running control node and `engine_pid` to the PID of its `serve.py` launcher.
+[stock.py](stock.py) borrows this node only. In place of the Flatshare scheduler report it checks
+that the API process paired with the gateway belongs to the group that this launcher created via
+`engine_group.py`, and that the launcher received both flags above. A missing gateway ends the run.
+
+The same rehearsal driver creates a new shop, samples its database and writes `summary.json` in each
+output directory. Check `completed`, `first_change_s` and `emptied_s` alongside the receipts and
+the final database, as above.
 
 ```sh
 STOCK_ENGINE_PID="$engine_pid" .venv/bin/python "$record/stock.py" en.json /tmp/control-en --local
