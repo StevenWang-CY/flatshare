@@ -250,6 +250,16 @@ def test_the_local_page_and_resume_command_use_the_same_agent(
 ) -> None:
     repo = tmp_path / "Ada's shop"
     repo.mkdir()
+    ordinary = tmp_path / "ordinary"
+    ordinary.mkdir()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", "../ordinary")
+    restrictions = {"deny": ["Read(./private)", "Bash(echo test)"], "ask": ["Grep"]}
+    user = {
+        "permissions": {**restrictions, "allow": ["Bash"], "defaultMode": "acceptEdits"},
+        "env": {"EXAMPLE": "ordinary"},
+        "hooks": {"Stop": []},
+    }
+    (ordinary / "settings.json").write_text(json.dumps(user), encoding="utf-8-sig")
     monkeypatch.setattr(
         "sys.argv",
         ["flatshare-talk", str(repo), "--local", "--port=0", "--quiet", "--out", str(tmp_path)],
@@ -272,6 +282,11 @@ def test_the_local_page_and_resume_command_use_the_same_agent(
         assert options.cli_path == "/usr/bin/true"
         assert options.env["ANTHROPIC_BASE_URL"] == "http://127.0.0.1:18080/local/" + "a" * 32
         assert options.env["ANTHROPIC_AUTH_TOKEN"] == "a key"
+        local = Path(options.env["CLAUDE_CONFIG_DIR"])
+        assert local != ordinary and not (local / "settings.json").exists()
+        assert json.loads(options.settings) == {
+            "permissions": {"ask": [*cli.ACTIONS, "Grep"], "deny": restrictions["deny"]}
+        }
         assert "Bash" in options.tools and not options.allowed_tools
         assert callable(options.can_use_tool)
         started[0].agent.session = "session-id"
@@ -295,6 +310,28 @@ def test_the_local_page_and_resume_command_use_the_same_agent(
             ]
 
     asyncio.run(whole())
+
+
+@pytest.mark.parametrize(
+    "contents",
+    [
+        "{",
+        "null",
+        '{"permissions":[]}',
+        '{"permissions":{"deny":"Read"}}',
+        '{"permissions":{"ask":[1]}}',
+    ],
+)
+def test_a_broken_permission_file_never_silently_drops_a_rule(
+    contents: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("CLAUDE_CONFIG_DIR", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    ordinary = tmp_path / ".claude"
+    ordinary.mkdir()
+    (ordinary / "settings.json").write_text(contents)
+    with pytest.raises(RuntimeError, match=r"settings\.json"):
+        cli.local_settings(tmp_path / "repo")
 
 
 @pytest.mark.parametrize(

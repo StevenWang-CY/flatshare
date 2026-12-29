@@ -63,9 +63,11 @@ more memory together. The [record](../../benchmarks/results/2026-12-29-local/REA
 
 - The local agent has Bash, Read, Edit, Write, Glob and Grep. For an interactive local talk, Flatshare adds
   Claude Code `ask` rules for Bash, Edit and Write. Expect a click even to start a test command. Read the
-  whole command or change in the scrollable card. Decline anything you would not run yourself. Keep your
-  deny rules and use an isolated environment for untrusted work. Running commands and project hooks can
-  act without another click.
+  whole command or change in the scrollable card. Decline anything you would not run yourself. Use an
+  isolated environment for untrusted work. Running commands and project hooks can act without another click.
+- At startup an interactive local talk reads `permissions.ask` and `permissions.deny` from your ordinary
+  Claude Code profile's `settings.json`. Invalid JSON or malformed rule lists stop startup. Other user
+  settings, including grants and hooks, stay in that profile. Local and project rules still apply.
 - It gets your whole turn as a message even if the voice has answered a progress question. Both may answer.
   It has its own Claude Code profile in `~/.flatshare/node/claude`. Use `--local --continue` or
   `--local --resume SESSION` for its sessions. Keep that profile and its project histories separate

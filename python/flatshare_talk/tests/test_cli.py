@@ -107,6 +107,7 @@ def test_the_page_hears_that_the_talk_is_over(
             arguments = [str(tmp_path), f"--port={port}", f"--out={tmp_path}", "--quiet"]
             if local:
                 arguments.append("--local")
+                monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "ordinary"))
                 monkeypatch.setattr(cli.Node, "start", AsyncMock())
                 monkeypatch.setattr(cli.Node, "watch", lambda *_: None)
                 monkeypatch.setattr(cli.Node, "asks", lambda _, repo: {})

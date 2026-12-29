@@ -381,13 +381,16 @@ def socket_id(folder: Path, name: str = "engine.sock") -> list[int]:
     return [file.st_dev, file.st_ino]
 
 
+def ordinary_profile(repo: Path) -> Path:
+    # The CLI resolves relative configuration paths in the repository it works in.
+    configured = os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"
+    return repo / Path(configured).expanduser()
+
+
 def profile(folder: Path, repo: Path) -> Path:
     """A local --continue or --resume must never follow the ordinary CLI's history."""
     local = folder / "claude"
-    # The CLI resolves relative configuration paths in the repository it works in.
-    configured = os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude"
-    ordinary = repo / Path(configured).expanduser()
-
+    ordinary = ordinary_profile(repo)
     projects = local / "projects"
     why = f"Local sessions need a separate Claude Code profile in {local}"
     for path, other in [(local, ordinary), (projects, ordinary / "projects")]:

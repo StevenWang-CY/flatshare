@@ -28,7 +28,7 @@ import uvicorn
 from claude_agent_sdk import CanUseToolShadowedWarning, ClaudeSDKError
 
 from .journal import Journal
-from .node import ROOT, Node
+from .node import ROOT, Node, ordinary_profile
 from .page import Page
 from .rehearse import Rehearsal
 from .talk import Talk
@@ -126,6 +126,8 @@ async def talk(options: argparse.Namespace) -> None:
 
     try:
         if options.local:
+            if not options.rehearse:
+                agent["settings"] = local_settings(repo)
             node = Node()
             print("Loading the agent's model.", flush=True)
             await unless(ends, node.start())
@@ -138,10 +140,6 @@ async def talk(options: argparse.Namespace) -> None:
                 "cli_path": os.path.abspath(executable),
                 "env": {**agent.get("env", {}), **node.asks(repo)},
             }
-            if not options.rehearse:
-                # The local model can hear a restriction and still issue the command.
-                # Ask through Claude Code so that its own deny rules still win.
-                agent["settings"] = json.dumps({"permissions": {"ask": ACTIONS}})
             journal.read(node.reads)
         held = Talk(
             repo,
@@ -215,6 +213,26 @@ ALIKE: dict[str, Any] = {
 }
 """What makes a rehearsal the same for everybody: nobody's settings count, nobody is asked, and none
 of it is kept among your sessions."""
+
+
+def local_settings(repo: Path) -> str:
+    """Keep restrictions across the profile change, without importing grants or hooks."""
+    path = ordinary_profile(repo) / "settings.json"
+    rules = {"ask": ACTIONS.copy()}
+    try:
+        settings = json.loads(path.read_text(encoding="utf-8-sig"))
+        permissions = settings.get("permissions", {})
+        for key in ("ask", "deny"):
+            entries = permissions.get(key, [])
+            if not isinstance(entries, list) or not all(isinstance(e, str) for e in entries):
+                raise ValueError
+            if entries:
+                rules.setdefault(key, []).extend(entries)
+    except FileNotFoundError:
+        pass  # No user settings yet.
+    except (ValueError, AttributeError) as error:
+        raise RuntimeError(f"Cannot read Claude Code permission rules in {path}") from error
+    return json.dumps({"permissions": rules})
 
 
 async def unless(ends: asyncio.Event, act: Coroutine[Any, Any, None]) -> None:

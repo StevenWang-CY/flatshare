@@ -149,8 +149,10 @@ so the GPU hold has no exact 20-second wall-clock bound.
 The [floor](#the-floor) still decides whether a tool may start. It works even when the node cannot receive a signal.
 The scheduler decides when to read a prompt. It cannot stop a shell command or take one back.
 
-An interactive local talk adds Claude Code `ask` rules for Bash, Edit and Write. The SDK handles the permission
-decision, including existing deny rules. When a request is pending, the agent holds the proposed inputs with
+An interactive local talk carries over the ordinary profile's `permissions.ask` and `permissions.deny`
+from `settings.json`. It adds `ask` for Bash, Edit and Write. Claude Code applies these alongside the
+local profile and project rules. A deny still wins. Grants and hooks from the ordinary profile stay there.
+When a request is pending, the agent holds the proposed inputs with
 the decision. The page can show the full command or change, even after reconnecting. The journal keeps its
 usual short detail. When the request ends, the preview goes away. An unattended rehearsal has its own tool
 permissions and no page.
