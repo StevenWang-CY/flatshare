@@ -1126,6 +1126,10 @@ def test_what_it_passes_on_before_you_have_heard_it_counts() -> None:
         await s.hear(*said("it."), *[silence()] * BREATH)
         await until(lambda: len(s.words) == 2)
         assert s.words == [(1, "Skip the slow tests"), (2, "and lint it.")]
+        first, second = [e for e in s.journal.events if e["event"] == "voice.pass"]
+        assert (first["turn"], first["said_at"]) == (1, s.said[0].at)
+        # The model tried to pass on the second turn before its last word.
+        assert second["turn"] == 2 and s.said[1].since <= second["said_at"] < s.said[1].at
 
     play(act)
 

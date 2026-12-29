@@ -174,7 +174,7 @@ class Examination:
         self.journal.note("words.send", id=self._count, **said._asdict(), by="voice")
 
     async def _aside(self, said: Said, answer: str) -> None:
-        self.journal.note("words.aside", turn=said.turn, text=said.text)
+        self.journal.note("words.aside", turn=said.turn, said_at=said.at, text=said.text)
 
 
 def scene(remark: dict) -> list[dict]:

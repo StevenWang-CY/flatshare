@@ -125,11 +125,19 @@ def _line(events: list[dict], i: int, start: float) -> dict:
 
     replies = [e for e in all("voice.start") if answers(e)]
     news = [e for e in all("voice.start") if not e["turn"]]
-    # A single turn can span two clips. Use the last word in the audio sent
-    # to the scribe, or the caption's arrival time in older journals.
-    heard = [
-        e for e in events if e["event"] == "you.text" and start <= e.get("said_at", e["t"]) < until
-    ]
+
+    def transcripts(name: str) -> list[str]:
+        # A turn can span clips. Use the last word available to each writer,
+        # or the entry's time in older journals, even before you.said.
+        return [
+            e["text"]
+            for e in events
+            if e["event"] == name
+            and (at := e.get("said_at", e["t"])) is not None
+            and start <= at < until
+        ]
+
+    heard = transcripts("you.text")
 
     def spoken(begun: list[dict]) -> list[str]:
         ids = {e["reply"] for e in begun}
@@ -139,14 +147,14 @@ def _line(events: list[dict], i: int, start: float) -> dict:
 
     return {
         "said": said["text"],
-        "heard": heard[-1]["text"] if heard else "",
+        "heard": heard[-1] if heard else "",
         "answer_after_s": after(replies),
         "sent_after_s": after(sent),
         "read_after_s": after(reads),
-        "passed": [e["text"] for e in all("voice.pass") if e["text"]],
+        "passed": [text for text in transcripts("voice.pass") if text],
         "sent": [e["text"] for e in sent],
         "by": [e["by"] for e in sent],
-        "kept": [e["text"] for e in all("words.aside")],
+        "kept": transcripts("words.aside"),
         "voice": spoken(replies),
         "news": spoken(news),
     }

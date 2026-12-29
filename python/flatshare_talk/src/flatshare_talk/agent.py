@@ -364,7 +364,7 @@ class Agent:
         if self._local:
             await self.send(said, by="overheard")
             return
-        self._journal.note("words.aside", turn=said.turn, text=said.text)
+        self._journal.note("words.aside", turn=said.turn, said_at=said.at, text=said.text)
         self._minutes.aside(said, answer)
         self._aside = said
         if not self._turn:

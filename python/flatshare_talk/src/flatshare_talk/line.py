@@ -713,7 +713,13 @@ class Line:
     def _passes(self, heard: str) -> None:
         """The model takes your words for the agent's. If you still speak, they go with your next
         breath."""
-        self._journal.note("voice.pass", text=heard)
+        turn = self._yours or self._turn
+        self._journal.note(
+            "voice.pass",
+            turn=turn.number if turn.blocks else 0,
+            said_at=turn.last_word() if turn.blocks else None,
+            text=heard,
+        )
         self._passing = heard
         if self._yours or self._breathes:
             self._pass_on()

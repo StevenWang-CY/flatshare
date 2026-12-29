@@ -18,15 +18,15 @@ Event              Fields                            Meaning
                                                      word was at said_at, or news (0, null)
 ``voice.text``     reply, text                       What it says, whole each time
 ``voice.stop``     reply, cut                        It has been played to its end, or you cut it off
-``voice.pass``     text                              The model passes your words on. ``text`` is its own
-                                                     writing of them, which is not used
+``voice.pass``     turn, said_at, text               The model's own writing at the time it passes your
+                                                     words on. Without a turn the first fields are 0, null
 ``voice.gap``      ms                                Its sound came too late, and the page fell silent
 ``words.send``     id, turn, text, since, at, by     Your words go to the agent. ``by`` is voice, key
                                                      (typed or clicked), aside (it took one on), or
                                                      overheard (sent locally even though the voice
                                                      answered). ``at``: their last one. ``turn``: 0 if typed
 ``words.read``     id                                The agent has read it
-``words.aside``    turn, text                        The voice has answered it and not passed it on
+``words.aside``    turn, said_at, text               The voice has answered it and not passed it on
 ``words.drop``     turn, text                        It is for nobody: a mere "okay", with nothing to say
                                                      it to
 ``step.start``     id, tool, title, detail, acts,    The agent does something; ``acts``: it can change

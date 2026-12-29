@@ -251,13 +251,15 @@ def test_waiting_on_either_side_of_a_click_counts_as_one_call(
 
 
 def test_a_pause_can_deliver_words_before_the_recording_ends(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, exam: ModuleType
 ) -> None:
     monkeypatch.syspath_prepend(str(REHEARSAL))
     import run
 
     events = [
         {"event": "you.say", "t": 1},
+        {"event": "you.text", "t": 1.6, "turn": 1, "since": 1.1, "said_at": 1.5, "text": "Wait."},
+        {"event": "voice.pass", "t": 1.9, "text": "Way."},  # an older journal
         {
             "event": "words.send",
             "t": 2,
@@ -273,6 +275,30 @@ def test_a_pause_can_deliver_words_before_the_recording_ends(
     [line] = run.received(events)
     assert line["sent_after_s"] == -1 and line["read_after_s"] == 1
     assert line["sent"] == ["Wait."]
+    assert line["passed"] == ["Way."]
+    assert exam.compare({"say": "Wait."}, line) == {
+        "letters": 4,
+        "scribe_wrong": 0,
+        "model_wrong": 2,
+    }
+
+
+@pytest.mark.parametrize("event,field", [("voice.pass", "passed"), ("words.aside", "kept")])
+def test_a_transcript_belongs_to_the_last_word_even_if_it_arrives_in_another_clip(
+    monkeypatch: pytest.MonkeyPatch, event: str, field: str
+) -> None:
+    monkeypatch.syspath_prepend(str(REHEARSAL))
+    import run
+
+    events = [
+        {"event": "you.say", "t": 1},
+        {"event": "you.said", "t": 2, "text": "Look."},
+        {"event": "you.say", "t": 3},
+        {"event": event, "t": 3.1, "turn": 1, "said_at": 1.8, "text": "Look."},
+        {"event": event, "t": 3.9, "turn": 2, "said_at": 3.7, "text": "Wait."},
+        {"event": "you.said", "t": 4, "text": "Wait."},
+    ]
+    assert [line[field] for line in run.received(events)] == [["Look."], ["Wait."]]
 
 
 def test_a_late_progress_message_is_not_the_read_of_the_next_instruction(
