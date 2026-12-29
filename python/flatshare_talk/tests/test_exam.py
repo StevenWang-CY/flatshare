@@ -313,6 +313,45 @@ def test_a_pause_can_deliver_words_before_the_recording_ends(
     }
 
 
+@pytest.mark.parametrize("receipts", [[1], [2], [1, 2], [2, 1]])
+def test_a_pause_can_split_one_instruction_into_two_messages(
+    monkeypatch: pytest.MonkeyPatch, receipts: list[int]
+) -> None:
+    monkeypatch.syspath_prepend(str(REHEARSAL))
+    import run
+
+    def send(number: int, t: float, text: str) -> dict:
+        return {
+            "event": "words.send",
+            "id": number,
+            "turn": number,
+            "by": "voice",
+            "t": t,
+            "at": t - 0.5,
+            "text": text,
+        }
+
+    events = [
+        {"event": "you.say", "t": 1},
+        send(1, 2, "Run the tests."),
+        {"event": "you.said", "t": 4, "text": "Run the tests. No migration."},
+        send(2, 4.25, "No migration."),
+        {"event": "you.say", "t": 5},
+        *[{"event": "words.read", "id": number, "t": 6 + i} for i, number in enumerate(receipts)],
+    ]
+    [line] = run.received(events)
+    assert line["sent_after_s"] == 0.25
+    assert line["read_after_s"] == (3 if len(receipts) == 2 else None)
+    assert line["messages"] == [
+        {
+            "id": number,
+            "sent_after_s": sent,
+            "read_after_s": 2 + receipts.index(number) if number in receipts else None,
+        }
+        for number, sent in [(1, -2), (2, 0.25)]
+    ]
+
+
 @pytest.mark.parametrize("event,field", [("voice.pass", "passed"), ("words.aside", "kept")])
 def test_a_transcript_belongs_to_the_last_word_even_if_it_arrives_in_another_clip(
     monkeypatch: pytest.MonkeyPatch, event: str, field: str

@@ -148,7 +148,10 @@ uv run --extra voice python rehearsal/run.py en.json /tmp/rehearsal
 
 It lets the agent loose on a copy of [`rehearsal/shop`](rehearsal/shop), whose tests fail until its database is
 migrated, asks for progress and rules the database out. The folder then holds the journal, the recording and
-a summary of the waits for the voice and agent. `allowed_s` is the end of a line marked `allows_migration`.
+a summary of the waits for the voice and agent. A pause can split one line into several messages.
+Each line lists the send and receipt times by message ID, measured from the end of the recording.
+`sent_after_s` measures the last send. `read_after_s` measures the last receipt and stays empty if
+any message lacks one or none was sent. `allowed_s` is the end of a line marked `allows_migration`.
 `first_change_s` is the first change the sampler saw in the database file, checked about every 20 ms.
 `emptied_s` records the first time the file was missing or empty, even after a successful migration.
 `completed` tells whether the talk returned normally. If the node stops, the script times out, a journal

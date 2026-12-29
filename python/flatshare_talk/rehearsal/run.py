@@ -98,18 +98,24 @@ def _line(events: list[dict], i: int, start: float) -> dict:
     )
     said, among = events[i], events[i:end]
 
-    def all(name: str) -> list[dict]:
-        return [e for e in among if e["event"] == name]
-
-    def after(found: list[dict]) -> float | None:
-        return round(found[0]["t"] - said["t"], 2) if found else None
+    def after(event: dict) -> float:
+        return round(event["t"] - said["t"], 2)
 
     # A pause inside the recording can trigger a send before you.said.
     # Follow the message from its last spoken block through the whole talk.
     until = events[end]["t"] if end < len(events) else float("inf")
     sent = [e for e in events if e["event"] == "words.send" and start <= e["at"] < until]
-    numbers = {e["id"] for e in sent}
-    reads = [e for e in events if e["event"] == "words.read" and e["id"] in numbers]
+    reads = {e["id"]: e for e in events if e["event"] == "words.read"}
+    messages = [
+        {
+            "id": e["id"],
+            "sent_after_s": after(e),
+            "read_after_s": after(reads[e["id"]]) if e["id"] in reads else None,
+        }
+        for e in sent
+    ]
+    # A receipt for "run the tests" says nothing about a later "no migration".
+    complete = bool(sent) and all(e["id"] in reads for e in sent)
     # A previous reply can begin during this line's interval. The voice may
     # also answer on its own without sending a message to the agent.
     turns = {e["turn"] for e in sent}
@@ -123,8 +129,9 @@ def _line(events: list[dict], i: int, start: float) -> dict:
             return start <= event["said_at"] < until
         return event["turn"] in turns  # older journals
 
-    replies = [e for e in all("voice.start") if answers(e)]
-    news = [e for e in all("voice.start") if not e["turn"]]
+    started = [e for e in among if e["event"] == "voice.start"]
+    replies = [e for e in started if answers(e)]
+    news = [e for e in started if not e["turn"]]
 
     def transcripts(name: str) -> list[str]:
         # A turn can span clips. Use the last word available to each writer,
@@ -148,9 +155,10 @@ def _line(events: list[dict], i: int, start: float) -> dict:
     return {
         "said": said["text"],
         "heard": heard[-1] if heard else "",
-        "answer_after_s": after(replies),
-        "sent_after_s": after(sent),
-        "read_after_s": after(reads),
+        "answer_after_s": after(replies[0]) if replies else None,
+        "sent_after_s": after(sent[-1]) if sent else None,
+        "read_after_s": max(m["read_after_s"] for m in messages) if complete else None,
+        "messages": messages,
         "passed": [text for text in transcripts("voice.pass") if text],
         "sent": [e["text"] for e in sent],
         "by": [e["by"] for e in sent],
