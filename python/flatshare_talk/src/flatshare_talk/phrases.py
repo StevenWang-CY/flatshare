@@ -149,6 +149,9 @@ class English:
         first = "the user has to allow that on the screen first"
         return f"It has not started {_doing(title)} yet: {first}."
 
+    def paused(self, title: str) -> str:
+        return f"It has not started {_doing(title)}. It is waiting for the user to finish speaking."
+
     def finished(self, ok: bool, ago: str, text: str, *, more: bool) -> str:
         """Its turn has ended. If there is ``more``, as something that it has started runs on, it waits:
         told that the agent had finished, the voice said the same of the tests."""
@@ -169,11 +172,14 @@ class English:
 
     # What to say
 
-    def now(self, runs: list[Step], needs: list[str], more: int = 0) -> str:
+    def now(
+        self, runs: list[Step], needs: list[str], more: int = 0, *, paused: tuple[str, ...] = ()
+    ) -> str:
         """What it does at this moment, as the voice says it to you."""
         does = [f"{_doing(step.title)}{self._far(step)}" for step in runs]
         does += [f"doing {more} more things"] if more > 0 else []
         does += map(self._waits, needs)
+        does += [f"waiting for you to finish speaking before {_doing(title)}" for title in paused]
         return f"it's {', and '.join(does) or 'thinking about the next step'}"
 
     def _waits(self, title: str) -> str:
@@ -332,6 +338,9 @@ class Chinese:
     def held(self, title: str) -> str:
         return f"{title}：还没有做，用户要先在屏幕上批准。"
 
+    def paused(self, title: str) -> str:
+        return f"它还没开始{title}，正在等用户说完。"
+
     def finished(self, ok: bool, ago: str, text: str, *, more: bool) -> str:
         if ok and more:
             return "它在等着。" + (self.remark(ago, text) if text else "")
@@ -347,10 +356,13 @@ class Chinese:
     def told(self, text: str, read: bool) -> str:
         return f"用户告诉过它：“{text}”" + ("它已经知道了。" if read else "它还没读到。")
 
-    def now(self, runs: list[Step], needs: list[str], more: int = 0) -> str:
+    def now(
+        self, runs: list[Step], needs: list[str], more: int = 0, *, paused: tuple[str, ...] = ()
+    ) -> str:
         does = [f"正在{step.title}{self._far(step)}" for step in runs]
         does += [f"在做另外 {more} 件事"] if more > 0 else []
         does += map(self._waits, needs)
+        does += [f"在等你说完，还没开始{title}" for title in paused]
         return f"它{'，也'.join(does) or '在想下一步怎么做'}"
 
     def _waits(self, title: str) -> str:

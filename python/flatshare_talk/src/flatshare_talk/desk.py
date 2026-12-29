@@ -239,6 +239,7 @@ class Desk:
         say = self.say
         does = [say.runs(step, self._ago(step.began)) for step in self._runs[:STEPS_TOLD]]
         does += map(say.held, self.needs.values())
+        does += map(say.paused, self._paused)
         if self.question and self.question not in self.remark:
             does.append(say.asked(self.question))
         if not self.busy:
@@ -259,25 +260,26 @@ class Desk:
         """What to say when you ask for the work. Left to find the words itself, the voice took a step
         that had ended for one that ran, and one that waited for your permission for one that was
         done."""
-        say, needs = self.say, list(self.needs.values())
+        say, needs, paused = self.say, list(self.needs.values()), self._paused
+        waits = bool(needs or paused)
         counted = [step for step in self.steps.values() if step.counts]
         tests = [step for step in counted if step.state == "runs"]
         tests.sort(key=lambda step: step.failed)  # of several, the worst is the news
         tested = (tests or counted)[-1] if counted else None
         runs = [step for step in self._runs if not step.serves]
-        now = say.now(runs[:STEPS_TOLD], needs, len(runs) - STEPS_TOLD)
+        now = say.now(runs[:STEPS_TOLD], needs, len(runs) - STEPS_TOLD, paused=paused)
         if self.busy:
-            came = self._past[-1] if self._past and self._past[-1].tells and not needs else None
-            return say.answers(now, came, tested, waits=bool(needs))
+            came = self._past[-1] if self._past and self._past[-1].tells and not waits else None
+            return say.answers(now, came, tested, waits=waits)
         if self.outcome is None:
             return say.idle()
         if tested and tested.state != "runs" and tested.ended <= self.ended:
             tested = None  # its last message tells of that
-        if self.question or not (runs or needs):
+        if self.question or not (runs or waits):
             servers = [step for step in self._runs if step.serves]
             behind = say.now(servers[:STEPS_TOLD], []) if servers else ""
             return say.over(self.outcome, self.question, self._came_out, behind, tested)
-        return say.answers(now, None, tested, waits=bool(needs))
+        return say.answers(now, None, tested, waits=waits)
 
     @property
     def _came_out(self) -> str:
@@ -297,6 +299,11 @@ class Desk:
             step for id, step in self.steps.items() if step.state == "runs" and id not in self.needs
         ]
         return sorted(runs, key=lambda step: step.by != "")
+
+    @property
+    def _paused(self) -> tuple[str, ...]:
+        """Calls held by speech, before or after a permission decision."""
+        return tuple(s.title for s in self.steps.values() if s.state == "waits")[:STEPS_TOLD]
 
     @property
     def _past(self) -> list[Step]:

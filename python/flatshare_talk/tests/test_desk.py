@@ -199,13 +199,42 @@ def test_a_call_held_back_for_your_words_did_not_happen() -> None:
     assert "has not run" not in work.desk.work()
 
 
-def test_what_waits_for_you_does_not_run() -> None:
-    work = Work().sends(0, 1, "Push it.").step(2, "a", "Push the branch").at(2, "step.wait", id="a")
-    assert work.says("What is it doing?") == "It's thinking about the next step."
-    work.step(4, "a", "Push the branch").at(4, "agent.needs", id="a", title="Push the branch")
-    work.at(304, "you.click", id="a", allowed=True)
-    work.now = 307
-    assert "It has been pushing the branch for 3 seconds." in work.desk.work()
+@pytest.mark.parametrize(
+    ("language", "title", "how", "waiting", "answer", "fact", "runs"),
+    [
+        (
+            "en",
+            "Push the branch",
+            "What is it doing?",
+            "What is it waiting for?",
+            "It's waiting for you to finish speaking before pushing the branch.",
+            "It has not started pushing the branch. It is waiting for the user to finish speaking.",
+            "It has been pushing the branch for 3 seconds.",
+        ),
+        (
+            "zh",
+            "推送分支",
+            "它在干嘛？",
+            "它在等什么？",
+            "它在等你说完，还没开始推送分支。",
+            "它还没开始推送分支，正在等用户说完。",
+            "正在做：推送分支，3 秒了。",
+        ),
+    ],
+)
+def test_what_waits_for_speech_is_neither_running_nor_awaiting_a_click(
+    language: str, title: str, how: str, waiting: str, answer: str, fact: str, runs: str
+) -> None:
+    work = Work(language).sends(0, 1, title).step(2, "a", title).at(2, "step.wait", id="a")
+    assert fact in work.desk.work() and work.says(how) == work.says(waiting) == answer
+    work.step(4, "a", title).at(4, "agent.needs", id="a", title=title)
+    assert fact not in work.desk.work() and work.says(waiting) != answer
+    work.at(304, "you.click", id="a", allowed=True).at(304, "step.wait", id="a")
+    assert fact in work.desk.sheet(news=True) and answer in work.desk.sheet()
+    assert work.says(how) == work.says(waiting) == answer
+    work.step(308, "a", title)
+    work.now = 311
+    assert runs in work.desk.work() and waiting not in dict(work.desk.answers())
 
 
 def test_what_waits_for_your_permission_is_said_before_all_else_until_you_answer() -> None:
