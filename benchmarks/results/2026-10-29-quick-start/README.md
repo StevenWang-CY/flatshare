@@ -1,9 +1,9 @@
 # The quick start on the box (2026-10-29)
 
-The README's [quick start](../../../README.md#quick-start) as it stood at version 1.8, run as written on Phastform, the
-box, from a fresh environment: vLLM 0.32.0 installed, make-room built, then the probe four times on stock vLLM and four
-times with make-room. The README now quotes [the run of 2026-11-02](../2026-11-02-quick-start/README.md), with
-make-room in the configuration to deploy.
+The README's [quick start](../../../python/flatshare_vllm/README.md#try-it) as it stood at version 1.8, run as written
+on Phastform, the box, from a fresh environment: vLLM 0.32.0 installed, make-room built, then the probe four times on
+stock vLLM and four times with make-room. The README now quotes [the run of
+2026-11-02](../2026-11-02-quick-start/README.md), with make-room in the configuration to deploy.
 
 <!-- table.py table -->
 | Run | Stock vLLM | make-room |

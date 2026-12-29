@@ -1,8 +1,8 @@
 # The quick start on Phastform (2026-11-02)
 
-The README's [quick start](../../../README.md#quick-start), run as written on Phastform, the box's RTX 5060 Ti 16 GB,
-from a fresh environment: vLLM 0.32.0 installed, make-room built, then the probe four times on stock vLLM and four
-times with make-room in the configuration to deploy.
+The README's [quick start](../../../python/flatshare_vllm/README.md#try-it), run as written on Phastform, the box's RTX
+5060 Ti 16 GB, from a fresh environment: vLLM 0.32.0 installed, make-room built, then the probe four times on stock vLLM
+and four times with make-room in the configuration to deploy.
 
 <!-- table.py table -->
 | Run | Stock vLLM | make-room |

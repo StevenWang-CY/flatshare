@@ -1,6 +1,6 @@
 """The serving profile (deploy/profiles/rtx-5060-ti-serve.toml): it renders the serving variant's drop-in and
 serving.json, which hold every setting the engine must run with and its required revisions; the measured points ran the
-same settings; the drop-in runs what serving.json names, and so does the README's quick start; and
+same settings; the drop-in runs what serving.json names, and so does the command on the scheduler's page; and
 deploy/bin/serving-check passes an engine that runs the profile and fails one that differs in any setting."""
 
 from __future__ import annotations
@@ -48,7 +48,7 @@ STEP_CAP = ("max_num_batched_tokens", "long_prefill_token_threshold")
 """The step cap's two settings, the [serving] table's own."""
 STEP_CAP_FLAGS = ("--max-num-batched-tokens", "--long-prefill-token-threshold")
 """The flags the variant passes them as."""
-README = REPO / "README.md"
+PAGE = REPO / "python/flatshare_vllm/README.md"
 spec = importlib.util.spec_from_file_location("flatshare_profile_serving", DEPLOY / "profile.py")
 profile = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(profile)
@@ -138,8 +138,8 @@ def test_the_serving_profile_renders_the_boxs_serving_files(tmp_path: Path) -> N
     assert done.returncode == 2 and "no serving profile" in done.stderr
 
 
-def test_the_readmes_quick_start_runs_the_profiles_rules_from_files_that_exist() -> None:
-    section = README.read_text().split("\n## Quick start\n", 1)[1].split("\n## ", 1)[0]
+def test_the_schedulers_page_runs_the_profiles_rules_from_files_that_exist() -> None:
+    section = PAGE.read_text().split("\n## Try it\n", 1)[1].split("\n## ", 1)[0]
     commands = [
         shlex.split(line, comments=True)
         for block in re.findall(r"^```sh\n(.*?)^```$", section, re.M | re.S)

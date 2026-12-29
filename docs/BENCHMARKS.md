@@ -1,10 +1,11 @@
 # Benchmarks
 
 Every number Flatshare publishes, by the question it answers, with the record it comes from. The [report](REPORT.md)
-argues from them, and this page is for looking one up. The records are in
+argues from those of the service, and this page is for looking one up. The records are in
 [`benchmarks/results`](../benchmarks/results/README.md), one directory a study, and `make figures` and `make tables`
-draw the figures and compute seven of the tables from them.
+draw the figures and compute eight of the tables from them.
 
+- [The talk](#the-talk)
 - [How the calls and the agents are measured](#how-the-calls-and-the-agents-are-measured)
 - [Two calls beside 24 agent sessions](#two-calls-beside-24-agent-sessions)
 - [What an operator can deploy without Flatshare](#what-an-operator-can-deploy-without-flatshare)
@@ -17,6 +18,46 @@ draw the figures and compute seven of the tables from them.
   [what happens when a part fails](#what-happens-when-a-part-fails)
 - [What things cost](#what-things-cost)
 - [What was tried and not adopted](#what-was-tried-and-not-adopted)
+
+## The talk
+
+How long you wait in a talk about a small repository, with the real voice model and the real agent. The talks are held
+in silence: macOS's voices say your lines, and nobody has to listen. The machine is a MacBook Pro with an M5 Max, in use
+by other programs meanwhile.
+
+| | Median | Longest |
+|---|---:|---:|
+| From your last word to the voice's answer | 1.1 s | 1.7 s |
+| From your last word until the agent has read it | 2.1 s | 2.7 s |
+| The same at the start of a talk | 4.2 s | 6.0 s |
+| From your first word over the voice until it is silent | 1.0 s | 1.1 s |
+
+How the voice takes single remarks, each said by two of macOS's voices in a session of its own. Mostly an agent seems to
+run the tests, and questions about its work come at seven other points too. What is for the agent is said once more over
+the voice, a second after it has begun to tell how the work is going:
+
+| | English | Chinese |
+|---|---:|---:|
+| Words for the agent, passed on | 36 of 36 | 44 of 46 |
+| The same, said over the voice | 36 of 36 | 44 of 46 |
+| Questions about the work, answered | 71 of 76 | 75 of 82 |
+| Words for nobody, left alone | 4 of 6 | 5 of 6 |
+| Letters wrong in what was passed on, as the scribe wrote it | 0.8% | 1.6% |
+| Letters wrong in what was passed on, as the voice model wrote it | 1.8% | 24.5% |
+| Answer after, median | 1.4 s | 1.3 s |
+| Passed on after, median | 2.0 s | 2.0 s |
+| Voice silent after your first word over it, median | 0.9 s | 1.0 s |
+
+"Words for nobody" are a "thanks", an "mm-hmm", and "I was talking to someone else". That last one it passed on in three
+of four cases, and an agent judges it. Of the 158 questions seven got a wrong answer, such as "No, 2 failed and 18
+passed" to "Are the tests done?" Five in Chinese went to the agent, which answers them too. "What does idempotent mean?"
+it answered itself in Chinese, all four times and wrongly. The agent learns of that and [puts it
+right](../benchmarks/results/2026-12-28-talk/README.md#before-you-have-heard-the-question).
+
+The voice model has 80 ms for each block of sound. In the ten talks it took 18 ms at the median, and 31 to 103 ms at the
+95th percentile. Its own sound never came too late.
+
+Record: [the talk](../benchmarks/results/2026-12-28-talk/README.md).
 
 ## How the calls and the agents are measured
 

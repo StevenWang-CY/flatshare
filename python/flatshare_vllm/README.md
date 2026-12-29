@@ -13,6 +13,37 @@ src/flatshare_vllm/
   pr54530/      vLLM #54530 on 0.32.0, a configuration the evaluation compares with
 ```
 
+## Try it
+
+In an environment with vLLM 0.33 or 0.32, or 0.36 with `--block-size 16` added ([why](#build-it)), from the root of this
+repository:
+
+```sh
+python python/flatshare_vllm/src/flatshare_vllm/build.py make-room ~/flatshare-scheduler
+
+PYTHONPATH=~/flatshare-scheduler vllm serve Qwen/Qwen3-4B-Instruct-2507 \
+  --max-model-len 32768 --max-num-seqs 256 --max-num-batched-tokens 256 \
+  --scheduling-policy priority --enable-prefix-caching \
+  --scheduler-cls flatshare_make_room_serve.AsyncScheduler \
+  --additional-config.make_room.max_preemptions_per_step 2 \
+  --additional-config.make_room.budget_cap true \
+  --additional-config.make_room.budget_cap_tokens 48 \
+  --additional-config.make_room.decode_hold_tokens 48 \
+  --additional-config.flatshare_queue.oldest_share 0.25
+```
+
+Send `"priority": 0` with a call's requests and `"priority": 2` with background work. To see the difference, run the
+probe against vLLM with and without the scheduler. It fills the KV cache with long requests and times a voice turn:
+
+```sh
+python python/flatshare_vllm/scripts/probe.py http://127.0.0.1:8000 kv
+```
+
+On an RTX 5060 Ti with the FP8 checkpoint, the turn's first token comes after 1.78 s on vLLM and 0.19 s with the
+scheduler, measured before the queue was added
+([record](../../benchmarks/results/2026-11-02-port-v0.33.0/README.md)). [PRODUCTION.md](../../docs/PRODUCTION.md) adds
+the gateway and the CPU tier, without which a preempted request is computed again.
+
 ## Build it
 
 ```sh

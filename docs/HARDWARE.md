@@ -1,8 +1,9 @@
 # Other hardware
 
-The two scheduling rules and the agents' queue need no knowledge of the card. Five settings do, and a sixth depends on
-your voice agent. This page says how to choose them. The [portable installation](../deploy/portable/README.md) gives the
-commands for a single machine.
+[The talk](../python/flatshare_talk/README.md) needs a Mac with Apple silicon and has nothing to set. This page is about
+the service. Its two scheduling rules and the agents' queue need no knowledge of the card. Five settings do, and a sixth
+depends on your voice agent. The [portable installation](../deploy/portable/README.md) gives the commands for a single
+machine.
 
 ## What has been measured
 
