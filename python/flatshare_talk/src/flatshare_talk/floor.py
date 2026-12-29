@@ -1,8 +1,7 @@
 """The floor: whether the agent may act now.
 
-You say "don't touch the database yet" while the agent works, and by the time the words have reached
-it, its next command has run. The floor closes that gap. From the moment you begin to speak until the
-agent has read what you said, nothing starts that could change anything:
+You say "don't touch the database yet" while the agent works, and its next command could run before
+your words reach it. The floor checks a call before it starts, and again after a click:
 
 - **While you speak**, and until your words have been handed on, a call that acts waits. One that
   only reads goes on.
@@ -11,8 +10,8 @@ agent has read what you said, nothing starts that could change anything:
 - **Words that the voice kept to itself** turn a call back as well, and the agent is told what they
   were (:mod:`.minutes`): the voice may be wrong about whom they were for.
 
-A command that already runs goes on, since it cannot be taken back. A mere "stop" ends it, and that is
-the agent's own interruption (:meth:`flatshare_talk.agent.Agent.stop`).
+A command already running can continue. A mere "stop" asks the agent to interrupt it
+(:meth:`flatshare_talk.agent.Agent.stop`).
 
 The wait has an end. A room that never falls silent holds the agent for ``longest_s`` and no more.
 """
@@ -52,6 +51,7 @@ class Floor:
         """You speak, or what you said has not been handed on yet."""
         self._unread: dict[int, float] = {}
         """The words that the agent has yet to read, and until when an action is turned back for them."""
+        self._last_sent: int | None = None
         self._changed = asyncio.Event()
 
     @property
@@ -73,6 +73,7 @@ class Floor:
 
     def sends(self, words: int) -> None:
         """Your words go to the agent. The floor no longer waits: it turns back."""
+        self._last_sent = words
         self._unread[words] = self._clock() + self.longest_s
         self._changed.set()
 
@@ -91,7 +92,13 @@ class Floor:
         your messages, as a subagent does not, waits until you have said everything (``reads``)."""
         began = self._clock()
         limit = began + self.longest_s - (wait.seconds if wait else 0.0)
-        while self.yours and not (reads and self.unread) and self._clock() < limit:
+        before = self._last_sent
+
+        def reconsider() -> bool:
+            # A receipt can beat the wake-up. This call still predates the message.
+            return reads and (before != self._last_sent or self.unread)
+
+        while self.yours and not reconsider() and self._clock() < limit:
             if on_wait is not None:
                 on_wait()
                 on_wait = None
@@ -101,4 +108,4 @@ class Floor:
                     await self._changed.wait()
         if wait:
             wait.seconds += self._clock() - began
-        return Verdict.BACK if reads and self.unread else Verdict.GO
+        return Verdict.BACK if reconsider() else Verdict.GO

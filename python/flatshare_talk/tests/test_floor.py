@@ -57,6 +57,22 @@ def test_words_for_the_agent_turn_the_waiting_call_back() -> None:
     run(scene)
 
 
+def test_a_receipt_cannot_revive_a_call_decided_before_the_message() -> None:
+    async def scene() -> None:
+        floor = Floor()
+        floor.speaks()
+        waiting = asyncio.Event()
+        call = asyncio.create_task(floor.enter(waiting.set))
+        await waiting.wait()
+        floor.sends(1)
+        floor.reads(1)  # the receipt arrives before the waiting call wakes
+        floor.settles()
+        assert await call is Verdict.BACK
+        assert await floor.enter() is Verdict.GO
+
+    run(scene)
+
+
 def test_words_sent_before_you_finish_go_first_and_the_next_call_waits_for_the_rest() -> None:
     async def scene() -> None:
         floor = Floor()
