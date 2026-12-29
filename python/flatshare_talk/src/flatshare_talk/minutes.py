@@ -67,6 +67,9 @@ class Minutes:
 
     def decided(self, calls: list[str], message: str | None) -> None:
         """A model has decided on these calls in one message."""
+        # A partial message may have already identified a call that now arrives on its own.
+        if not message and len(calls) == 1 and calls[0] in self._message:
+            return
         if decision := message or tuple(calls):
             for call in calls:
                 # A hook can arrive first. What an agent learned then dates the whole message.
@@ -76,7 +79,7 @@ class Minutes:
             self._recent.add(decision)
 
     def begins(self, call: str) -> None:
-        """The hook may be the first we hear of a call."""
+        """The stream or the hook may be the first we hear of a call."""
         if call not in self._message:
             self.decided([call], None)
 

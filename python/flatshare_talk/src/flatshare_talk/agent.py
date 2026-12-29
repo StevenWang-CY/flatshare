@@ -32,6 +32,7 @@ from claude_agent_sdk import (
     PermissionResultAllow,
     PermissionResultDeny,
     ResultMessage,
+    StreamEvent,
     SystemMessage,
     TextBlock,
     ToolPermissionContext,
@@ -210,6 +211,8 @@ class Agent:
         """It has read one, and what it writes next is the answer."""
         self._asked = Asked(journal, heard)
         self._minutes = Minutes(self._asked.note)
+        self._streams: dict[str | None, str] = {}
+        """The model message in progress for each parent tool, or None for the main agent."""
         self._aside: Said | None = None
         """The last words of yours that the voice has kept."""
         self._doubt: Doubt | None = None
@@ -665,6 +668,8 @@ class Agent:
 
     def _take(self, message: Any) -> None:
         match message:
+            case StreamEvent():
+                self._partial(message)
             case UserMessage(content=str(), uuid=str(sent)):
                 self._reads(sent)
             case UserMessage(content=[*blocks]):
@@ -689,6 +694,7 @@ class Agent:
                     self._shown = True
                     self._says(text)
             case ResultMessage():
+                self._streams.pop(None, None)
                 self._ends(message)
             case SystemMessage(subtype="init", data={"model": model, "session_id": session}):
                 if (model, session) != (self.model, self.session):
@@ -709,6 +715,25 @@ class Agent:
                     for id, call in list(self._open.items()):
                         if ended & {id, self._behind.get(id, call.step["by"])}:
                             self._end(id, ok=ok)
+
+    def _partial(self, stream: StreamEvent) -> None:
+        """Date a decision as soon as it can be identified. Only a hook starts a step."""
+        parent = stream.parent_tool_use_id
+        match stream.event:
+            case {"type": "message_start", "message": {"id": str(message)}} if message:
+                self._streams[parent] = message
+                self._minutes.decided([], message)
+            case {"type": "message_start" | "message_stop"}:
+                self._streams.pop(parent, None)
+            case {
+                "type": "content_block_start",
+                "content_block": {"type": "tool_use", "id": str(call)},
+            } if call:
+                if message := self._streams.get(parent):
+                    self._minutes.decided([call], message)
+                    self._withdraw_obsolete()
+                else:
+                    self._minutes.begins(call)
 
     def _reads(self, sent: str) -> None:
         """The agent has read this message of yours."""

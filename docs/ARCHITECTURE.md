@@ -111,6 +111,8 @@ that did arrive. A permission check is the place to control whether a tool may r
 
 The [minutes](../python/flatshare_talk/src/flatshare_talk/minutes.py) remember which actions the
 agent had already decided on when a message went out. A receipt cannot make an old decision current.
+The talk records message and tool IDs as soon as they appear in the stream. A tool can be
+withdrawn even while its arguments are arriving. Only its hook can start a step.
 Calls with the same model message ID share that decision even if they arrive separately. Without
 that ID the talk can group only calls it sees together. A tool hook alone identifies its own call.
 If the model message arrives after the hook, the rest of its actions inherit any withdrawal.

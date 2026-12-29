@@ -492,6 +492,78 @@ def test_a_late_permission_request_does_not_show_an_obsolete_command(tmp_path: P
     play(tmp_path, act, local=True)
 
 
+@pytest.mark.parametrize("first", ["message", "tool", "anonymous tool", "tool without reply"])
+def test_a_streamed_decision_predates_an_instruction_even_before_the_hook(
+    tmp_path: Path, first: str
+) -> None:
+    async def act(s: Scene) -> None:
+        await s.works("Run the migration.")
+        if first == "message":
+            event = {"type": "message_start", "message": {"id": "m1"}}
+        else:
+            event = {
+                "type": "content_block_start",
+                "content_block": {"type": "tool_use", "id": "a", "name": "Bash", "input": {}},
+            }
+        s.claude.emit(
+            {"type": "stream_event", "uuid": "u", "session_id": "session-1", "event": event}
+        )
+        s.claude.says("Let me check.")
+        await until(lambda: s.noted("agent.say"))
+        assert not s.agent._open and not s.noted("step.start", "agent.needs")
+        await s.works("Leave the database alone.")
+        if first == "tool without reply":
+            old = await s.claude.before("a", "Bash", command="make migrate")
+        else:
+            message = None if first == "anonymous tool" else "m1"
+            old = await s.claude.makes(message, "a", "Bash", command="make migrate")
+        assert old.get("permissionDecision") == "deny"
+        assert not s.noted("agent.needs")
+        assert await s.claude.makes("m2", "b", "Bash", command="make test") == {}
+        fresh = asyncio.create_task(s.claude.permit("b", "Bash", command="make test"))
+        await until(lambda: "b" in s.agent._needs)
+        s.agent.clicked("b", True)
+        assert (await fresh)["behavior"] == "allow"
+
+    play(tmp_path, act, local=True)
+
+
+def test_streamed_calls_share_only_their_own_model_message(tmp_path: Path) -> None:
+    async def act(s: Scene) -> None:
+        def stream(event: dict[str, Any], parent: str | None = None) -> None:
+            s.agent._take(module.StreamEvent("u", "session-1", event, parent))
+
+        def tool(id: str, parent: str | None = None) -> None:
+            stream(
+                {"type": "content_block_start", "content_block": {"type": "tool_use", "id": id}},
+                parent,
+            )
+
+        await s.works("Commit and push.")
+        stream({"type": "message_start", "message": {"id": "m1"}})
+        tool("a")
+        assert await s.claude.makes(None, "a", "Read", file_path="README.md") == {}
+        await s.overhears(PUSH)
+        assert PUSH in (await s.claude.after("a", {}))["additionalContext"]
+        stream({"type": "message_start", "message": {"id": "m2"}}, "parent")
+        tool("b")
+        tool("sub", "parent")
+        assert s.agent._minutes.older("", "b")
+        assert not s.agent._minutes.older("", "sub")
+        denied = await s.claude.before("b", "Bash", command="git push")
+        assert denied["permissionDecision"] == "deny"
+
+        stream({"type": "message_stop"})
+        tool("c")
+        assert await s.claude.before("c", "Bash", command="git status") == {}
+        stream({"type": "message_start", "message": {"id": "m1"}})
+        stream({"type": "message_start", "message": {}})
+        tool("d")
+        assert await s.claude.before("d", "Bash", command="git diff") == {}
+
+    play(tmp_path, act)
+
+
 @pytest.mark.parametrize("message", ["first", None])
 def test_a_late_message_cannot_revive_an_action_or_leave_its_sibling_on_the_page(
     tmp_path: Path, message: str | None
