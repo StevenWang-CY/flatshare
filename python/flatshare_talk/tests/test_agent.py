@@ -1062,6 +1062,9 @@ def test_what_your_settings_leave_open_is_asked_of_you(tmp_path: Path, allowed: 
         ("Bash", {"command": "echo " + "x" * 2100 + " && echo final"}),
         ("Edit", {"file_path": "note", "old_string": "a", "new_string": "a\nfinal"}),
         ("Write", {"file_path": "note", "content": "final"}),
+        ("Read", {"file_path": "note", "pages": "2-3"}),
+        ("Grep", {"pattern": "token", "path": "../final", "glob": "*.py"}),
+        ("Glob", {"pattern": "*.py", "path": "../final"}),
     ],
 )
 def test_the_local_page_can_show_the_whole_proposal_only_while_it_waits(

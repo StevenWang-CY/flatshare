@@ -394,11 +394,11 @@ class Agent:
             request.click.set_result(allowed)
 
     def preview(self, id: str) -> str:
-        """The whole command or proposed change for the page, without copying it to the journal."""
+        """Show the command or full tool inputs on the page while a decision is pending."""
         if request := self._needs.get(id):
             if request.tool == "Bash":
                 return request.given.get("command", "")
-            if request.tool in ("Edit", "Write"):
+            if self._local or request.tool in ("Edit", "Write"):
                 return json.dumps(request.given, ensure_ascii=False, indent=2)
         return ""
 

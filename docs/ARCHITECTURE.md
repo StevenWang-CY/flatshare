@@ -159,8 +159,9 @@ talk makes that folder explicit before passing the rules inline, so `Read(/notes
 same files. It adds `ask` for Bash, Edit and Write. Claude Code applies these alongside the
 local profile and project rules. A deny still wins. Grants and hooks from the ordinary profile stay there.
 When a request is pending, the agent holds the proposed inputs with
-the decision. The page can show the full command or change, even after reconnecting. The journal keeps its
-usual short detail. When the request ends, the preview goes away. If speech still holds the approved
+the decision. The page shows the full command or tool arguments, including the scope of a local search,
+even after reconnecting. The journal keeps its usual short detail. When the request ends, the preview
+goes away. If speech still holds the approved
 call, the page and the desk show it waiting until the floor admits it or turns it back.
 An unattended rehearsal has its own tool permissions and no page.
 

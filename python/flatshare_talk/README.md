@@ -63,8 +63,9 @@ more memory together. The [record](../../benchmarks/results/2026-12-29-local/REA
 
 - The local agent has Bash, Read, Edit, Write, Glob and Grep. For an interactive local talk, Flatshare adds
   Claude Code `ask` rules for Bash, Edit and Write. Expect a click even to start a test command. Read the
-  whole command or change in the scrollable card. Decline anything you would not run yourself. Use an
-  isolated environment for untrusted work. Running commands and project hooks can act without another click.
+  whole command or change in the scrollable card. If a read or search needs your permission, the card
+  shows its arguments, including any path the agent specified. Decline anything you would not run yourself.
+  Use an isolated environment for untrusted work. Running commands and project hooks can act without another click.
 - At startup an interactive local talk reads `permissions.ask` and `permissions.deny` from your ordinary
   Claude Code profile's `settings.json`. Invalid JSON or malformed rule lists stop startup. Other user
   settings, including grants and hooks, stay in that profile. Local and project rules still apply.
@@ -97,7 +98,7 @@ more memory together. The [record](../../benchmarks/results/2026-12-29-local/REA
 | Ask how it is going | The voice answers from what the agent is doing now: the step, how long it has run, the tests that have passed and failed |
 | Ask anything else | It asks the agent, and tells you the answer |
 | Rule something out, or change your mind | A new action waits up to 20 seconds while you speak. The [floor](../../docs/ARCHITECTURE.md#the-floor) can turn it back for up to 20 seconds after a message goes out. Running commands continue |
-| Say "stop" | What runs is ended, in the background too, and the agent asks what next. "Stop the tests" ends the tests alone: the agent sees to that |
+| Say "stop" | The talk interrupts the agent and asks Claude Code to stop its background tasks. "Stop the tests" goes to the agent as a request. Check that it actually stops them |
 | Answer the agent | When it ends with a question, the voice asks you that, and then even a mere "yes" goes to the agent |
 | Speak over the voice | It lowers its voice, then falls silent if you interrupt. While the agent works or waits for you, a mere "mm-hmm" lets it go on. After the work is over, that can start a new turn |
 | Say nothing | It does too, until the agent has finished, asks you something or needs a permission. You give that on the page, by a click |
