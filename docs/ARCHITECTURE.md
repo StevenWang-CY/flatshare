@@ -152,7 +152,9 @@ The [floor](#the-floor) still decides whether a tool may start. It works even wh
 The scheduler decides when to read a prompt. It cannot stop a shell command or take one back.
 
 An interactive local talk carries over the ordinary profile's `permissions.ask` and `permissions.deny`
-from `settings.json`. It adds `ask` for Bash, Edit and Write. Claude Code applies these alongside the
+from `settings.json`. For Read and Edit, a single leading slash refers to the folder of that file. The
+talk makes that folder explicit before passing the rules inline, so `Read(/notes/**)` still covers the
+same files. It adds `ask` for Bash, Edit and Write. Claude Code applies these alongside the
 local profile and project rules. A deny still wins. Grants and hooks from the ordinary profile stay there.
 When a request is pending, the agent holds the proposed inputs with
 the decision. The page can show the full command or change, even after reconnecting. The journal keeps its

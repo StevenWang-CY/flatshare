@@ -312,6 +312,24 @@ def test_the_local_page_and_resume_command_use_the_same_agent(
     asyncio.run(whole())
 
 
+def test_settings_relative_rules_keep_their_original_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    ordinary = tmp_path / "user [1] (test)*"
+    ordinary.mkdir()
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", f"../{ordinary.name}")
+    same = ["Read(./notes/**)", "Read(//tmp/**)", "Edit(~/.cache/*)", "Bash(/bin/echo *)"]
+    rules = {"deny": ["Read(/notes/**)", *same], "ask": ["Edit(/notes/*.md)"]}
+    (ordinary / "settings.json").write_text(json.dumps({"permissions": rules}))
+
+    permissions = json.loads(cli.local_settings(repo))["permissions"]
+    root = f"/{tmp_path.resolve()}" + r"/user [[]1] \(test\)\\*"
+    assert permissions["deny"] == [f"Read({root}/notes/**)", *same]
+    assert permissions["ask"] == [*cli.ACTIONS, f"Edit({root}/notes/*.md)"]
+
+
 @pytest.mark.parametrize(
     "contents",
     [

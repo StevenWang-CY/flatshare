@@ -215,6 +215,16 @@ ALIKE: dict[str, Any] = {
 of it is kept among your sessions."""
 
 
+def _inline_rule(rule: str, folder: Path) -> str:
+    """In a file, Read(/a) starts at its folder. In inline settings that folder is lost."""
+    if not re.match(r"(Read|Edit)\(/(?!/)", rule):
+        return rule
+    # // is absolute. Quote the folder for the glob, then for Tool(...), leaving the glob alone.
+    quote = str.maketrans({"[": "[[]", "*": r"\\*", "\\": r"\\\\", "(": r"\(", ")": r"\)"})
+    root = str(folder.resolve()).rstrip("/").translate(quote)
+    return rule.replace("(", f"(/{root}", 1)
+
+
 def local_settings(repo: Path) -> str:
     """Keep restrictions across the profile change, without importing grants or hooks."""
     path = ordinary_profile(repo) / "settings.json"
@@ -227,7 +237,9 @@ def local_settings(repo: Path) -> str:
             if not isinstance(entries, list) or not all(isinstance(e, str) for e in entries):
                 raise ValueError
             if entries:
-                rules.setdefault(key, []).extend(entries)
+                rules.setdefault(key, []).extend(
+                    _inline_rule(rule, path.parent) for rule in entries
+                )
     except FileNotFoundError:
         pass  # No user settings yet.
     except (ValueError, AttributeError) as error:
