@@ -10,6 +10,7 @@ or with a tool result. Either way the remaining actions of the old message must 
 
 from __future__ import annotations
 
+from collections import defaultdict
 from collections.abc import Callable
 from typing import NamedTuple
 
@@ -43,8 +44,8 @@ class Minutes:
         """The model's message that each call is in."""
         self._recent: set[Decision] = set()
         """Model messages seen since your last direct message."""
-        self._older: set[tuple[str, Decision]] = set()
-        """Which agent's decisions predate something it was told."""
+        self._older: defaultdict[Decision, set[str]] = defaultdict(set)
+        """For each decision, the agents told something since it was made."""
         self.until = 0.0
         """When you had said the last word of it all."""
 
@@ -52,7 +53,8 @@ class Minutes:
         """You have told the agent this."""
         self._keep(Entry(said))
         # A waiting hook can be withdrawn before it wakes. The decision still predates your words.
-        self._older.update(("", message) for message in self._recent)
+        for message in self._recent:
+            self._older[message].add("")
         self._recent.clear()
 
     def aside(self, said: Said, answer: str) -> None:
@@ -66,7 +68,11 @@ class Minutes:
     def decided(self, calls: list[str], message: str | None) -> None:
         """A model has decided on these calls in one message."""
         if decision := message or tuple(calls):
-            self._message.update(dict.fromkeys(calls, decision))
+            for call in calls:
+                # A hook can arrive first. What an agent learned then dates the whole message.
+                if previous := self._message.get(call):
+                    self._older[decision].update(self._older[previous])
+                self._message[call] = decision
             self._recent.add(decision)
 
     def begins(self, call: str) -> None:
@@ -97,8 +103,9 @@ class Minutes:
     def told(self, agent: str, call: str) -> None:
         """``agent`` is told something at this call."""
         if message := self._message.get(call):
-            self._older.add((agent, message))
+            self._older[message].add(agent)
 
     def older(self, agent: str, call: str) -> bool:
         """``agent`` has decided on ``call`` before it could read what it was told last."""
-        return (agent, self._message.get(call, "")) in self._older
+        message = self._message.get(call)
+        return message is not None and agent in self._older.get(message, ())

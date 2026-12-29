@@ -299,10 +299,7 @@ class Agent:
         self._minutes.words(said)
         self._words[message] = words = self._sends(said, by)
         self._floor.sends(words)
-        # The CLI may leave a request open after it has read the new instruction.
-        for id, request in self._needs.items():
-            if not request.click.done() and self._obsolete(id):
-                request.click.set_result(False)
+        self._withdraw_obsolete()
         note = self._asked.note(said, typed=by == "key")
         meant = [f"{said.text}\n({note} {AGAIN})" if note else said.text]
         if aside:
@@ -492,18 +489,32 @@ class Agent:
         """The same message can have calls still to come and others already awaiting a click."""
         if verdict is Verdict.BACK:
             self._minutes.told(agent, id)
+            self._withdraw_obsolete()
             return TURNED_BACK
         if self._obsolete(id):
             return TURNED_BACK
         if clicked is not None and self._minutes.until <= clicked:
             return ""
-        news = self._minutes.news(agent, id)
+        news = self._news_at(agent, id)
         return RECONSIDER.format(said=news) if news else ""
+
+    def _news_at(self, agent: str, id: str) -> str:
+        """News at one call can make another action on the page obsolete."""
+        news = self._minutes.news(agent, id)
+        if news:
+            self._withdraw_obsolete()
+        return news
 
     def _obsolete(self, id: str) -> bool:
         """An older action cannot run, even if permission is still to come."""
         call = self._open.get(id)
         return call is not None and call.step["acts"] and self._minutes.older(call.step["by"], id)
+
+    def _withdraw_obsolete(self) -> None:
+        """The CLI can leave a request open even after it reads the new instruction."""
+        for id, request in self._needs.items():
+            if not request.click.done() and self._obsolete(id):
+                request.click.set_result(False)
 
     async def _starts(self, start: Any, *_: Any) -> dict[str, Any]:
         """A subagent starts. What you said while its task was written is not in the task."""
@@ -530,9 +541,7 @@ class Agent:
         else:
             came = result if isinstance(result, dict) else {"stdout": call.get("error")}
             self._end(id, ok=call["hook_event_name"] == "PostToolUse", came=came)
-        return self._tells(
-            call["hook_event_name"], self._minutes.news(call.get("agent_id") or "", id)
-        )
+        return self._tells(call["hook_event_name"], self._news_at(call.get("agent_id") or "", id))
 
     def _end(self, id: str, *, ok: bool | None, came: dict[str, Any] | None = None) -> None:
         """A call has ended: well or not, or not at all, as somebody has cut it short. ``came`` is what
@@ -582,6 +591,8 @@ class Agent:
             if not allowed:
                 self._back(id)
                 return PermissionResultDeny(message="The user does not allow this.")
+            if call and not call.step["acts"] and call.step["tool"] == tool:
+                return PermissionResultAllow()
             return await self._approved(id, agent, call)
 
     async def _ask(self, id: str, tool: str, given: dict[str, Any]) -> bool:
@@ -663,6 +674,8 @@ class Agent:
             case AssistantMessage(content=blocks, message_id=id):
                 calls = [block.id for block in blocks if isinstance(block, ToolUseBlock)]
                 self._minutes.decided(calls, id)
+                if calls:  # only now may we know two pending actions belong together
+                    self._withdraw_obsolete()
                 if message.parent_tool_use_id:  # a subagent's
                     return
                 # A turn of its own accord too, when a command in the background has ended.

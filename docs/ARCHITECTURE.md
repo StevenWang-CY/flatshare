@@ -89,8 +89,9 @@ speaks for it. The scribe is Qwen3-ASR with 0.6 billion, and takes a tenth of a 
 ### The floor
 
 The floor lets [known read tools](../python/flatshare_talk/src/flatshare_talk/agent.py) such as `Read`, `Glob` and
-`Grep` through at once. Every other tool counts as an action. That includes edits, MCP tools, launching a subagent
-and every shell command, even `cat`.
+`Grep` through at once. A read step can still need your permission. Once you approve it, speech does
+not hold it up. Every other tool counts as an action. That includes edits, MCP tools, launching a
+subagent and every shell command, even `cat`.
 
 | When | What happens to an action |
 |---|---|
@@ -112,6 +113,9 @@ The [minutes](../python/flatshare_talk/src/flatshare_talk/minutes.py) remember w
 agent had already decided on when a message went out. A receipt cannot make an old decision current.
 Calls with the same model message ID share that decision even if they arrive separately. Without
 that ID the talk can group only calls it sees together. A tool hook alone identifies its own call.
+If the model message arrives after the hook, the rest of its actions inherit any withdrawal.
+The page also clears a pending action if the agent learns what you said through another call
+in the same message.
 
 ### Local inference
 

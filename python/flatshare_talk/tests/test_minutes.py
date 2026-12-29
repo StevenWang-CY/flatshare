@@ -99,6 +99,25 @@ def test_a_long_talk_is_not_told_whole() -> None:
     assert len(told) == LINES_TOLD and told[-1] == f"User: Number {LINES_TOLD + 4}."
 
 
+def test_a_late_message_keeps_what_each_agent_learned_at_its_hooks() -> None:
+    for message in ("first", None):
+        minutes = Minutes()
+        minutes.begins("a")
+        minutes.words(words("Wait."))
+        minutes.begins("b")
+        minutes.told("sub-1", "b")
+        assert not minutes.older("", "b") and not minutes.older("sub-1", "a")
+        minutes.decided(["a", "b"], message)
+        minutes.decided(["c"], "second")
+        for agent in ("", "sub-1"):
+            assert minutes.older(agent, "a") and minutes.older(agent, "b")
+            assert not minutes.older(agent, "c")
+        assert not minutes.older("sub-2", "a") and not minutes.older("sub-2", "b")
+        if message:
+            minutes.decided(["d"], message)
+            assert minutes.older("", "d") and minutes.older("sub-1", "d")
+
+
 def test_the_minutes_say_until_when_you_have_spoken() -> None:
     minutes = Minutes()
     minutes.words(words("Push it.", 4.0))

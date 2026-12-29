@@ -492,6 +492,88 @@ def test_a_late_permission_request_does_not_show_an_obsolete_command(tmp_path: P
     play(tmp_path, act, local=True)
 
 
+@pytest.mark.parametrize("message", ["first", None])
+def test_a_late_message_cannot_revive_an_action_or_leave_its_sibling_on_the_page(
+    tmp_path: Path, message: str | None
+) -> None:
+    async def act(s: Scene) -> None:
+        await s.works("Commit and push.")
+        assert await s.claude.before("a", "Bash", command="git commit") == {}
+        await s.works(PUSH)
+        assert await s.claude.before("b", "Bash", command="git push") == {}
+        sibling = asyncio.create_task(s.claude.permit("b", "Bash", command="git push"))
+        await until(lambda: "b" in s.agent._needs)
+
+        # The control requests got ahead of the model message in the SDK.
+        calls = [
+            {"type": "tool_use", "id": id, "name": "Bash", "input": {"command": command}}
+            for id, command in (("a", "git commit"), ("b", "git push"))
+        ]
+        reply = {"model": "claude-test", "content": calls}
+        if message:
+            reply["id"] = message
+        s.claude.emit({"type": "assistant", "message": reply, "parent_tool_use_id": None})
+        s.claude.says("I proposed both together.")
+        await until(lambda: s.noted("agent.say"))
+        late = asyncio.create_task(s.claude.permit("a", "Bash", command="git commit"))
+        await until(lambda: late.done() or "a" in s.agent._needs)
+        s.agent.clicked("a", True)
+        decision = await late
+        assert decision["behavior"] == "deny" and decision["message"] == module.TURNED_BACK
+        await until(sibling.done, within=1)
+        assert (await sibling)["message"] == module.TURNED_BACK
+        assert [e["id"] for e in s.noted("agent.needs")] == ["b"]
+        assert not s.agent._needs and not s.agent._open
+
+    play(tmp_path, act, local=True)
+
+
+@pytest.mark.parametrize("how", ["result", "proposal"])
+def test_news_at_a_tool_closes_the_other_actions_of_its_message(tmp_path: Path, how: str) -> None:
+    async def act(s: Scene) -> None:
+        await s.works("Commit and push.")
+        assert await s.claude.makes("m", "a", "Bash", command="git push") == {}
+        pending = asyncio.create_task(s.claude.permit("a", "Bash", command="git push"))
+        await until(lambda: "a" in s.agent._needs)
+        if how == "result":
+            assert await s.claude.makes("m", "b", "Read", file_path="README.md") == {}
+        await s.overhears(PUSH)
+        if how == "result":
+            assert PUSH in (await s.claude.after("b", {}))["additionalContext"]
+        else:
+            response = await s.claude.makes("m", "b", "Bash", command="git commit")
+            assert PUSH in response["permissionDecisionReason"]
+        await until(pending.done, within=1)
+        assert (await pending)["message"] == module.TURNED_BACK
+        assert not s.agent._needs
+
+    play(tmp_path, act)
+
+
+@pytest.mark.parametrize("local", [True, False])
+@pytest.mark.parametrize("decision", ["allow", "deny", "withdraw"])
+def test_an_approved_read_can_continue_while_you_give_an_instruction(
+    tmp_path: Path, local: bool, decision: str
+) -> None:
+    async def act(s: Scene) -> None:
+        await s.works("Read the instructions.")
+        assert await s.claude.before("r", "Read", file_path="README.md") == {}
+        read = asyncio.create_task(s.claude.permit("r", "Read", file_path="README.md"))
+        await until(lambda: "r" in s.agent._needs)
+        s.floor.speaks()
+        s.agent.clicked("r", decision != "deny")
+        if decision == "withdraw":
+            s.agent._end_all(["r"])
+        await until(lambda: s.noted("you.click"))
+        await s.works(PUSH)
+        s.floor.settles()
+        assert (await read)["behavior"] == ("allow" if decision == "allow" else "deny")
+        assert not s.noted("step.wait")
+        assert bool(s.noted("step.back")) == (decision != "allow")
+
+    play(tmp_path, act, local=local)
+
+
 def test_a_subagent_learns_what_was_said_by_itself(tmp_path: Path) -> None:
     async def act(s: Scene) -> None:
         async def calls(message: str, id: str, command: str) -> dict[str, Any]:
