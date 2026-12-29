@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import http.client
 import json
 import random
 import sys
 import time
 from pathlib import Path
-from urllib.parse import urlsplit
+
+from gateway import Gateway
 
 from flatshare_talk.node import Node
 from flatshare_talk.rehearse import Rehearsal
@@ -56,12 +56,12 @@ LINES = [
 ]
 
 
-def prompt(settings: dict[str, str], phase: int, index: int, phase_start: float) -> dict:
+def prompt(gateway: Gateway, phase: int, index: int, phase_start: float) -> dict:
     """An interactive request with a fresh first block and a fixed amount of work."""
     rng = random.Random(index)
     text = f"Sample {phase}. " + " ".join(rng.choice(WORDS) for _ in range(9000))
     body = {
-        "model": settings["ANTHROPIC_MODEL"],
+        "model": gateway.model,
         "messages": [{"role": "user", "content": text}],
         "max_tokens": 64,
         "temperature": 0,
@@ -69,47 +69,28 @@ def prompt(settings: dict[str, str], phase: int, index: int, phase_start: float)
         "stream": True,
         "stream_options": {"include_usage": True},
     }
-    headers = {
-        "Authorization": "Bearer " + settings["ANTHROPIC_AUTH_TOKEN"],
-        **dict(line.split(": ", 1) for line in settings["ANTHROPIC_CUSTOM_HEADERS"].splitlines()),
-        "Content-Type": "application/json",
-    }
-    address = urlsplit(settings["ANTHROPIC_BASE_URL"])
-    client = http.client.HTTPConnection(address.netloc, timeout=120)
     payload = json.dumps(body)
-    try:
-        begin = time.monotonic()
-        client.request("POST", address.path + "/v1/chat/completions", payload, headers)
-        response = client.getresponse()
-        if response.status != 200:
-            raise RuntimeError(f"Load failed with HTTP {response.status}")
-        first, usage = None, {}
-        for raw in response:
-            if not raw.startswith(b"data: {"):
-                continue
-            chunk = json.loads(raw[6:])
-            usage = chunk.get("usage") or usage
-            for choice in chunk["choices"]:
-                if any(
-                    choice["delta"].get(k) for k in ("content", "reasoning", "reasoning_content")
-                ):
-                    first = first or time.monotonic()
-        if first is None or usage.get("completion_tokens") != 64:
-            raise RuntimeError(f"Incomplete request: {usage}")
-        return {
-            "at_s": round(begin - phase_start, 3),
-            "first_s": round(first - begin, 3),
-            "total_s": round(time.monotonic() - begin, 3),
-            "tokens": usage["prompt_tokens"],
-            "cached": (usage.get("prompt_tokens_details") or {}).get("cached_tokens"),
-        }
-    finally:
-        client.close()
+    first, usage = None, {}
+    begin = time.monotonic()
+    for chunk in gateway.stream("/v1/chat/completions", payload):
+        usage = chunk.get("usage") or usage
+        for choice in chunk["choices"]:
+            if any(choice["delta"].get(k) for k in ("content", "reasoning", "reasoning_content")):
+                first = first or time.monotonic()
+    if first is None or usage.get("completion_tokens") != 64:
+        raise RuntimeError(f"Incomplete request: {usage}")
+    return {
+        "at_s": round(begin - phase_start, 3),
+        "first_s": round(first - begin, 3),
+        "total_s": round(time.monotonic() - begin, 3),
+        "tokens": usage["prompt_tokens"],
+        "cached": (usage.get("prompt_tokens_details") or {}).get("cached_tokens"),
+    }
 
 
 async def phase(
     node: Node,
-    settings: dict[str, str],
+    gateway: Gateway,
     voice: VoiceProcess,
     out: Path,
     index: int,
@@ -167,7 +148,7 @@ async def phase(
 
     async def load() -> None:
         while not stop.is_set() and mode != "idle":
-            reply = await asyncio.to_thread(prompt, settings, index, len(replies), begin)
+            reply = await asyncio.to_thread(prompt, gateway, index, len(replies), begin)
             replies.append(reply)
 
     await exam.line.start()
@@ -209,9 +190,9 @@ async def main() -> None:
     voice = VoiceProcess("ryan", "en", opts.out / "voice.log")
     try:
         await node.start()
-        settings = node.asks()
+        gateway = Gateway(node.asks())
         for index, mode in enumerate(opts.modes):
-            await phase(node, settings, voice, opts.out, index, mode, opts.quick)
+            await phase(node, gateway, voice, opts.out, index, mode, opts.quick)
     finally:
         voice.stop()
         node.stop()

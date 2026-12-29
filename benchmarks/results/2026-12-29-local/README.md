@@ -367,8 +367,10 @@ At start gives the time to first content for the first request of each phase. He
 encoding the request body as JSON. The earlier `at_s` timestamp marks dispatch to a worker thread. The
 50 ms check in `tables.py` bounds that dispatch. Thread scheduling and prompt preparation came after it.
 The reproduction script now encodes the body first, then records `at_s` and starts the content timer
-with the same timestamp immediately before the HTTP call. The remaining columns
-include every prompt, even one that started as the voice finished. Later ms/token divides the interval from
+with the same timestamp immediately before the HTTP call. Both drivers now [check the connection](gateway.py)
+before sending a request. New first-content timings include the time to confirm that the gateway accepted
+the connection. The recorded runs predate this check. The remaining columns include every prompt, even
+one that started as the voice finished. Later ms/token divides the interval from
 first content through stream completion by 63. These runs isolate scheduling. They do not measure how well an
 agent works.
 
@@ -455,6 +457,7 @@ single token in reply to a greeting. For a stream without a content delta, the t
 Warm uses the same prefix for the real request. Combined includes the entire pre-read and the wait to first
 content of the real request, paired within a trial. The original driver read its connection settings
 before timing any request. The replay script also checks the session directories once before timing.
+It includes the [connection check](gateway.py) in each request, including both requests of a warm pair.
 
 Limiting the tool set cut the direct prompt from 11,980 to 5,220 tokens. Time to first content fell from
 9.59 to 3.76 s in one order and from 8.90 to 3.67 s in the other. We kept the six tools. The agent's

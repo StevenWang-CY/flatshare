@@ -9,14 +9,13 @@ from __future__ import annotations
 import argparse
 import asyncio
 import copy
-import http.client
 import json
 import threading
 import time
-from collections.abc import Iterator
 from itertools import pairwise
 from pathlib import Path
-from urllib.parse import urlsplit
+
+from gateway import Gateway
 
 from flatshare_talk.node import Node
 
@@ -28,34 +27,11 @@ def record(out: Path, name: str, **fields) -> None:
         print(line, file=file)
 
 
-def stream(settings: dict[str, str], path: str, body: dict) -> Iterator[dict]:
-    headers = {
-        "Authorization": "Bearer " + settings["ANTHROPIC_AUTH_TOKEN"],
-        **dict(line.split(": ", 1) for line in settings["ANTHROPIC_CUSTOM_HEADERS"].splitlines()),
-        "Content-Type": "application/json",
-    }
-    address = urlsplit(settings["ANTHROPIC_BASE_URL"])
-    client = http.client.HTTPConnection(address.netloc, timeout=120)
-    try:
-        client.request("POST", address.path + path, json.dumps(body), headers)
-        response = client.getresponse()
-        if response.status != 200:
-            raise RuntimeError(f"Request failed with HTTP {response.status}")
-        for line in response:
-            if line.startswith(b"data: {"):
-                event = json.loads(line[6:])
-                if "error" in event:
-                    raise RuntimeError("The engine ended the stream with an error")
-                yield event
-    finally:
-        client.close()
-
-
-def first(settings: dict[str, str], out: Path, case: str, step: str, body: dict) -> None:
+def first(gateway: Gateway, out: Path, case: str, step: str, body: dict) -> None:
     content = started = None
     usage = {}
     begin = time.monotonic()
-    for event in stream(settings, "/v1/messages?beta=true", body):
+    for event in gateway.stream("/v1/messages?beta=true", json.dumps(body)):
         started = started or time.monotonic()
         if event["type"] == "content_block_delta":
             content = content or time.monotonic()
@@ -75,13 +51,13 @@ def first(settings: dict[str, str], out: Path, case: str, step: str, body: dict)
     )
 
 
-def prompts(settings: dict[str, str], out: Path, bodies: dict[str, Path], reverse: bool) -> None:
+def prompts(gateway: Gateway, out: Path, bodies: dict[str, Path], reverse: bool) -> None:
     cases = ["all", "six", "six", "all"] * 2
     for index, case in enumerate(cases):
         if reverse:
             case = "six" if case == "all" else "all"
         body = json.loads(bodies[case].read_text())
-        body.update(model=settings["ANTHROPIC_MODEL"], max_tokens=16)
+        body.update(model=gateway.model, max_tokens=16)
         # Change an early tool description between trials, keeping it fixed within a warm pair.
         tool = body["tools"][0]
         tool["description"] = f"Trial {index}. " + tool.get("description", "")
@@ -89,14 +65,14 @@ def prompts(settings: dict[str, str], out: Path, bodies: dict[str, Path], revers
         direct["tools"][0]["description"] = "Blind. " + tool["description"]
         before = {**body, "messages": [{"role": "user", "content": "Hello."}], "max_tokens": 1}
         if index % 2 == 0:
-            first(settings, out, case, "direct", direct)
-        first(settings, out, case, "cold", before)
-        first(settings, out, case, "warm", body)
+            first(gateway, out, case, "direct", direct)
+        first(gateway, out, case, "cold", before)
+        first(gateway, out, case, "warm", body)
         if index % 2:
-            first(settings, out, case, "direct", direct)
+            first(gateway, out, case, "direct", direct)
 
 
-def decoding(node: Node, settings: dict[str, str], out: Path, reverse: bool) -> None:
+def decoding(node: Node, gateway: Gateway, out: Path, reverse: bool) -> None:
     """Count token IDs arriving on the same stream in alternating five-second windows."""
     arrivals = []
     done = threading.Event()
@@ -111,7 +87,7 @@ def decoding(node: Node, settings: dict[str, str], out: Path, reverse: bool) -> 
             "stream": True,
             "return_token_ids": True,
         }
-        for event in stream(settings, "/v1/completions", body):
+        for event in gateway.stream("/v1/completions", json.dumps(body)):
             if done.is_set():
                 break
             for choice in event.get("choices", []):
@@ -168,15 +144,15 @@ async def main() -> None:
     try:
         await node.start()
         # Check session directories once, outside both request timers.
-        settings = node.asks()
+        gateway = Gateway(node.asks())
         if args.prompts:
             prompts(
-                settings,
+                gateway,
                 args.out,
                 dict(zip(("all", "six"), args.prompts, strict=True)),
                 args.reverse,
             )
-        decoding(node, settings, args.out, args.reverse)
+        decoding(node, gateway, args.out, args.reverse)
     finally:
         node.stop()
 
