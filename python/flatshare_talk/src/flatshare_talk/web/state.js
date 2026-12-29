@@ -82,7 +82,10 @@ export function take(s, e) {
     case 'agent.say': works(s); writes(s, e); break
     case 'agent.settle': s.question = ''; break
     case 'agent.needs': s.needs.push(e); break
-    case 'you.click': s.needs = s.needs.filter(need => need.id !== e.id); break
+    case 'you.click':
+      s.needs = s.needs.filter(need => need.id !== e.id)
+      if (step && e.allowed) step.from = t
+      break
     case 'agent.done':
       writes(s, e)
       s.busy = e.more

@@ -37,6 +37,17 @@ test('a call that was turned back never ran', () => {
   assert.deepEqual([s.steps[0].state, s.spans[0].state, s.spans[0].to], ['back', 'back', 1.2])
 })
 
+test('the running time excludes the wait for permission and any speech after the click', () => {
+  const s = after(
+    [1, 'step.start', step('a', 'Run tests')],
+    [2, 'agent.needs', { id: 'a', title: 'Run tests', detail: 'make test' }],
+    [42, 'you.click', { id: 'a', allowed: true }])
+  assert.equal(s.steps[0].from, 42)
+  take(s, { t: 42, event: 'step.wait', id: 'a' })
+  take(s, { t: 50, event: 'step.start', ...step('a', 'Run tests') })
+  assert.equal(s.steps[0].from, 50)
+})
+
 test('each line stands where it began', () => {
   const s = after(
     [2, 'you.text', { turn: 1, since: 1, text: 'Run the test' }],
