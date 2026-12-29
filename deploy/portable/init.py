@@ -8,13 +8,17 @@ import tempfile
 from pathlib import Path
 
 
-def initialize(directory: Path, port: int) -> None:
+def initialize(directory: Path, port: int, *, interactive_reply_tokens: int = 2048) -> None:
     """Publish the credentials and their matching configuration together, once."""
     directory = directory.absolute()
+    # Keep reconnects on this node even if a parent alias is moved later.
+    directory = directory.parent.resolve() / directory.name
     if directory.exists():
         raise ValueError(f"{directory} already exists; reuse its gateway.toml or choose a new path")
     if not 1 <= port <= 65535:
         raise ValueError("port must be between 1 and 65535")
+    if not 1 <= interactive_reply_tokens < 2**32:
+        raise ValueError("the interactive reply limit must be between 1 and 4294967295")
     directory.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=directory.parent) as staging:
         stage = Path(staging)
@@ -39,6 +43,7 @@ def initialize(directory: Path, port: int) -> None:
             "listen": f"127.0.0.1:{port}",
             "agents_digest": digest("agents-key"),
             "interactive_digest": digest("interactive-key"),
+            "interactive_reply_tokens": interactive_reply_tokens,
             "metrics_key": str(directory / "metrics-key"),
             "cache_secret": str(directory / "cache-salt-secret"),
         }
@@ -55,9 +60,14 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, help="a new directory for the keys and sockets")
     parser.add_argument("--port", type=int, default=18080, help="coding agents' loopback port")
+    parser.add_argument(
+        "--interactive-reply-tokens", type=int, default=2048, help="limit for interactive replies"
+    )
     args = parser.parse_args()
     try:
-        initialize(args.directory, args.port)
+        initialize(
+            args.directory, args.port, interactive_reply_tokens=args.interactive_reply_tokens
+        )
     except (OSError, ValueError) as error:
         parser.exit(2, f"{parser.prog}: {error}\n")
     print(args.directory.absolute() / "gateway.toml")

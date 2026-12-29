@@ -30,6 +30,7 @@ def test_init_publishes_matching_credentials_and_never_rotates_an_existing_key(t
     init.initialize(directory, 18080)
     config = tomllib.loads((directory / "gateway.toml").read_text())
     assert config["upstream"] == f"unix:{directory}/engine.sock"
+    assert config["classes"]["interactive"]["max_reply_tokens"] == 2048
     key = (directory / "agents-key").read_text().strip()
     assert config["tenants"]["agents"]["keys_sha256"] == [hashlib.sha256(key.encode()).hexdigest()]
     assert config["listen"] == [
@@ -44,6 +45,32 @@ def test_init_publishes_matching_credentials_and_never_rotates_an_existing_key(t
     with pytest.raises(ValueError, match="already exists"):
         init.initialize(directory, 18080)
     assert (directory / "agents-key").read_text().strip() == key
+
+
+def test_a_new_node_records_the_actual_directory_for_reconnects(tmp_path):
+    link = tmp_path / "current"
+    parent = tmp_path / "first"
+    parent.mkdir()
+    link.symlink_to(parent)
+    load("init").initialize(link / "node", 18080)
+    config = tomllib.loads((parent / "node/gateway.toml").read_text())
+    assert config["upstream"] == f"unix:{parent.resolve()}/node/engine.sock"
+
+
+def test_a_local_talk_can_raise_only_its_interactive_reply_limit(tmp_path):
+    init = load("init")
+    directory = tmp_path / "node"
+    init.initialize(directory, 18080, interactive_reply_tokens=32000)
+    classes = tomllib.loads((directory / "gateway.toml").read_text())["classes"]
+    assert {name: c["max_reply_tokens"] for name, c in classes.items()} == {
+        "realtime": 128,
+        "interactive": 32000,
+        "background": 2048,
+    }
+    for invalid in (0, 2**32):
+        with pytest.raises(ValueError, match="reply limit"):
+            init.initialize(tmp_path / "bad", 18080, interactive_reply_tokens=invalid)
+        assert not (tmp_path / "bad").exists()
 
 
 def test_restart_reclaims_only_a_stale_socket(tmp_path, monkeypatch):

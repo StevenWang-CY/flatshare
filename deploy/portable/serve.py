@@ -101,6 +101,10 @@ def serve(directory: Path, model: str, flags: list[str], backend: str | None = N
         modules = directory / "scheduler"
         subprocess.run([sys.executable, BUILD, "make-room", modules], check=True)
         env = os.environ.copy()
+        # Date this start under the engine lock. A scheduler that writes no report must
+        # never inherit the previous one's claim to support speech announcements.
+        os.utime(lock.fileno())
+        env.setdefault("FLATSHARE_ENGINE_EFFECTIVE", str(modules / "effective.json"))
         env["PYTHONPATH"] = os.pathsep.join(filter(None, (str(modules), env.get("PYTHONPATH"))))
         env["VLLM_SERVER_DEV_MODE"] = "0"
         env.setdefault("VLLM_NO_USAGE_STATS", "1")
