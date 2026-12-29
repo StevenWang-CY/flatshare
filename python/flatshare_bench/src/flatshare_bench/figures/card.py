@@ -1,4 +1,4 @@
-"""The link card of the repository, ``docs/brand/social-preview.svg``: the name, what it is, and its main result.
+"""The link card of the repository, ``docs/brand/social-preview.svg``: the name, what it is, and a moment of a real talk.
 
 It is drawn like every other figure and shown 2.4 times as large, 1280 by 640 pixels.
 """
@@ -6,40 +6,34 @@ It is drawn like every other figure and shown 2.4 times as large, 1280 by 640 pi
 from __future__ import annotations
 
 import re
-import statistics
+import textwrap
 
 from . import data
-from .canvas import LABEL, TITLE, Canvas, measure
-from .report import RELEASE, TUNED
+from .canvas import TITLE, Canvas
 
 WIDTH, HEIGHT = 1280 / 2.4, 640 / 2.4
 LEFT = 40.0
+COLORS = {"You": "dark", "Voice": "green", "Agent": "gray"}
 
 
 def card() -> Canvas:
     canvas = Canvas(
         True,
-        "Flatshare: voice calls and coding agents on one GPU",
-        "The time to the agent's first sound at the 95th percentile, beside 24 coding agents: 1.8 s for the calls "
-        "alone, 10.5 s on vLLM and 1.9 s on Flatshare.",
+        "Flatshare: talk with your coding agent while it works",
+        "A moment of a talk. " + " ".join(f"{who}: {text}" for who, text in data.moment("en-1")),
     )
     canvas.width, canvas.height = WIDTH, HEIGHT
+    said = [(who, textwrap.wrap(text, 60)) for who, text in data.moment("en-1")]
+    top = round((HEIGHT - 78 - sum(17 * len(lines) + 10 for _, lines in said)) / 2)
     logo = (data.REPO / "docs" / "brand" / "logo.svg").read_text()
     shapes = re.search(r"</title>(.*)</svg>", logo, re.DOTALL)[1]
-    canvas.items.append(f'<g transform="translate({LEFT - 2} 36) scale(0.46)">{shapes}</g>')
-    canvas.text(LEFT, 96, "Voice calls and coding agents on one GPU", size=TITLE)
-    canvas.text(LEFT, 138, "Time to the first sound of a reply, p95, beside 24 coding agents")
-    bars = (
-        ("Calls alone", "dark", data.runs(data.MAIN, data.VOICE[2])),
-        ("vLLM", "gray", data.runs(data.MAIN, TUNED)),
-        ("Flatshare", "blue", data.runs(data.RELEASE, RELEASE, "env-r*")),
-    )
-    start = LEFT + max(measure(name, LABEL) for name, _, _ in bars) + 14
-    values = [statistics.median(run.p95 for run in runs) / 1000 for _, _, runs in bars]
-    scale = (WIDTH - LEFT - 44 - start) / max(values)
-    for k, ((name, cls, _), value) in enumerate(zip(bars, values, strict=True)):
-        y = 156 + 27 * k
-        canvas.text(LEFT, y + 13, name)
-        canvas.rect(start, y, value * scale, 17, cls)
-        canvas.text(start + value * scale + 8, y + 13, f"{value:.1f} s")
+    canvas.items.append(f'<g transform="translate({LEFT - 2} {top}) scale(0.46)">{shapes}</g>')
+    canvas.text(LEFT, top + 60, "Talk with your coding agent while it works", size=TITLE)
+    y = top + 101
+    for who, lines in said:
+        canvas.rect(LEFT, y - 13, 4, 17 * len(lines), COLORS[who], rx=2)
+        canvas.text(LEFT + 14, y, who)
+        for k, line in enumerate(lines):
+            canvas.text(LEFT + 68, y + 17 * k, line)
+        y += 17 * len(lines) + 10
     return canvas

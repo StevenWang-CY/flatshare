@@ -333,8 +333,99 @@ def queue_measured() -> str:
     return _queue({order: data.measured(order) for order in ("arrival", "share:0.25")}, "Agents")
 
 
+RECORD = f"benchmarks/results/{data.TALK}/README.md"
+
+
+def talk() -> str:
+    """What you wait for in a talk, over all rehearsals in which you say every line."""
+    held = [talk for name, talk in data.talks().items() if not name.startswith("alone")]
+    first = [talk["lines"][0] for talk in held]
+    later = [line for talk in held for line in talk["lines"][1:]]
+    waits = {
+        "From your last word to the voice's answer": [
+            line["answer_after_s"] for line in first + later
+        ],
+        "From your last word until the agent has read it": [line["read_after_s"] for line in later],
+        "The same at the start of a talk": [line["read_after_s"] for line in first],
+        "From your first word over the voice until it is silent": [
+            s for talk in held for s in talk["silent_after_s"]
+        ],
+    }
+    rows = []
+    for name, all_of_them in waits.items():
+        waited = [s for s in all_of_them if s is not None]
+        rows.append([name, f"{statistics.median(waited):.1f} s", f"{max(waited):.1f} s"])
+    return _table(["", "Median", "Longest"], rows)
+
+
+def talks() -> str:
+    """The rehearsals one by one."""
+    rows = []
+    for name, talk in data.talks().items():
+        answers = [line["answer_after_s"] for line in talk["lines"] if line["answer_after_s"]]
+        reads = [line["read_after_s"] for line in talk["lines"] if line["read_after_s"]]
+        rows.append(
+            [
+                f"[`{name}`]({name}/summary.json)",
+                f"{statistics.median(answers):.1f} s",
+                f"{statistics.median(reads):.1f} s",
+                str(len(talk["calls_held"])),
+                f"{talk['migrated_s']:.0f} s",
+                f"{talk['allowed_s']:.0f} s" if len(talk["lines"]) > 1 else "never",
+                f"{talk['voice_model_on_the_line_s']} of {talk['talk_s']} s",
+                str(len(talk["gaps_ms"])),
+            ]
+        )
+    head = [
+        "Talk",
+        "Answer",
+        "Read",
+        "Calls<br>held",
+        "Migrated",
+        "Allowed",
+        "Voice model<br>busy",
+        "Gaps",
+    ]
+    return _table(head, rows)
+
+
+def exams() -> str:
+    """What the voice made of single remarks."""
+    alone, over = (
+        [[r for r in remarks if ("over" in r) == cuts_in] for remarks in data.exams().values()]
+        for cuts_in in (False, True)
+    )
+    rows = []
+    for name, languages, whom in (
+        ("Words for the agent, passed on", alone, "agent"),
+        ("The same, said over the voice", over, "agent"),
+        ("Questions about the work, answered", alone, "voice"),
+        ("Words for nobody, left alone", alone, "nobody"),
+    ):
+        verdicts = [[r["verdict"] for r in remarks if r["for"] == whom] for remarks in languages]
+        rows.append([name, *(f"{each.count('right')} of {len(each)}" for each in verdicts)])
+    for writer, wrong in {"scribe": "scribe_wrong", "voice model": "model_wrong"}.items():
+        row = [f"Letters wrong in what was passed on, as the {writer} wrote it"]
+        for remarks in alone:
+            passed = [remark for remark in remarks if remark["model_wrong"] is not None]
+            letters, mistakes = (sum(remark[of] for remark in passed) for of in ("letters", wrong))
+            row.append(f"{100 * mistakes / letters:.1f}%")
+        rows.append(row)
+    for name, languages, wait in (
+        ("Answer after, median", alone, "answer_after_s"),
+        ("Passed on after, median", alone, "sent_after_s"),
+        ("Voice silent after your first word over it, median", over, "silent_after_s"),
+    ):
+        waits = [[r[wait] for r in remarks if r[wait] is not None] for remarks in languages]
+        rows.append([name, *(f"{statistics.median(each):.1f} s" for each in waits)])
+    return _table(["", "English", "Chinese"], rows)
+
+
 SHOWN = {
     headline: ("README.md",),
+    talk: ("README.md", "docs/BENCHMARKS.md", RECORD),
+    talks: (RECORD,),
+    exams: ("docs/BENCHMARKS.md", RECORD),
     main: ("docs/REPORT.md", "docs/BENCHMARKS.md"),
     parts: ("docs/REPORT.md", "docs/BENCHMARKS.md"),
     settings: ("docs/REPORT.md", "docs/BENCHMARKS.md"),

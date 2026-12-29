@@ -35,6 +35,8 @@ RELEASE = "2026-11-08-envelope"
 """The queue and the copy, on the first three samples of STEPS."""
 A100 = "2026-10-26-a100/e2"
 QUEUE = "2026-12-26-queue"
+TALK = "2026-12-28-talk"
+"""Rehearsals of the talk, a directory each."""
 
 MARGIN_MS = 250
 """The latency objective: the calls' p95 with the GPU to themselves, plus this."""
@@ -274,3 +276,38 @@ def queue_trial(point: str) -> list[Run]:
 def trial_objective() -> float:
     """The latency objective of those rounds."""
     return runs(RELEASE, VOICE[2], TRIAL[0])[0].p95 + MARGIN_MS
+
+
+@cache
+def talks() -> dict[str, dict]:
+    """The rehearsals of the talk: each one's summary, by its name."""
+    found = sorted((RESULTS / TALK).glob("*/summary.json"))
+    return {path.parent.name: json.loads(path.read_text()) for path in found}
+
+
+def exams() -> dict[str, list[dict]]:
+    """The examinations of the voice: what became of every remark, by the language."""
+    return {
+        language: json.loads((RESULTS / TALK / "exam" / f"{language}.json").read_text())
+        for language in ("en", "zh")
+    }
+
+
+def moment(talk: str) -> list[tuple[str, str]]:
+    """How a rehearsal went on after its beginning: what you asked, what the voice answered, what you ruled out, and
+    what the agent said to that."""
+    journal = (RESULTS / TALK / talk / "talk.jsonl").read_text().splitlines()
+    events = [json.loads(line) for line in journal]
+    said = [event for event in events if event["event"] == "you.said"][1:3]
+    answer = [
+        e for e in events if e["event"] == "voice.text" and said[0]["t"] < e["t"] < said[1]["t"]
+    ][-1]
+    read = next(e["t"] for e in events if e["event"] == "words.read" and e["t"] > said[1]["t"])
+    heeds = next(e["text"] for e in events if e["event"] == "agent.say" and e["t"] >= read)
+    first = re.match(r".*?[.!?](?=\s|$)", heeds.replace("`", ""), re.DOTALL)
+    return [
+        ("You", said[0]["text"]),
+        ("Voice", answer["text"]),
+        ("You", said[1]["text"]),
+        ("Agent", first[0] if first else heeds),
+    ]

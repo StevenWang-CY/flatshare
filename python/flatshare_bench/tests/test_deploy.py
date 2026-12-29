@@ -2068,16 +2068,21 @@ def test_third_party_names_the_versions_the_environments_lock() -> None:
     for env in ("engine", "tts"):
         pins = (DEPLOY / "phastform" / "requirements" / f"{env}.txt").read_text()
         locks[env] = dict(re.findall(r"^([A-Za-z0-9_.-]+)(?:\[[^\]]*\])?==([^\s;\\]+)", pins, re.M))
-    lock = tomllib.loads((REPO / "python" / "flatshare_voice" / "uv.lock").read_text())
-    locks["voice"] = {p["name"]: p["version"] for p in lock["package"] if "version" in p}
+    for env in ("talk", "voice"):
+        lock = tomllib.loads((REPO / "python" / f"flatshare_{env}" / "uv.lock").read_text())
+        locks[env] = {p["name"]: p["version"] for p in lock["package"] if "version" in p}
     text = (REPO / "THIRD-PARTY.md").read_text()
     named = []
     # The table of packages whose licences are not permissive: | `name` | version(s) | environments | licence |
     rows = re.findall(r"^\| `([a-z0-9_.-]+)` \| ([^|]+) \| ([^|]+) \|", text, re.M)
     for name, versions, environments in rows:
-        # "4.70.1 (engine), 4.67.1 (TTS)" names each environment's version; a lone version is every one's.
-        per_env = {e.lower(): v for v, e in re.findall(r"([0-9][^ ,]*) \(([A-Za-z]+)\)", versions)}
-        envs = re.findall(r"\b(engine|TTS|voice)\b", environments)
+        # "4.70.2 (talk), 4.67.1 (engine, TTS)" names each environment's version; a lone version is every one's.
+        per_env = {
+            env.lower(): version
+            for version, group in re.findall(r"([0-9][^ ,]*) \(([A-Za-z, ]+)\)", versions)
+            for env in group.split(", ")
+        }
+        envs = re.findall(r"\b(talk|engine|TTS|voice)\b", environments)
         assert envs, (name, environments)
         for env in (e.lower() for e in envs):
             named.append((name, per_env.get(env, versions.strip()), env))

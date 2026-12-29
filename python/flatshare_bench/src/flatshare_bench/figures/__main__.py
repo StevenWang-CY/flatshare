@@ -12,6 +12,7 @@ from . import card, method, report, system
 FIGURES = {
     "turn": partial(method.turn, playing=True),
     "method": method.turn,
+    "talk": system.talk,
     "architecture": system.architecture,
     "report-stages": report.stages,
     "report-waits": report.waits,

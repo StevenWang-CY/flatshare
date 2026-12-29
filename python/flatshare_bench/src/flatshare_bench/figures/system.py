@@ -1,7 +1,7 @@
-"""The architecture's figure: who talks to whom, on which host, and where the scheduler sits.
+"""The architecture's two figures: the parts of a talk on a Mac, and the service with its hosts.
 
 Every part carries a small picture in the method figure's own terms: speech as a recording, KV cache as rows of blocks,
-the engine's work as steps.
+work as steps.
 """
 
 from __future__ import annotations
@@ -21,10 +21,10 @@ def outline(
     )
 
 
-def speech(canvas: Canvas, x: float, y: float, count: int, cls: str) -> None:
+def speech(canvas: Canvas, x: float, y: float, count: int, cls: str, tall: float = 9) -> None:
     """A recording of ``count`` bars from ``x``, around ``y``."""
     for k in range(count):
-        half = 1.2 + 9 * abs(math.sin(k * 0.62 + 0.4)) * min(1, (k + 1) / 4, (count - k) / 4)
+        half = 1.2 + tall * abs(math.sin(k * 0.62 + 0.4)) * min(1, (k + 1) / 4, (count - k) / 4)
         canvas.rect(x + 3.6 * k, y - half, 2.1, 2 * half, cls, rx=1)
 
 
@@ -64,6 +64,33 @@ def picture(canvas: Canvas, name: str, x: float, y: float) -> None:
         rows(canvas, x, y, 84, "aacaa")
     elif name == "CPU tier":
         rows(canvas, x, y, 84, "aaaaa")
+    elif name == "You":
+        speech(canvas, x - 32, y, 18, "dark")
+    elif name == "Page":
+        outline(canvas, x - 34, y - 14, 68, 28, "page", "blue", 3)
+        speech(canvas, x - 26, y, 6, "dark")
+        speech(canvas, x + 4, y, 6, "green")
+    elif name == "Line":  # both at once
+        speech(canvas, x - 40, y - 8, 17, "dark", 6)
+        speech(canvas, x - 20, y + 8, 17, "green", 6)
+    elif name == "Voice model":
+        speech(canvas, x - 32, y, 18, "green")
+    elif name == "Desk":
+        outline(canvas, x - 17, y - 15, 34, 30, "page", "blue", 2)
+        for k, width in enumerate((22, 16, 22, 12)):
+            canvas.rect(x - 11, y - 9 + 6 * k, width, 2, "gray")
+    elif name == "Claude Code":
+        outline(canvas, x - 22, y - 12, 44, 24, "page", "gray", 3)
+        canvas.line([(x - 15, y - 5), (x - 10, y), (x - 15, y + 5)], "dark", width=1.5)
+        canvas.line([(x - 5, y + 5), (x + 5, y + 5)], "dark", width=1.5)
+    elif name == "Floor":  # what has started goes on, and what has not waits
+        canvas.rect(x - 1, y - 14, 2.4, 28, "blue")
+        for k in range(2):
+            canvas.rect(x + 8 + 20 * k, y - 4, 17, 8, "gray", rx=1)
+        canvas.rect(x - 40, y - 4, 32, 8, "gray-soft", rx=1)
+    elif name == "Repository":
+        for k, (indent, width) in enumerate(((0, 30), (9, 34), (9, 24), (0, 26))):
+            canvas.rect(x - 24 + indent, y - 11 + 7 * k, width, 2.6, "gray")
 
 
 def part(canvas: Canvas, name: str, x: float, y: float, w: float, cls: str = "gray") -> None:
@@ -78,6 +105,78 @@ def host(canvas: Canvas, x: float, y: float, w: float, h: float, name: str = "")
     outline(canvas, x, y, w, h, "page", "gray-soft", 8)
     if name:
         canvas.text(x + 14, y + 23, name)
+
+
+TALK = (
+    ("You", "Page", "Line", "Voice model"),
+    ("Repository", "Floor", "Claude Code", "Desk"),
+)
+"""The conversation, and under each of its parts the one of the work that answers to it."""
+OURS = ("Page", "Line", "Floor", "Desk")
+
+
+def talk(narrow: bool) -> Canvas:
+    """The talk's parts as a grid of two by four, on its side for a phone."""
+    canvas = Canvas(
+        narrow,
+        "The parts of a talk",
+        "Your voice goes from the page over the line to the voice model, and the model's voice comes back the same way "
+        "while you speak. The line hands your words on to Claude Code, written down. What Claude Code does is noted on "
+        "the desk, whose sheet tells the voice model how the work stands. Between Claude Code and the repository "
+        "stands the floor: an action waits there while you speak.",
+    )
+    entries = [Entry("your words", "dark"), Entry("the voice", "green"), Entry("the work", "gray")]
+    last = key(canvas, 6, 16, entries)
+    w, h = (140.0, 72.0) if narrow else (148.0, 72.0)
+    top = last + 18
+    along, across = (
+        (h + 46, 374 - 2 * w - 6 + w) if narrow else ((canvas.width - 12 - w) / 3, h + 56)
+    )
+
+    def corner(row: int, column: int) -> tuple[float, float]:
+        if narrow:
+            return 6 + row * across, top + column * along
+        return 6 + column * along, top + row * across
+
+    for row, names in enumerate(TALK):
+        for column, name in enumerate(names):
+            cls = "blue" if name in OURS else "green" if name == "Voice model" else "gray"
+            part(canvas, name, *corner(row, column), w, cls)
+
+    def arrow(
+        a: tuple[int, int], b: tuple[int, int], cls: str, off: float = 0, text: str = ""
+    ) -> None:
+        """From one part of the grid to its neighbour, ``off`` the line between their middles."""
+        (ax, ay), (bx, by) = corner(*a), corner(*b)
+        if ax == bx:  # one above the other
+            x, down = ax + w / 2 + off, by > ay
+            canvas.arrow(
+                [(x, ay + (h + 2 if down else -2)), (x, by + (-2 if down else h + 2))],
+                cls,
+                width=1.8,
+            )
+            if text:
+                canvas.text(x + 9, (ay + by + h) / 2 + 5, text)
+        else:
+            y, right = ay + h / 2 + off, bx > ax
+            canvas.arrow(
+                [(ax + (w + 2 if right else -2), y), (bx + (-2 if right else w + 2), y)],
+                cls,
+                width=1.8,
+            )
+            if text:
+                canvas.text((ax + bx + w) / 2, y - 8, text, anchor="middle")
+
+    for column in range(3):
+        arrow((0, column), (0, column + 1), "dark", -9)
+        arrow((0, column + 1), (0, column), "green", 9)
+    arrow((0, 2), (1, 2), "dark", 0, "" if narrow else "written down")
+    arrow((1, 2), (1, 3), "gray")
+    arrow((1, 3), (0, 3), "gray", 0, "" if narrow else "the sheet")
+    arrow((1, 2), (1, 1), "gray")
+    arrow((1, 1), (1, 0), "gray")
+    canvas.height = max(corner(1, 3)[1], corner(0, 3)[1]) + h + 8
+    return canvas
 
 
 def architecture(narrow: bool) -> Canvas:

@@ -26,7 +26,13 @@ def project(package: Path) -> dict:
 
 def test_every_package_is_found() -> None:
     names = [package.name for package in PACKAGES]
-    assert names == ["flatshare_bench", "flatshare_stats", "flatshare_vllm", "flatshare_voice"]
+    assert names == [
+        "flatshare_bench",
+        "flatshare_stats",
+        "flatshare_talk",
+        "flatshare_vllm",
+        "flatshare_voice",
+    ]
 
 
 @pytest.mark.parametrize("package", PACKAGES, ids=lambda package: package.name)
