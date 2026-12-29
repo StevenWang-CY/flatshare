@@ -3,40 +3,41 @@ message: "If you use Flatshare, please cite it as below."
 type: software
 title: Flatshare
 abstract: >-
-  Flatshare is a serving system for low-latency voice agents and
-  high-throughput coding agents on one GPU, built on vLLM. Beside 24
-  coding-agent sessions on a 16 GB RTX 5060 Ti, the 95th percentile of the time
-  from a caller's last word to the agent's first sound grows from 1.8 s to
-  10.5 s on vLLM. Flatshare's scheduler takes KV cache for a waiting turn from
-  background requests, keeps their prefill out of the steps of the reply's
-  first sentence, and serves the agents while their context is still cached.
-  Beside the same number of sessions the 95th percentile is then 1.9 s, and the
-  agents are served twice the tokens. The repository holds the scheduler for
-  vLLM 0.32, 0.33 and 0.36, a gateway, a voice worker, a simulator, the
-  deployment, and the records of every measurement.
+  Flatshare lets people and coding agents work at the same time, under one
+  rule: whoever speaks goes first. On a Mac it puts you on a call with Claude
+  Code while it works in your repository. The voice is a full-duplex model
+  that listens while it speaks and answers from what the agent is doing, and
+  the agent starts nothing that could change anything between your first
+  syllable and the moment it has read what you said. On a GPU server it is a
+  serving system for many calls and many agents on one card, built on vLLM.
+  Beside 24 coding-agent sessions on a 16 GB RTX 5060 Ti, the 95th percentile
+  of the time from a caller's last word to the first sound of the answer grows
+  from 1.8 s to 10.5 s on vLLM and stays at 1.9 s with Flatshare's scheduler,
+  which serves the agents twice the tokens.
 authors:
   - family-names: Wang
     given-names: Chuyue
-version: 2.0.0
-date-released: 2026-12-27
+version: 3.0.0
+date-released: 2026-12-29
 license: Apache-2.0
 repository-code: "https://github.com/StevenWang-CY/flatshare"
 url: "https://github.com/StevenWang-CY/flatshare"
 keywords:
+  - full-duplex voice
+  - coding agents
   - LLM serving
   - vLLM
   - priority scheduling
   - preemption
   - KV cache
   - voice agents
-  - coding agents
 preferred-citation:
   type: report
   title: "Flatshare: One GPU for Voice Calls and Coding Agents"
   authors:
     - family-names: Wang
       given-names: Chuyue
-  version: "2.0"
-  date-published: 2026-12-27
-  url: "https://github.com/StevenWang-CY/flatshare/blob/v2.0/docs/REPORT.md"
+  version: "3.0"
+  date-published: 2026-12-29
+  url: "https://github.com/StevenWang-CY/flatshare/blob/v3.0/docs/REPORT.md"
   repository-code: "https://github.com/StevenWang-CY/flatshare"

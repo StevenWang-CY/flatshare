@@ -2,7 +2,18 @@
 
 Newest first. Each version links to its release, which has its full notes and files.
 
-## Unreleased
+## [v3.0](https://github.com/StevenWang-CY/flatshare/releases/tag/v3.0) (2026-12-29): talk with your coding agent while it works
+
+**The talk.** `./talk ~/your/repository` puts you on a call with Claude Code, on a Mac with Apple silicon. The voice is
+a full-duplex model that listens while it speaks. Ask how far the tests are, and it answers from what the agent is doing
+at that moment. Say "don't touch the database yet", and the agent starts nothing that could change anything before it
+has read that. The talk is in English or Chinese, and your voice never leaves the Mac
+([how to start](python/flatshare_talk/README.md), [record](benchmarks/results/2026-12-28-talk/README.md)).
+
+**One rule for the whole system.** *Whoever speaks goes first*: in the conversation, in the agent's work, and on the GPU
+that calls and agents share. The [README](README.md) and the [architecture](docs/ARCHITECTURE.md) begin with it. The
+talk comes first in both. What was all of Flatshare until now is the service behind it, and the [report](docs/REPORT.md)
+remains about that.
 
 **vLLM 0.36.** The scheduler builds on vLLM 0.36.0 beside 0.32.0 and 0.33.0, with the same rules and switches. The
 package's guide says [how far it is tested there, and how to start it](python/flatshare_vllm/README.md#build-it). The
@@ -10,6 +21,7 @@ service still runs 0.32.0.
 
 **Smaller changes**
 
+- The quick start of the scheduler is on [its own page](python/flatshare_vllm/README.md#try-it).
 - On every release the patches are the revision of 9 November 2026 of vLLM #65282 and #65283, which have since taken a
   smaller form ([more](python/flatshare_vllm/README.md#one-source-for-the-change)).
 - With `flatshare_copy.sm_load_programs` above 0, the engine refuses vLLM's `sync_load_budget_bytes`, whose loads would

@@ -280,7 +280,7 @@ dependencies = [
 
 [[package]]
 name = "flatshare-core"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "flatshare-proto",
  "serde",
@@ -288,7 +288,7 @@ dependencies = [
 
 [[package]]
 name = "flatshare-gateway"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "axum",
  "bytes",
@@ -322,7 +322,7 @@ dependencies = [
 
 [[package]]
 name = "flatshare-proto"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "schemars",
  "serde",
@@ -331,7 +331,7 @@ dependencies = [
 
 [[package]]
 name = "flatshare-sim"
-version = "2.0.0"
+version = "3.0.0"
 dependencies = [
  "clap",
  "flatshare-core",
