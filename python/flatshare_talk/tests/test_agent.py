@@ -1088,6 +1088,57 @@ def test_the_local_page_can_show_the_whole_proposal_only_while_it_waits(
     play(tmp_path, act, local=True)
 
 
+@pytest.mark.parametrize("fail_at", ["words.send", "words.read"])
+@pytest.mark.parametrize("route", ["voice", "overheard", "key"])
+def test_a_missed_log_entry_cannot_let_a_click_overtake_an_instruction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fail_at: str, route: str
+) -> None:
+    failed = []
+
+    class Once:
+        def write(self, line: str) -> None:
+            event = json.loads(line)["event"]
+            if event == fail_at and not failed:
+                failed.append(event)
+                raise OSError("out of space")
+
+    async def act(s: Scene) -> None:
+        desk = Desk()
+        s.journal.read(desk.read)
+        await s.works("Run the migration.")
+        await s.claude.before("a", "Bash", command="python manage.py migrate")
+        asked = asyncio.create_task(
+            s.claude.permit("a", "Bash", command="python manage.py migrate")
+        )
+        await until(lambda: "a" in s.agent._needs)
+        s.floor.speaks()
+        s.agent.clicked("a", True)
+        await until(lambda: s.noted("step.wait"))
+        text = "Don't touch the database yet."
+        with monkeypatch.context() as patch:
+            patch.setattr(s.journal, "_file", Once())
+            try:
+                if route == "overheard":
+                    await s.overhears(text)
+                else:
+                    now = s.journal.now()
+                    await s.agent.send(Said(2, text, now, now), by=route)
+            finally:
+                s.floor.settles()
+            assert s.read == text and s.floor.unread
+            assert (await asked)["behavior"] == "deny"
+            assert desk.steps["a"].state == "back" and not desk.needs
+            assert s.noted("step.back", "step.stop") == [{"event": "step.back", "id": "a"}]
+            s.claude.reads()
+            await until(lambda: not s.floor.unread)
+        assert failed == [fail_at] and s.journal.incomplete
+        assert [e["id"] for e in s.noted("words.send")] == [1, 2]
+        assert [e["id"] for e in s.noted("words.read")] == [1, 2]
+        assert not s.noted("agent.done")
+
+    play(tmp_path, act, local=True)
+
+
 @pytest.mark.parametrize("fail_at", ["step.start", "step.wait"])
 def test_an_unrecorded_start_cannot_leave_a_running_step(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fail_at: str

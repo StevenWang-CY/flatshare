@@ -63,12 +63,14 @@ Event              Fields                            Meaning
 from __future__ import annotations
 
 import json
+import logging
 import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any, TextIO
 
 Event = dict[str, Any]
+logger = logging.getLogger(__name__)
 
 
 class Journal:
@@ -78,6 +80,7 @@ class Journal:
         self, path: Path | None = None, *, clock: Callable[[], float] = time.monotonic
     ) -> None:
         self.events: list[Event] = []
+        self.incomplete = False
         self._clock, self._began = clock, clock()
         self._readers: list[Callable[[Event], None]] = []
         self._file: TextIO | None = None
@@ -93,14 +96,24 @@ class Journal:
         """Hand every event from now on to ``reader``, in the order in which readers were added."""
         self._readers.append(reader)
 
-    def note(self, name: str, **fields: Any) -> None:
-        self.put({"t": self.now(), "event": name, **fields})
+    def note(self, name: str, *, required: bool = False, **fields: Any) -> None:
+        """A decision that cannot proceed without a record sets ``required``."""
+        self.put({"t": self.now(), "event": name, **fields}, required=required)
 
-    def put(self, event: Event) -> None:
+    def put(self, event: Event, *, required: bool = False) -> None:
         self.events.append(event)
         try:
             if self._file is not None:
                 self._file.write(json.dumps(event, ensure_ascii=False) + "\n")
+        except OSError as error:
+            # Reporting speech and receipts must never prevent their delivery.
+            if not self.incomplete:
+                logger.error(
+                    "The journal is incomplete. Could not write %s: %s", event["event"], error
+                )
+            self.incomplete = True
+            if required:
+                raise
         finally:
             # Live readers must see the same events as a reconnecting page, even
             # when the write fails and the caller has to abandon a pending step.

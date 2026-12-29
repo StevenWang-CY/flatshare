@@ -139,6 +139,33 @@ def test_the_page_hears_that_the_talk_is_over(
     asyncio.run(whole())
 
 
+def test_an_incomplete_journal_cannot_finish_a_rehearsal_successfully(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class Full:
+        def write(self, _: str) -> None:
+            raise OSError("out of space")
+
+    async def hold(_: cli.Rehearsal, talk: Talk) -> None:
+        with monkeypatch.context() as patch:
+            patch.setattr(talk.journal, "_file", Full())
+            talk.journal.note("you.start")
+
+    scene = tmp_path / "scene.json"
+    scene.write_text('{"lines":[]}')
+    monkeypatch.setattr(shutil, "which", lambda name: name)
+    monkeypatch.setattr(cli, "Talk", lambda *a, **kw: Talk(*a, **kw, transport=FakeClaude()))
+    monkeypatch.setattr(Talk, "start", AsyncMock())
+    monkeypatch.setattr(cli.Rehearsal, "hold", hold)
+    monkeypatch.setattr(cli.Rehearsal, "save", lambda *_: None)
+    args = [str(tmp_path), "--rehearse", str(scene), "--out", str(tmp_path)]
+    with pytest.raises(SystemExit, match="incomplete journal"):
+        asyncio.run(cli.talk(cli.arguments(args)))
+    assert (
+        json.loads((tmp_path / "talk.jsonl").read_text().splitlines()[-1])["event"] == "talk.close"
+    )
+
+
 def test_an_agent_that_does_not_start_ends_the_talk_in_a_line(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

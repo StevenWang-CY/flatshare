@@ -460,7 +460,7 @@ class Agent:
                         "permissionDecisionReason": why or TURNED_BACK,
                     }
                 }
-            self._journal.note("step.start", **step)
+            self._journal.note("step.start", required=True, **step)
         return {}
 
     async def _holds_up(self, agent: str, step: dict[str, Any], wait: Wait) -> str:
@@ -470,8 +470,8 @@ class Agent:
         def waits() -> None:
             nonlocal waited
             waited = True
-            self._journal.note("step.start", **step)
-            self._journal.note("step.wait", id=id)
+            self._journal.note("step.start", required=True, **step)
+            self._journal.note("step.wait", required=True, id=id)
 
         verdict = await self._floor.enter(waits, reads=not agent, wait=wait)
         if self._minutes.older(agent, id):
@@ -483,7 +483,7 @@ class Agent:
             news = self._minutes.news(agent, id)
             why = RECONSIDER.format(said=news) if news else ""
         if why and not waited:
-            self._journal.note("step.start", **step)
+            self._journal.note("step.start", required=True, **step)
         return why
 
     async def _starts(self, start: Any, *_: Any) -> dict[str, Any]:
@@ -569,13 +569,17 @@ class Agent:
         allowed = False
         try:
             self._journal.note(
-                "agent.needs", id=id, title=self._title(tool, given), detail=detail(given)
+                "agent.needs",
+                required=True,
+                id=id,
+                title=self._title(tool, given),
+                detail=detail(given),
             )
             allowed = await click  # what you say meanwhile has Claude Code withdraw the call
             return allowed
         finally:
             del self._needs[id]
-            self._journal.note("you.click", id=id, allowed=allowed)
+            self._journal.note("you.click", required=True, id=id, allowed=allowed)
 
     async def _approved(
         self, id: str, agent: str, call: Call | None
@@ -588,7 +592,7 @@ class Agent:
         def waits() -> None:
             nonlocal waited
             if call:  # a judging agent's look-up has no step
-                self._journal.note("step.wait", id=id)
+                self._journal.note("step.wait", required=True, id=id)
                 waited = True
 
         verdict = await self._floor.enter(waits, reads=not agent, wait=call.wait if call else None)
@@ -601,7 +605,7 @@ class Agent:
             why = TURNED_BACK if back else RECONSIDER.format(said=news)
             return PermissionResultDeny(message=why)
         if call and waited:
-            self._journal.note("step.start", **call.step)
+            self._journal.note("step.start", required=True, **call.step)
         return PermissionResultAllow()
 
     def _back(self, id: str) -> None:

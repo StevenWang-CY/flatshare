@@ -157,6 +157,7 @@ async def talk(options: argparse.Namespace) -> None:
             return
         journal.note(
             "talk.open",
+            required=True,
             repo=str(repo),
             agent="Claude Code",
             voice="AmphionLive 4B",
@@ -201,6 +202,8 @@ async def talk(options: argparse.Namespace) -> None:
             ]
         print(f"Its session goes on with: {shlex.join([*command, '--resume', held.agent.session])}")
     interrupted()
+    if journal.incomplete:
+        sys.exit("The talk ended with an incomplete journal.")
 
 
 ACTIONS = ["Bash", "Edit", "Write"]
