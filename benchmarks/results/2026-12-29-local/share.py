@@ -56,13 +56,12 @@ LINES = [
 ]
 
 
-def prompt(node: Node, phase: int, index: int, phase_start: float) -> dict:
+def prompt(settings: dict[str, str], phase: int, index: int, phase_start: float) -> dict:
     """An interactive request with a fresh first block and a fixed amount of work."""
     rng = random.Random(index)
     text = f"Sample {phase}. " + " ".join(rng.choice(WORDS) for _ in range(9000))
-    settings = node.asks()
     body = {
-        "model": node.model,
+        "model": settings["ANTHROPIC_MODEL"],
         "messages": [{"role": "user", "content": text}],
         "max_tokens": 64,
         "temperature": 0,
@@ -109,7 +108,13 @@ def prompt(node: Node, phase: int, index: int, phase_start: float) -> dict:
 
 
 async def phase(
-    node: Node, voice: VoiceProcess, out: Path, index: int, mode: str, quick: bool
+    node: Node,
+    settings: dict[str, str],
+    voice: VoiceProcess,
+    out: Path,
+    index: int,
+    mode: str,
+    quick: bool,
 ) -> None:
     folder = out / f"{index}-{mode}"
     folder.mkdir()
@@ -162,7 +167,7 @@ async def phase(
 
     async def load() -> None:
         while not stop.is_set() and mode != "idle":
-            reply = await asyncio.to_thread(prompt, node, index, len(replies), begin)
+            reply = await asyncio.to_thread(prompt, settings, index, len(replies), begin)
             replies.append(reply)
 
     await exam.line.start()
@@ -204,8 +209,9 @@ async def main() -> None:
     voice = VoiceProcess("ryan", "en", opts.out / "voice.log")
     try:
         await node.start()
+        settings = node.asks()
         for index, mode in enumerate(opts.modes):
-            await phase(node, voice, opts.out, index, mode, opts.quick)
+            await phase(node, settings, voice, opts.out, index, mode, opts.quick)
     finally:
         voice.stop()
         node.stop()
