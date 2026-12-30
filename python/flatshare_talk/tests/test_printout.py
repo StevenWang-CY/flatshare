@@ -235,7 +235,7 @@ def test_captured_output_is_not_another_test_run(source: str, split: bool) -> No
     out = Printout()
     out.feed("F   [100%]\n====== FAILURES ======\n")
     report = (
-        f"----- Captured {source} -----\nF\n.E\n1 failed, 20 passed in 0.10s\n"
+        f"----- Captured {source} -----\nrunning 2 tests\nF\n.E\n1 failed, 20 passed in 0.10s\n"
         "ERROR fake.py::test_fake\n[ 1/2 ]\n"
         "====== short test summary info ======\nFAILED a.py::test_example - assert False\n"
     )
@@ -273,6 +273,36 @@ def test_a_quiet_summary_can_follow_a_warning_without_a_heading() -> None:
     out.feed("1 passed, 1 warning in 0.03s\n")
     assert out.said
     out.feed("FF")
+    assert (out.passed, out.failed) == (1, 2)
+
+
+@pytest.mark.parametrize("title", ["XFAILURES", "XPASSES"])
+def test_expected_results_can_include_tracebacks(title: str) -> None:
+    out = Printout()
+    out.feed("xX  [100%]\n")
+    for char in f"====== {title} ======\nE       [1, 2]\nE       [ 30%]\n":
+        out.feed(char)
+        assert (out.passed, out.failed, out.percent) == (0, 0, 100)
+
+
+@pytest.mark.parametrize("docs", ["", "-- Docs: https://docs.pytest.org/\n"])
+def test_a_second_runner_after_a_quiet_warning_keeps_both_counts(docs: str) -> None:
+    out = Printout()
+    out.feed(".   [100%]\n====== warnings summary ======\n    warnings.warn('20%')\n" + docs)
+    out.feed("running 2 tests\n")
+    assert (out.passed, out.percent) == (1, 33)
+    out.feed("test empty ... ok\n")
+    assert (out.passed, out.percent) == (2, 66)
+    out.feed("test nonempty ... FAILED\n")
+    assert out.failed == 1 and out.names == ["nonempty"]
+    out.feed("test result: FAILED. 1 passed; 1 failed; 0 ignored\n")
+    assert (out.passed, out.failed, out.percent) == (2, 1, 100)
+
+
+def test_another_quiet_run_can_begin_after_the_warnings_footer() -> None:
+    out = Printout()
+    out.feed(".   [100%]\n====== warnings summary ======\n-- Docs: https://docs.pytest.org/\n")
+    out.feed("EE")
     assert (out.passed, out.failed) == (1, 2)
 
 

@@ -160,7 +160,9 @@ class Printout:
             return
         if self.tests and line.startswith("==="):
             match line.strip(" ="):
-                case "FAILURES" | "ERRORS" | "PASSES" | "warnings summary":
+                case "FAILURES" | "XFAILURES" | "ERRORS" | "PASSES" | "XPASSES":
+                    self._section = "details"
+                case "warnings summary" | "warnings summary (final)":
                     self._section = "details"
                 case "" | "short test summary info":  # unittest separates failures with === alone.
                     self._section = "report"
@@ -170,15 +172,8 @@ class Printout:
             return
         self.last = line.strip()
         if self.tests:
-            if _CAPTURE.match(line):
-                self._section = "capture"
-            if self._section == "capture":
-                return
-            # A quiet run can print its totals directly after a warning or traceback.
-            if self._section == "details" and not (line[0].isdigit() and _IN_ALL.match(line)):
-                return
             self._count(line)
-            if self._section == "report":  # A summary can quote percentages in an error message.
+            if self._section != "progress":  # A report can quote percentages in an error message.
                 return
         if of := _OF.search(line):
             done, total = int(of[1]), int(of[2])
@@ -189,9 +184,26 @@ class Printout:
             self._percent = self._progress()
 
     def _count(self, line: str) -> None:
+        if _CAPTURE.match(line):
+            self._section = "capture"
+        if self._section == "capture":
+            return
         if total := _TOTAL.match(line):
+            # A new runner can follow pytest -qq without a final count from pytest.
+            previous = self._runs[-1]
+            if previous.passed or previous.failed or previous.said:
+                self._runs.append(Run())
+            done = self.passed + self.failed + self._skipped
+            self._total = done + int((_SELECTED.search(line) or total)[1])
             self._section = "progress"
-            self._total += int((_SELECTED.search(line) or total)[1])
+            return
+        if self._section == "details":
+            if line.startswith("-- Docs: "):
+                self._section = "progress"
+                return
+            # A quiet run can print its totals directly after a warning or traceback.
+            if not (line[0].isdigit() and _IN_ALL.match(line)):
+                return
         if marks := _DOTS.match(line):
             self._section = "progress"
             run = self._run()
