@@ -109,11 +109,11 @@ async def talk(
         journal.read(observe)
     voice = VoiceProcess(options.voice, options.language, folder / f"{name}-voice.log")
     speaker: Rehearsal | Page
-    if options.rehearse:
+    if port is None:
         warnings.simplefilter("ignore", CanUseToolShadowedWarning)  # nobody can be asked
         speaker = Rehearsal(json.loads(options.rehearse.read_text()), echo=options.echo)
     else:
-        speaker = Page(journal, port=options.port)
+        speaker = Page(journal, port=port.getsockname()[1])
     ends = asyncio.Event()
     for sign in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):  # the last if its window closes
         asyncio.get_running_loop().add_signal_handler(sign, ends.set)
@@ -202,8 +202,12 @@ async def talk(
                 f"FLATSHARE_NODE={node.folder}",
                 str(ROOT / "talk"),
                 str(repo),
-                "--local",
             ]
+            if options.port != PORT:
+                command.extend(["--port", str(options.port)])
+            if options.quiet:
+                command.append("--quiet")
+            command.append("--local")
         print(f"Its session goes on with: {shlex.join([*command, '--resume', held.agent.session])}")
     interrupted()
     if journal.incomplete:

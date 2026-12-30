@@ -297,13 +297,23 @@ def test_the_local_page_and_resume_command_use_the_same_agent(
             monkeypatch.setattr(cli.VoiceProcess, "dial", lambda _: voice.dial())
             monkeypatch.setattr(cli, "Talk", open_talk)
             monkeypatch.setattr(cli.Server, "serve", page)
-            await cli.talk(cli.arguments())
-            resume = capsys.readouterr().out.split("Its session goes on with: ")[1].strip()
-            assert shlex.split(resume) == [
+            # Another talk still owns the default port when this one resumes.
+            with socket.create_server(("127.0.0.1", 0)) as first:
+                monkeypatch.setattr(cli, "PORT", first.getsockname()[1])
+                await cli.talk(cli.arguments())
+                printed = capsys.readouterr().out.split("Its session goes on with: ")[1].strip()
+                resume = shlex.split(printed)
+                options = cli.arguments(resume[3:])
+                with cli.listen(options.port) as second:
+                    assert second.getsockname() != first.getsockname()
+            assert resume == [
                 "env",
                 f"FLATSHARE_NODE={gateway.folder}",
                 str(cli.ROOT / "talk"),
                 str(repo),
+                "--port",
+                "0",
+                "--quiet",
                 "--local",
                 "--resume",
                 "session-id",

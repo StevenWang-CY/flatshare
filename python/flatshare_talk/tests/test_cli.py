@@ -103,9 +103,7 @@ def test_the_page_hears_that_the_talk_is_over(
             monkeypatch.setattr(cli.VoiceProcess, "dial", lambda _: voice.dial())
             claude = Mock(side_effect=lambda *a, **kw: Talk(*a, **kw, transport=FakeClaude()))
             monkeypatch.setattr(cli, "Talk", claude)
-            with socket.create_server(("127.0.0.1", 0)) as free:
-                port = free.getsockname()[1]
-            arguments = [str(tmp_path), f"--port={port}", f"--out={tmp_path}", "--quiet"]
+            arguments = [str(tmp_path), "--port=0", f"--out={tmp_path}", "--quiet"]
             if local:
                 arguments.append("--local")
                 monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "ordinary"))
@@ -118,7 +116,8 @@ def test_the_page_hears_that_the_talk_is_over(
             while "Ctrl-C" not in printed:
                 await asyncio.sleep(0.01)
                 printed += capsys.readouterr().out
-            key = printed.split("/#")[1].split()[0]
+            home, key = printed.split("Talk at ")[1].split()[0].split("/#")
+            assert home.startswith("http://127.0.0.1:") and not home.endswith(":0")
             options = claude.call_args.kwargs
             if local:
                 assert json.loads(options["settings"]) == {
@@ -129,7 +128,6 @@ def test_the_page_hears_that_the_talk_is_over(
             else:
                 assert "settings" not in options
                 assert claude.call_args.args[1].preview is None
-            home = f"http://127.0.0.1:{port}"
             line = f"{home.replace('http', 'ws')}/line?key={key}"
             async with connect(line, origin=home, proxy=None) as page:
                 assert json.loads(await page.recv())["type"] == "past"
