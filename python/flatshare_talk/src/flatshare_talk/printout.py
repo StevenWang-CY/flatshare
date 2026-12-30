@@ -23,7 +23,8 @@ _WHERE = re.compile(r"^[^\s\[]*(?:::|/)")
 _ESCAPE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07")
 _PERCENT = re.compile(r"(?<![\d.])(\d{1,3})(?:\.\d+)?\s?%")
 _OF = re.compile(r"\[\s*(\d+)\s*/\s*(\d+)\s*\]")
-_DOTS = re.compile(r"^(?:(?P<file>\S+\.py)\s+)?(?P<marks>[.FEsxX]+)\s*(?:\[.*\])?$")
+_DOTS = re.compile(r"^(?:(?P<file>\S+\.py)\s+)?(?P<marks>[.FEsxX]+)\s*(?:\[.*\]|\[\s*\d{0,3}%?)?$")
+"""A row of marks can end partway through its percentage."""
 _TOTAL = re.compile(r"^(?:running|collected) (\d+) (?:tests?|items?)\b")
 _SELECTED = re.compile(r"\b(\d+) selected\b")
 _FAILED = (
@@ -86,7 +87,7 @@ class Printout:
     _total: int = 0
     _partial: str = ""
     _reporting: bool = False
-    """pytest has moved from progress marks to its tracebacks or failure summary."""
+    """pytest or unittest has moved from progress marks to its failure report."""
     _skipped: int = 0
     _pending: tuple[int, int, int] = (0, 0, 0)
     """Passes, failures and other outcomes on the line a carriage return can still replace."""
@@ -133,7 +134,8 @@ class Printout:
         for line in lines:
             self._line(line)
         # A line of dots grows for minutes before it ends.
-        tail = self._clean(self._partial)
+        # A color escape split across reads has not yet changed the visible line.
+        tail = self._clean(self._partial).partition("\x1b")[0].rstrip()
         # A read can stop at the E of an exception or the F of FAILED.
         prefix = self._reporting and tail in ("E", "F")
         if self.tests and not prefix and (marks := _DOTS.match(tail)):
@@ -145,14 +147,22 @@ class Printout:
     @staticmethod
     def _clean(line: str) -> str:
         # What a carriage return overwrote was never meant to stay.
-        line = _ESCAPE.sub("", line).rstrip("\r").rpartition("\r")[2]
-        # pytest prefixes even a blank line in an exception with E and indentation.
-        if line.startswith("E ") and line[1:].isspace():
-            return ""
-        return line.rstrip()
+        return _ESCAPE.sub("", line).rstrip("\r").rpartition("\r")[2]
 
     def _line(self, raw: str) -> None:
-        line = self._clean(raw)
+        visible = self._clean(raw)
+        line = visible.rstrip()
+        # pytest prefixes even a blank line in an exception with E and indentation.
+        if line == "E" and visible != line:
+            return
+        # unittest uses a row of equals signs alone before FAIL: and ERROR:.
+        if line.startswith("==="):
+            self._reporting = line.strip(" =") in (
+                "",
+                "ERRORS",
+                "FAILURES",
+                "short test summary info",
+            )
         if not line.strip(" =-_*#"):
             return
         self.last = line.strip()
@@ -167,8 +177,6 @@ class Printout:
             self._percent = self._progress()
 
     def _count(self, line: str) -> None:
-        if line.startswith("==="):
-            self._reporting = line.strip(" =") in ("ERRORS", "FAILURES", "short test summary info")
         if total := _TOTAL.match(line):
             self._reporting = False
             self._total += int((_SELECTED.search(line) or total)[1])
@@ -198,6 +206,7 @@ class Printout:
         elif node := _NODE.match(line):
             self._says(node[1], int(node[2]))
         elif ran := _RAN.match(line):
+            self._reporting = True
             self._ran = int(ran[1])
         elif self._ran and (how := _HOW.match(line)):
             kinds = dict(re.findall(r"(?:^|, )(\w+)=(\d+)", how[1] or ""))  # none that it expects

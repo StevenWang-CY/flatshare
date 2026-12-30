@@ -229,6 +229,47 @@ def test_a_blank_line_in_a_pytest_exception_is_not_another_failure(blank: str) -
     assert (out.passed, out.failed) == (3, 3)
 
 
+@pytest.mark.parametrize(
+    ("mark", "title", "kind"), [("F", "FAIL", "failures"), ("E", "ERROR", "errors")]
+)
+def test_a_unittest_failure_heading_cannot_signal_a_second_failure(
+    mark: str, title: str, kind: str
+) -> None:
+    out = Printout()
+    out.feed(f".{mark}\n")
+    report = (
+        "=" * 70 + f"\n{title}: test_bad (test_case.Example.test_bad)\n"
+        "----------------------------------------------------------------------\n"
+        f"Ran 2 tests in 0.001s\n\nFAILED ({kind}=1)\n"
+    )
+    for char in report:
+        out.feed(char)
+        assert (out.passed, out.failed) == (1, 1)
+    assert out.names == ["test_bad"]
+    out.feed(mark)  # the next run
+    assert out.failed == 2
+
+
+@pytest.mark.parametrize("suffix", ["   [ 50%]", "\x1b[0m  \x1b[31m[ 50%]\x1b[0m"])
+@pytest.mark.parametrize(
+    ("marks", "expected"), [("EE...", (3, 2)), ("test_a.py .F", (1, 1)), ("E", (0, 1))]
+)
+def test_a_split_percentage_keeps_the_progress_on_the_same_line(
+    suffix: str, marks: str, expected: tuple[int, int]
+) -> None:
+    out = Printout()
+    out.feed(marks)
+    for char in suffix:
+        out.feed(char)
+        assert (out.passed, out.failed) == expected
+    out.feed("\rCompiling")
+    assert (out.passed, out.failed) == (0, 0)
+    out.feed("\rEE... [ 50")
+    assert (out.passed, out.failed) == (3, 2)
+    out.feed(" items")
+    assert (out.passed, out.failed) == (0, 0)
+
+
 def test_progress_tracks_an_unfinished_line_and_its_replacement() -> None:
     out = Printout()
     out.feed("collected 10 items\n.....")
