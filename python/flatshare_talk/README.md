@@ -113,8 +113,10 @@ more memory together. The [record](../../benchmarks/results/2026-12-29-local/REA
 You can also type to the agent. "Keep on top" puts the present step into a small window over your editor.
 
 Live counts come from the text the test runner prints. The talk skips pytest tracebacks
-and captured output. If a program prints its own test report or a runner omits section headings,
-the counts can be wrong. Check the runner's final result before acting on them.
+and captured output. A test that prints its own report can mislead the count. Missing summaries
+can also hide results. For example, `pytest -qq -rP` can end with captured text and no final count.
+The talk can then miss a second runner in the same command. Check the runner's final result
+before acting on the counts.
 
 ## Privacy
 

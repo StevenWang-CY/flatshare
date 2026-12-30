@@ -273,6 +273,10 @@ longest successful duration in ms. These observations do not establish that a mo
 | web-en2 | finished | YYYY | 3/11 | 97.933 | 99.274 | 99.305 | 120.489 | Verified |
 | web-zh3 | finished | YYYY | 3/3 | 91.947 | 94.066 | 94.124 | 115.88 | Verified |
 
+These runs used an earlier build of v3.1. They predate the fixes for withdrawing pending approvals
+and delivering instructions when a journal write fails. Later checks of those fixes used a scripted
+model endpoint and are separate from the real-model results in this table.
+
 [page.jsonl](page.jsonl) records a separate check with a new node, the ordinary page and its permission
 buttons. Input came from macOS voices through a synthetic media stream into muted, headless Chrome.
 The page ran under `./talk --local --quiet`, with the local talk's own rules for Bash, Edit and Write. Each
