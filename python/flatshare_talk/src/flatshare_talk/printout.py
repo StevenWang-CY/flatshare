@@ -28,6 +28,7 @@ _DOTS = re.compile(r"^(?:(?P<file>\S+\.py)\s+)?(?P<marks>[.FEsxX]+)\s*(?:\[.*\]|
 """A row of marks can end partway through its percentage."""
 _TOTAL = re.compile(r"^(?:running|collected) (\d+) (?:tests?|items?)\b")
 _CAPTURE = re.compile(r"^-+ Captured (?:stdout|stderr|log) (?:setup|call|teardown) -+$")
+_PYTEST_TIME = re.compile(r" in \d+(?:\.\d+)?s(?: \([\d:]+\))?$")
 _SELECTED = re.compile(r"\b(\d+) selected\b")
 _FAILED = (
     re.compile(r"^(?P<name>\S+::\S+) (?:FAILED|ERROR)\b"),  # pytest -v
@@ -88,7 +89,7 @@ class Printout:
     _ran: int = 0
     _total: int = 0
     _partial: str = ""
-    _section: Literal["progress", "report", "details", "capture", "capture_end"] = "progress"
+    _section: Literal["progress", "report", "details", "capture"] = "progress"
     """The runner's progress or summary, or a traceback and the test's own output."""
     _skipped: int = 0
     _pending: tuple[int, int, int] = (0, 0, 0)
@@ -186,14 +187,11 @@ class Printout:
     def _count(self, line: str) -> None:
         if _CAPTURE.match(line):
             self._section = "capture"
-        total = _TOTAL.match(line)
-        # pytest -q -rP has no closing heading. Trust a new runner only after
-        # a timed summary. Keep the marks we saw before the capture.
-        if self._section == "capture" or (self._section == "capture_end" and not total):
-            timed = line[0].isdigit() and " in " in line and _IN_ALL.match(line)
-            self._section = "capture_end" if timed else "capture"
+        if self._section == "capture":
+            if line[0].isdigit() and _IN_ALL.match(line) and _PYTEST_TIME.search(line):
+                self._summary(line)
             return
-        if total:
+        if total := _TOTAL.match(line):
             # A new runner can follow pytest -qq without a final count from pytest.
             previous = self._runs[-1]
             if previous.passed or previous.failed or previous.said:
@@ -230,8 +228,7 @@ class Printout:
         elif any(rule.match(line) for rule in _PASSED):
             self._run().passed += 1
         elif _IN_ALL.match(line):
-            for many, how in re.findall(_MANY, line):
-                self._says(how, int(many))
+            self._summary(line)
         elif node := _NODE.match(line):
             self._says(node[1], int(node[2]))
         elif ran := _RAN.match(line):
@@ -243,6 +240,19 @@ class Printout:
             self._says("pass", self._ran - failed - int(kinds.get("skipped", 0)))
             self._says("fail", failed)
             self._ran = 0
+
+    def _summary(self, line: str) -> None:
+        counts = [(how, int(n)) for n, how in re.findall(_MANY, line)]
+        if self._section == "capture":
+            # pytest -q -rP prints its totals right after the test's own output.
+            # Only accept a timed summary that agrees with the marks we saw.
+            run = self._runs[-1]
+            passed = sum(n for how, n in counts if how == "pass")
+            failed = sum(n for how, n in counts if how != "pass")
+            if (passed, failed) != (run.passed, run.failed):
+                return
+        for how, many in counts:
+            self._says(how, many)
 
     def _run(self, how: str = "") -> Run:
         """The present run. When its runner has said how many it were, another one begins."""

@@ -248,13 +248,16 @@ def test_captured_output_is_not_another_test_run(source: str, split: bool) -> No
 
 
 @pytest.mark.parametrize("split", [False, True])
-def test_a_new_runner_after_pytest_displays_passing_output(split: bool) -> None:
+@pytest.mark.parametrize(
+    "startup", ["", "    Finished `test` profile in 0.07s\n    Running tests\n"]
+)
+def test_a_new_runner_after_pytest_displays_passing_output(split: bool, startup: str) -> None:
     out = Printout()
     # pytest -q -rP prints its final count directly after the test's own output.
     report = (
         ".   [100%]\n====== PASSES ======\n----- Captured stdout call -----\n"
         "running 9 tests\ntest fake ... FAILED\n1 passed in 0.01s\n\n"
-        "running 2 tests\ntest empty ... ok\ntest nonempty ... FAILED\n"
+        f"{startup}running 2 tests\ntest empty ... ok\ntest nonempty ... FAILED\n"
     )
     for part in report if split else [report]:
         out.feed(part)
@@ -264,10 +267,26 @@ def test_a_new_runner_after_pytest_displays_passing_output(split: bool) -> None:
     assert (out.passed, out.failed, out.percent) == (2, 1, 100)
 
 
-def test_a_count_inside_a_capture_does_not_end_it() -> None:
+@pytest.mark.parametrize("split", [False, True])
+def test_a_quiet_pytest_capture_can_end_before_vitest(split: bool) -> None:
+    out = Printout()
+    report = (
+        ".   [100%]\n====== PASSES ======\n----- Captured stdout call -----\n"
+        "hello\n1 passed in 65.00s (0:01:05)\n"
+    )
+    for part in report if split else [report]:
+        out.feed(part)
+    assert out.said and out.passed == 1
+    for part in VITEST if split else [VITEST]:
+        out.feed(part)
+    assert (out.passed, out.failed, out.names) == (20, 1, ["applies the discount"])
+
+
+@pytest.mark.parametrize("count", ["4 passed in 0.10s", "1 failed, 1 passed in 0.10s", "1 passed"])
+def test_a_count_inside_a_capture_does_not_end_it(count: str) -> None:
     out = Printout()
     out.feed(".   [100%]\n====== PASSES ======\n----- Captured stdout call -----\n")
-    out.feed("4 passed in 0.10s\nmore output\nrunning 2 tests\ntest fake ... FAILED\n")
+    out.feed(f"{count}\nrunning 2 tests\ntest fake ... FAILED\n")
     assert (out.passed, out.failed, out.names) == (1, 0, [])
 
 
