@@ -14,6 +14,7 @@ import codecs
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal
 
 NAMES_KEPT = 5
 """The failures kept by name. The rest are only counted."""
@@ -26,6 +27,7 @@ _OF = re.compile(r"\[\s*(\d+)\s*/\s*(\d+)\s*\]")
 _DOTS = re.compile(r"^(?:(?P<file>\S+\.py)\s+)?(?P<marks>[.FEsxX]+)\s*(?:\[.*\]|\[\s*\d{0,3}%?)?$")
 """A row of marks can end partway through its percentage."""
 _TOTAL = re.compile(r"^(?:running|collected) (\d+) (?:tests?|items?)\b")
+_CAPTURE = re.compile(r"^-+ Captured (?:stdout|stderr|log) (?:setup|call|teardown) -+$")
 _SELECTED = re.compile(r"\b(\d+) selected\b")
 _FAILED = (
     re.compile(r"^(?P<name>\S+::\S+) (?:FAILED|ERROR)\b"),  # pytest -v
@@ -86,8 +88,8 @@ class Printout:
     _ran: int = 0
     _total: int = 0
     _partial: str = ""
-    _reporting: bool = False
-    """pytest or unittest has moved from progress marks to its failure report."""
+    _section: Literal["progress", "report", "capture"] = "progress"
+    """The runner's progress or report, or a test's own output quoted by pytest."""
     _skipped: int = 0
     _pending: tuple[int, int, int] = (0, 0, 0)
     """Passes, failures and other outcomes on the line a carriage return can still replace."""
@@ -137,8 +139,8 @@ class Printout:
         # A color escape split across reads has not yet changed the visible line.
         tail = self._clean(self._partial).partition("\x1b")[0].rstrip()
         # A read can stop at the E of an exception or the F of FAILED.
-        prefix = self._reporting and tail in ("E", "F")
-        if self.tests and not prefix and (marks := _DOTS.match(tail)):
+        quoted = self._section == "capture" or (self._section == "report" and tail in ("E", "F"))
+        if self.tests and not quoted and (marks := _DOTS.match(tail)):
             self._pending = _counts(marks["marks"])
         if tail and len(self._partial) < 4096:
             self.last = tail
@@ -155,18 +157,20 @@ class Printout:
         # pytest prefixes even a blank line in an exception with E and indentation.
         if line == "E" and visible != line:
             return
-        # unittest uses a row of equals signs alone before FAIL: and ERROR:.
-        if line.startswith("==="):
-            self._reporting = line.strip(" =") in (
-                "",
-                "ERRORS",
-                "FAILURES",
-                "short test summary info",
-            )
+        if self.tests and line.startswith("==="):
+            # unittest puts an untitled separator before FAIL: and ERROR:.
+            reports = ("", "ERRORS", "FAILURES", "short test summary info")
+            self._section = "report" if line.strip(" =") in reports else "progress"
         if not line.strip(" =-_*#"):
             return
         self.last = line.strip()
         if self.tests:
+            if _CAPTURE.match(line):
+                self._section = "capture"
+            elif self._section == "capture" and line.startswith("___") and line.endswith("___"):
+                self._section = "report"
+            if self._section == "capture":
+                return
             self._count(line)
         if of := _OF.search(line):
             done, total = int(of[1]), int(of[2])
@@ -178,10 +182,10 @@ class Printout:
 
     def _count(self, line: str) -> None:
         if total := _TOTAL.match(line):
-            self._reporting = False
+            self._section = "progress"
             self._total += int((_SELECTED.search(line) or total)[1])
         if marks := _DOTS.match(line):
-            self._reporting = False
+            self._section = "progress"
             run = self._run()
             passed, bad, skipped = _counts(marks["marks"])
             run.passed += passed
@@ -206,7 +210,7 @@ class Printout:
         elif node := _NODE.match(line):
             self._says(node[1], int(node[2]))
         elif ran := _RAN.match(line):
-            self._reporting = True
+            self._section = "report"
             self._ran = int(ran[1])
         elif self._ran and (how := _HOW.match(line)):
             kinds = dict(re.findall(r"(?:^|, )(\w+)=(\d+)", how[1] or ""))  # none that it expects
@@ -224,7 +228,7 @@ class Printout:
 
     def _says(self, how: str, many: int) -> None:
         """The runner says how many tests have passed, how many have failed, or how many errors."""
-        self._reporting = False
+        self._section = "progress"
         run = self._run(how)
         if how == "pass":
             run.passed = many

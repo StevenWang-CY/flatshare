@@ -229,6 +229,24 @@ def test_a_blank_line_in_a_pytest_exception_is_not_another_failure(blank: str) -
     assert (out.passed, out.failed) == (3, 3)
 
 
+@pytest.mark.parametrize("source", ["stdout call", "stderr setup", "log teardown"])
+@pytest.mark.parametrize("split", [False, True])
+def test_captured_output_is_not_another_test_run(source: str, split: bool) -> None:
+    out = Printout()
+    out.feed("F   [100%]\n====== FAILURES ======\n")
+    report = (
+        f"----- Captured {source} -----\nF\n.E\n1 failed, 20 passed in 0.10s\n"
+        "ERROR fake.py::test_fake\n[ 1/2 ]\n"
+        "====== short test summary info ======\nFAILED a.py::test_example - assert False\n"
+    )
+    for piece in report if split else [report]:
+        out.feed(piece)
+        assert (out.passed, out.failed, out.percent) == (0, 1, 100)
+    assert out.names == ["test_example"]
+    out.feed(".")
+    assert (out.passed, out.failed) == (1, 1)
+
+
 @pytest.mark.parametrize(
     ("mark", "title", "kind"), [("F", "FAIL", "failures"), ("E", "ERROR", "errors")]
 )
