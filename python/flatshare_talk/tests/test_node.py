@@ -245,8 +245,13 @@ def test_a_new_local_profile_cannot_share_a_case_insensitive_path(
         node.profile(folder, repo)
 
 
+@pytest.mark.parametrize(("language", "speaker"), [("zh", "serena"), ("en", "ryan")])
 def test_the_local_page_and_resume_command_use_the_same_agent(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    language: str,
+    speaker: str,
 ) -> None:
     repo = tmp_path / "Ada's shop"
     repo.mkdir()
@@ -260,10 +265,10 @@ def test_the_local_page_and_resume_command_use_the_same_agent(
         "hooks": {"Stop": []},
     }
     (ordinary / "settings.json").write_text(json.dumps(user), encoding="utf-8-sig")
-    monkeypatch.setattr(
-        "sys.argv",
-        ["flatshare-talk", str(repo), "--local", "--port=0", "--quiet", "--out", str(tmp_path)],
-    )
+    # The language saved in a different talk must not override the page's last choice.
+    other = "en" if language == "zh" else "zh"
+    monkeypatch.setattr(cli, "language", lambda: other)
+    args = [str(repo), "--local", "--port=0", "--quiet", "--out", str(tmp_path), "--voice", speaker]
     # A CLI update during a long install can remove the name from PATH.
     lookup = iter(["/usr/bin/true", None])
     monkeypatch.setattr(cli.shutil, "which", lambda _: next(lookup))
@@ -289,6 +294,8 @@ def test_the_local_page_and_resume_command_use_the_same_agent(
         }
         assert "Bash" in options.tools and not options.allowed_tools
         assert callable(options.can_use_tool)
+        assert started[0].line.language == other
+        await started[0].told({"type": "language", "language": language})
         started[0].agent.session = "session-id"
 
     async def whole() -> None:
@@ -300,24 +307,17 @@ def test_the_local_page_and_resume_command_use_the_same_agent(
             # Another talk still owns the default port when this one resumes.
             with socket.create_server(("127.0.0.1", 0)) as first:
                 monkeypatch.setattr(cli, "PORT", first.getsockname()[1])
-                await cli.talk(cli.arguments())
+                await cli.talk(cli.arguments(args))
                 printed = capsys.readouterr().out.split("Its session goes on with: ")[1].strip()
                 resume = shlex.split(printed)
                 options = cli.arguments(resume[3:])
                 with cli.listen(options.port) as second:
                     assert second.getsockname() != first.getsockname()
-            assert resume == [
-                "env",
-                f"FLATSHARE_NODE={gateway.folder}",
-                str(cli.ROOT / "talk"),
-                str(repo),
-                "--port",
-                "0",
-                "--quiet",
-                "--local",
-                "--resume",
-                "session-id",
-            ]
+            assert resume[:3] == ["env", f"FLATSHARE_NODE={gateway.folder}", str(cli.ROOT / "talk")]
+            assert (options.language, options.voice) == (language, speaker)
+            assert options.local and options.quiet and options.port == 0
+            assert options.repo == repo and options.resume == "session-id"
+            assert options.out is None and not options.last
 
     asyncio.run(whole())
 

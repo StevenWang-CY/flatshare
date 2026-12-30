@@ -202,6 +202,10 @@ async def talk(
                 f"FLATSHARE_NODE={node.folder}",
                 str(ROOT / "talk"),
                 str(repo),
+                "--language",
+                held.line.language,
+                "--voice",
+                options.voice,
             ]
             if options.port != PORT:
                 command.extend(["--port", str(options.port)])
