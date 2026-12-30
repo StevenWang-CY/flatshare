@@ -247,6 +247,30 @@ def test_captured_output_is_not_another_test_run(source: str, split: bool) -> No
     assert (out.passed, out.failed) == (1, 1)
 
 
+@pytest.mark.parametrize("split", [False, True])
+def test_a_new_runner_after_pytest_displays_passing_output(split: bool) -> None:
+    out = Printout()
+    # pytest -q -rP prints its final count directly after the test's own output.
+    report = (
+        ".   [100%]\n====== PASSES ======\n----- Captured stdout call -----\n"
+        "running 9 tests\ntest fake ... FAILED\n1 passed in 0.01s\n\n"
+        "running 2 tests\ntest empty ... ok\ntest nonempty ... FAILED\n"
+    )
+    for part in report if split else [report]:
+        out.feed(part)
+        assert "fake" not in out.names
+    assert (out.passed, out.failed, out.names) == (2, 1, ["nonempty"])
+    out.feed("test result: FAILED. 1 passed; 1 failed; 0 ignored\n")
+    assert (out.passed, out.failed, out.percent) == (2, 1, 100)
+
+
+def test_a_count_inside_a_capture_does_not_end_it() -> None:
+    out = Printout()
+    out.feed(".   [100%]\n====== PASSES ======\n----- Captured stdout call -----\n")
+    out.feed("4 passed in 0.10s\nmore output\nrunning 2 tests\ntest fake ... FAILED\n")
+    assert (out.passed, out.failed, out.names) == (1, 0, [])
+
+
 @pytest.mark.parametrize("title", ["FAILURES", "ERRORS"])
 @pytest.mark.parametrize("split", [False, True])
 def test_a_pytest_traceback_cannot_change_progress(title: str, split: bool) -> None:

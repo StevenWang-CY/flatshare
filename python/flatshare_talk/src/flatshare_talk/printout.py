@@ -88,7 +88,7 @@ class Printout:
     _ran: int = 0
     _total: int = 0
     _partial: str = ""
-    _section: Literal["progress", "report", "details", "capture"] = "progress"
+    _section: Literal["progress", "report", "details", "capture", "capture_end"] = "progress"
     """The runner's progress or summary, or a traceback and the test's own output."""
     _skipped: int = 0
     _pending: tuple[int, int, int] = (0, 0, 0)
@@ -186,9 +186,14 @@ class Printout:
     def _count(self, line: str) -> None:
         if _CAPTURE.match(line):
             self._section = "capture"
-        if self._section == "capture":
+        total = _TOTAL.match(line)
+        # pytest -q -rP has no closing heading. Trust a new runner only after
+        # a timed summary. Keep the marks we saw before the capture.
+        if self._section == "capture" or (self._section == "capture_end" and not total):
+            timed = line[0].isdigit() and " in " in line and _IN_ALL.match(line)
+            self._section = "capture_end" if timed else "capture"
             return
-        if total := _TOTAL.match(line):
+        if total:
             # A new runner can follow pytest -qq without a final count from pytest.
             previous = self._runs[-1]
             if previous.passed or previous.failed or previous.said:
