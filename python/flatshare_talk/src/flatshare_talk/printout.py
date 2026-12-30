@@ -88,8 +88,8 @@ class Printout:
     _ran: int = 0
     _total: int = 0
     _partial: str = ""
-    _section: Literal["progress", "report", "capture"] = "progress"
-    """The runner's progress or report, or a test's own output quoted by pytest."""
+    _section: Literal["progress", "report", "details", "capture"] = "progress"
+    """The runner's progress or summary, or a traceback and the test's own output."""
     _skipped: int = 0
     _pending: tuple[int, int, int] = (0, 0, 0)
     """Passes, failures and other outcomes on the line a carriage return can still replace."""
@@ -139,8 +139,9 @@ class Printout:
         # A color escape split across reads has not yet changed the visible line.
         tail = self._clean(self._partial).partition("\x1b")[0].rstrip()
         # A read can stop at the E of an exception or the F of FAILED.
-        quoted = self._section == "capture" or (self._section == "report" and tail in ("E", "F"))
-        if self.tests and not quoted and (marks := _DOTS.match(tail)):
+        prefix = self._section == "report" and tail in ("E", "F")
+        running = self._section in ("progress", "report") and not prefix
+        if self.tests and running and (marks := _DOTS.match(tail)):
             self._pending = _counts(marks["marks"])
         if tail and len(self._partial) < 4096:
             self.last = tail
@@ -158,20 +159,27 @@ class Printout:
         if line == "E" and visible != line:
             return
         if self.tests and line.startswith("==="):
-            # unittest puts an untitled separator before FAIL: and ERROR:.
-            reports = ("", "ERRORS", "FAILURES", "short test summary info")
-            self._section = "report" if line.strip(" =") in reports else "progress"
+            match line.strip(" ="):
+                case "FAILURES" | "ERRORS" | "PASSES" | "warnings summary":
+                    self._section = "details"
+                case "" | "short test summary info":  # unittest separates failures with === alone.
+                    self._section = "report"
+                case _:
+                    self._section = "progress"
         if not line.strip(" =-_*#"):
             return
         self.last = line.strip()
         if self.tests:
             if _CAPTURE.match(line):
                 self._section = "capture"
-            elif self._section == "capture" and line.startswith("___") and line.endswith("___"):
-                self._section = "report"
             if self._section == "capture":
                 return
+            # A quiet run can print its totals directly after a warning or traceback.
+            if self._section == "details" and not (line[0].isdigit() and _IN_ALL.match(line)):
+                return
             self._count(line)
+            if self._section == "report":  # A summary can quote percentages in an error message.
+                return
         if of := _OF.search(line):
             done, total = int(of[1]), int(of[2])
             self._percent = min(100, 100 * done // total) if total else self._percent

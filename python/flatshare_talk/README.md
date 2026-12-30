@@ -57,8 +57,9 @@ If you speak or type a new instruction, the agent's pending action card disappea
 `--local` even a progress question can do this. The agent can propose the action again.
 If the CLI stops, use the exact `--local --resume SESSION` from that talk with the same repository
 and node. Another talk in that repository could be the most recent one. The terminal prints a
-command that keeps your choice of page port and `--quiet`. With `--port 0`, each start picks a
-free port and prints the address.
+command that keeps the language last selected on the page, the voice, the page port and
+`--quiet`. The new talk gets its own journal. With `--port 0`, each start picks a free port
+and prints the address.
 
 Use the checkout, macOS 15 or later on Apple silicon, [Rust](https://rustup.rs), uv and Claude Code. The first start
 builds the gateway, installs vLLM and vLLM-Metal in a separate Python environment and downloads another 6 GB of
@@ -111,8 +112,8 @@ more memory together. The [record](../../benchmarks/results/2026-12-29-local/REA
 
 You can also type to the agent. "Keep on top" puts the present step into a small window over your editor.
 
-Live counts come from the text the test runner prints. The talk skips output under pytest's
-capture headings. If a program prints its own test report or a runner omits section headings,
+Live counts come from the text the test runner prints. The talk skips pytest tracebacks
+and captured output. If a program prints its own test report or a runner omits section headings,
 the counts can be wrong. Check the runner's final result before acting on them.
 
 ## Privacy

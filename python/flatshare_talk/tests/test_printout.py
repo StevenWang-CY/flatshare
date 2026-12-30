@@ -247,6 +247,35 @@ def test_captured_output_is_not_another_test_run(source: str, split: bool) -> No
     assert (out.passed, out.failed) == (1, 1)
 
 
+@pytest.mark.parametrize("title", ["FAILURES", "ERRORS"])
+@pytest.mark.parametrize("split", [False, True])
+def test_a_pytest_traceback_cannot_change_progress(title: str, split: bool) -> None:
+    out = Printout()
+    out.feed("F   [100%]\n")
+    report = (
+        f"====== {title} ======\n___ test_bad ___\n"
+        '>       raise ValueError("invalid [4/5]")\n'
+        "E       ValueError: invalid\nE       [1, 2]\nE       [ 50%]\nE       99%\n"
+        "====== short test summary info ======\nFAILED a.py::test_bad - ValueError: 30%\n"
+    )
+    for part in report if split else [report]:
+        out.feed(part)
+        assert (out.passed, out.failed, out.percent) == (0, 1, 100)
+    assert out.names == ["test_bad"]
+    out.feed("E   [ 25%]\n")
+    assert (out.failed, out.percent) == (2, 25)
+
+
+def test_a_quiet_summary_can_follow_a_warning_without_a_heading() -> None:
+    out = Printout()
+    out.feed(".  [100%]\n====== warnings summary ======\n    warnings.warn('20%')\n")
+    assert out.percent == 100
+    out.feed("1 passed, 1 warning in 0.03s\n")
+    assert out.said
+    out.feed("FF")
+    assert (out.passed, out.failed) == (1, 2)
+
+
 @pytest.mark.parametrize(
     ("mark", "title", "kind"), [("F", "FAIL", "failures"), ("E", "ERROR", "errors")]
 )
