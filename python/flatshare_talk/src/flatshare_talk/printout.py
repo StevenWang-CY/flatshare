@@ -24,8 +24,13 @@ _WHERE = re.compile(r"^[^\s\[]*(?:::|/)")
 _ESCAPE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*\x07")
 _PERCENT = re.compile(r"(?<![\d.])(\d{1,3})(?:\.\d+)?\s?%")
 _OF = re.compile(r"\[\s*(\d+)\s*/\s*(\d+)\s*\]")
-_DOTS = re.compile(r"^(?:(?P<file>\S+\.py)\s+)?(?P<marks>[.FEsxX]+)\s*(?:\[.*\]|\[\s*\d{0,3}%?)?$")
-"""A row of marks can end partway through its percentage."""
+_MARKS = r"^(?:(?P<file>\S+\.py)\s+)?(?P<marks>[.FEsxX]+)"
+_SUFFIX = r"\s*\[.*\]|\s+\d+(?:\.\d+[um]?s|m \d+s|h \d+m)"
+"""pytest can follow the marks with a percentage, a count or a duration."""
+_UNFINISHED = r"\s*\[\s*\d*(?:%|/\d*)?|\s+\d+(?:\.\d*[um]?|[mh](?: \d+)?)?"
+_DOTS = re.compile(rf"{_MARKS}(?:{_SUFFIX})?$")
+_GROWING_DOTS = re.compile(rf"{_MARKS}(?:{_SUFFIX}|{_UNFINISHED})?$")
+"""A read can stop anywhere in the suffix. Only a finished line commits its counts."""
 _TOTAL = re.compile(r"^(?:running|collected) (\d+) (?:tests?|items?)\b")
 _CAPTURE = re.compile(r"^-+ Captured (?:stdout|stderr|log) (?:setup|call|teardown) -+$")
 _PYTEST_TIME = re.compile(r" in \d+(?:\.\d+)?s(?: \([\d:]+\))?$")
@@ -142,7 +147,7 @@ class Printout:
         # A read can stop at the E of an exception or the F of FAILED.
         prefix = self._section == "report" and tail in ("E", "F")
         running = self._section in ("progress", "report") and not prefix
-        if self.tests and running and (marks := _DOTS.match(tail)):
+        if self.tests and running and (marks := _GROWING_DOTS.match(tail)):
             self._pending = _counts(marks["marks"])
         if tail and len(self._partial) < 4096:
             self.last = tail

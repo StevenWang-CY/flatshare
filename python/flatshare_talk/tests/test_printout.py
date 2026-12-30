@@ -290,6 +290,50 @@ def test_a_count_inside_a_capture_does_not_end_it(count: str) -> None:
     assert (out.passed, out.failed, out.names) == (1, 0, [])
 
 
+@pytest.mark.parametrize("split", [False, True])
+@pytest.mark.parametrize(
+    ("runner", "passed", "name"),
+    [
+        (
+            "    Finished `test` profile in 0.07s\n    Running tests\nrunning 2 tests\n"
+            "test empty ... ok\ntest nonempty ... FAILED\n"
+            "test result: FAILED. 1 passed; 1 failed; 0 ignored\n",
+            2,
+            "nonempty",
+        ),
+        (VITEST, 20, "applies the discount"),
+    ],
+)
+def test_timed_pytest_marks_before_a_second_runner(
+    split: bool, runner: str, passed: int, name: str
+) -> None:
+    # pytest -q -rP -o console_output_style=times
+    report = (
+        ".     1.234ms\n====== PASSES ======\n----- Captured stdout call -----\n"
+        "hello\n1 passed in 0.01s\n"
+    )
+    out = Printout()
+    for part in (report + runner) if split else [report + runner]:
+        out.feed(part)
+    assert (out.passed, out.failed, out.names) == (passed, 1, [name])
+
+
+@pytest.mark.parametrize("duration", ["1.234us", "21.2ms", "5.000s", "1m 3s", "12h 5m"])
+def test_marks_stay_visible_through_a_duration(duration: str) -> None:
+    out = Printout()
+    out.feed("test_one.py .F")
+    for char in f"   \x1b[31m{duration}\x1b[0m\n":
+        out.feed(char)
+        assert (out.passed, out.failed) == (1, 1)
+
+
+@pytest.mark.parametrize("tail", ["123", "1.2", "12m", "3h 2", "0.321ms left"])
+def test_an_incomplete_duration_does_not_count_on_a_finished_line(tail: str) -> None:
+    out = Printout()
+    out.feed(f".F   {tail}\n")
+    assert (out.passed, out.failed) == (0, 0)
+
+
 @pytest.mark.parametrize("title", ["FAILURES", "ERRORS"])
 @pytest.mark.parametrize("split", [False, True])
 def test_a_pytest_traceback_cannot_change_progress(title: str, split: bool) -> None:
